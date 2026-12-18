@@ -28,7 +28,8 @@ fun handleJoin(
     returnExcess(in.senderAddress, in.valueCoins);
 }
 
-// Checks in the order of table.md, Message checks.
+// Checks in the order of table.md, Message checks. A Leave moves no money. A Leave from the
+// player on turn is a Pass, then a Leave, as one step. The pot check runs after it.
 fun handleLeave(
     in: TableInMessage,
     mutate state: TableState,
@@ -38,10 +39,18 @@ fun handleLeave(
     val seatKey = state.game.seatKeyOf(in.senderAddress);
     assert (seatKey != null) throw TableError.NotSeated as int;
     requireTon(in, MIN_TON_LEAVE);
-    // WIP not final: docs/specs/contracts/table.md Message checks, Leave effect, tracked in M1 — every Leave removes the seat only, Task 21 adds the end of the turn, the pot check and the turn advance for the player on turn
+    val onTurn = state.game.turn != null && state.game.turn.seatKey == seatKey!;
+    if (onTurn) {
+        state.game.turn = null;
+        emitRoundEnded(state.game.roundId, in.senderAddress, Outcome.Leave);
+    }
     state.game.removeSeat(seatKey!);
     emitSeatRemoved(in.senderAddress, SeatRemovedReason.Leave);
-    // WIP end: docs/specs/contracts/table.md Message checks, Leave effect
+    if (onTurn) {
+        state.game.runPotCheck(state.ledger.pot, state.config.blind);
+        emitUpkeepState(state.game.upkeepState());
+        advanceTurn(mutate state, mutate sourceState, pick);
+    }
     returnExcess(in.senderAddress, in.valueCoins);
 }
 

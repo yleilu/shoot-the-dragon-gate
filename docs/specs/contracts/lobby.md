@@ -27,15 +27,19 @@ This spec sets how the GameLobby contract opens GameTable contracts.
 - **Opener:** the sender of the message that asks the lobby to open a table.
 - **Funds:** the TON value of the message of the opener, less the fees that the lobby and the deploy spent.
 - **Table index:** a whole number that the lobby gives to each table that it opens. The lobby keeps a counter `nextTableIndex` in its storage. The counter starts at 0.
+- **Open minimum:** the least TON that an open message must carry. A constant of the lobby sets it. The constant covers the deploy of a table and its first messages.
+- **Pending open:** a record that the lobby keeps from the open of a table until a bounce uses it or it expires. It holds the opener, the `queryId` of the open message and the time of the open. The lobby stores it under the table address.
+- **Open bounce window:** 86400 seconds. A pending open that is older than this window expires.
 
 ### Open a table
 
 Serves intent 1.
 
-1. The opener sends an open message to the lobby. The message holds the parameters of the table and the TON for the deploy.
-2. The lobby checks the parameters. For example, the deck count must be 1 to 15 (`gameplay/cards.md` intent 1). The minimum players must be 2 or more, the maximum seats must be 10 or fewer, and the minimum players must be at most the maximum seats (`gameplay/table-flow.md` intent 7). This check is only an early check. GameTable itself also rejects these values when it starts, also after a direct deploy with no lobby (see `gameplay/cards.md` and `gameplay/table-flow.md`).
-3. When a check fails, the lobby deploys nothing and returns the funds to the opener (principle 6).
-4. When all checks pass, the lobby sends a deploy message with the state init of a new GameTable. The deploy data of the state init holds the lobby address, the table index and the parameters of the table (see *Table address*). The body of the deploy message is the `InitTable` message of GameTable (see `contracts/jetton.md`, *Wallet discovery*).
+1. The opener sends an `OpenTable { queryId: uint64; params: TableParams }` message to the lobby. `queryId` is a number that the opener chooses. `TableParams` holds the blind, the turn time, the deck count, the minimum players and the maximum seats. The message carries the TON for the deploy.
+2. The lobby checks the parameters with items 1 to 6 of the start check of GameTable (`contracts/table.md`, *Start check*). The error codes are 1000, 1001, 1002, 1003, 1005 and 1006 (`contracts/table.md`, *Error codes*). Item 7 is not a check of a parameter, so the lobby does not run it. This check is only an early check. GameTable itself also rejects these values when it starts, also after a direct deploy with no lobby (see `gameplay/cards.md` and `gameplay/table-flow.md`).
+3. The lobby checks that the TON of the message is at least the open minimum. When it is not, the check fails with code 1800 (`contracts/table.md`, *Error codes*).
+4. When a check fails, the lobby deploys nothing and keeps `nextTableIndex`. The lobby sends a `TableOpenRefused { queryId; exitCode }` message to the opener. The message carries the code of the first failed check and the remaining TON, so the opener gets the funds back (principle 6). The lobby sends it also when the open message is not bounceable, because a bounce cannot return the funds of that message.
+5. When all checks pass, the lobby removes the expired pending opens (see *Failed deploy*). Then it sends a deploy message with the state init of a new GameTable. The deploy data of the state init holds the lobby address, the table index and the parameters of the table (see *Table address*). The body of the deploy message is the `InitTable` message of GameTable (see `contracts/jetton.md`, *Wallet discovery*). The lobby stores a pending open for the table in the same transaction.
 
 ### Table address
 
@@ -54,9 +58,18 @@ Each table index is used one time, so no two tables have the same address, also 
 
 Serves intent 1.
 
-When the deploy message bounces back to the lobby, the lobby returns the funds to the opener. The lobby keeps no TON of a failed deploy, except the fees.
+A bounced deploy message comes from the table address. So the lobby links the bounce to its opener with the pending open:
 
-A bounce does not change `nextTableIndex`. The counter goes up only, so the bounce handler stays simple. Another open can run before the bounce arrives, so a decrease of the counter could give one index to two tables. A failed deploy leaves one unused index. This is allowed. A failed check of step 2 of *Open a table* deploys nothing and does not change the counter.
+1. At the open, the lobby stores a pending open under the table address. The pending open holds the opener, the `queryId` and the time of the open.
+2. When a bounce arrives, the lobby finds the pending open that has the address of the sender of the bounce as its key.
+3. When it finds one, the lobby removes it and sends a `TableDeployBounced { queryId }` message to the opener. The message carries the bounced TON, so the opener gets the funds back. The lobby keeps no TON of a failed deploy, except the fees.
+4. When it finds none, the lobby changes nothing.
+
+The lobby finds the opener by the address and not by the time of the bounce. So the opener of the bounced table gets the funds, also when another open ran before the bounce arrived.
+
+A pending open that is older than the open bounce window expires. Each open message that passes all checks removes up to 4 expired pending opens before it stores a new one. This keeps the storage of the lobby small, and it keeps the work of one message limited. A bounce that arrives after the lobby removed the pending open changes nothing.
+
+A bounce does not change `nextTableIndex`. The counter goes up only, so the bounce handler stays simple. Another open can run before the bounce arrives, so a decrease of the counter could give one index to two tables. A failed deploy leaves one unused index. This is allowed. A failed check of *Open a table* deploys nothing and does not change the counter.
 
 ### Lobby funds
 
@@ -67,13 +80,13 @@ The lobby holds no jetton of a player. Player jettons go only to the table walle
 ## Acceptance criteria
 
 - [ ] An open message with valid parameters deploys one GameTable with those parameters. (intent 1)
-- [ ] An open message with a parameter that fails a check deploys no table and returns the funds to the opener. (intent 1)
-- [ ] When the deploy message bounces, the lobby returns the funds to the opener. (intent 1)
+- [ ] An open message with a parameter that fails one of the items 1 to 6 of the start check deploys no table. The lobby sends `TableOpenRefused` with the code of the check (1000, 1001, 1002, 1003, 1005 or 1006) and the `queryId`, and the opener gets the funds back. (intent 1)
+- [ ] An open message with less TON than the open minimum deploys no table. The lobby sends `TableOpenRefused` with code 1800 and the `queryId`, and the opener gets the funds back. (intent 1)
+- [ ] A non-bounceable open message that fails a check also gets the `TableOpenRefused` message with the funds. (intent 1)
+- [ ] When the deploy message bounces, the lobby sends `TableDeployBounced` with the `queryId` of the open message to the opener, with the bounced TON. (intent 1)
+- [ ] Opener A opens a table, opener B opens a table, and then the deploy of the table of A bounces. Only A gets `TableDeployBounced`. (intent 1)
+- [ ] A bounce from an address with no pending open changes nothing and sends nothing. (intent 1)
+- [ ] An open message that passes all checks removes up to 4 pending opens that are older than the open bounce window. A pending open that is not older stays. (intent 1)
 - [ ] Two open messages with the same parameters deploy two tables with different addresses. Both deploys succeed. (intent 1)
 - [ ] After a bounced deploy message, `nextTableIndex` has the same value as before the bounce. The next open message uses a table index that no earlier table used. (intent 1)
-- [ ] An open message that fails a check of step 2 of *Open a table* does not change `nextTableIndex`. (intent 1)
-
-## Open questions
-
-- Which parameters does the open message hold, and which check does the lobby run on each one?
-- How does the lobby link a bounced deploy message to its opener?
+- [ ] An open message that fails a check of *Open a table* does not change `nextTableIndex`. (intent 1)

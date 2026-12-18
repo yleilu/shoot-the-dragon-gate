@@ -422,8 +422,9 @@ Serves intent 1.
 | Jetton | 1600 | `NotTableWallet` |
 | Jetton | 1601 | `NotJettonMaster` |
 | Jetton | 1602 | `WalletKnown` |
+| Lobby | 1800 | `OpenTonTooLow` |
 
-The codes start at 1000, so they never collide with a TVM exit code or a code of the jetton. An unknown opcode throws `0xFFFF`. `contracts/test-table.md` adds the group 1700.
+The codes start at 1000, so they never collide with a TVM exit code or a code of the jetton. An unknown opcode throws `0xFFFF`. `contracts/test-table.md` adds the group 1700. The group 1800 belongs to GameLobby, not to GameTable. `TableError` holds no code of this group. The lobby sends code 1800 in its `TableOpenRefused` message (`contracts/lobby.md`, *Open a table*).
 
 ### Gas and fees
 
@@ -443,7 +444,7 @@ Serves intent 3, `architecture.md` intent 2 and principle 6.
 ## Acceptance criteria
 
 - [ ] A deploy through the lobby gives a table with round id 0, a pot of 0, no seat, no turn and a full shoe. The getters return these values. (intent 1)
-- [ ] A test triggers each error code of *Error codes*, from 1000 to 1602. Each failed message changes no field of the storage, and the test reads the exit code. (intent 1)
+- [ ] A test triggers each error code of the groups of GameTable in *Error codes*, from 1000 to 1602. Each failed message changes no field of the storage, and the test reads the exit code. (intent 1)
 - [ ] A message with an unknown opcode fails with code `0xFFFF` and changes nothing. (intent 1)
 - [ ] A deploy with a blind of 0 fails with `1005 BlindZero` on its first message and changes nothing. A deploy with a blind of 1 passes this check. A bet of 0 is never legal. (intent 1, `gameplay/round.md` intent 4)
 - [ ] A deploy with a turn time of 3600 passes this check. A deploy with a turn time of 3601 fails with `1006 TurnTimeTooLong` on its first message and changes nothing. (intent 1)

@@ -93,7 +93,7 @@ fun handleShoot(
         msg.bet,
         abs(result.toPot),
     );
-    runPotCheck(state.game, state.ledger.pot, state.config.blind);
+    state.game.runPotCheck(state.ledger.pot, state.config.blind);
     emitUpkeepState(state.game.upkeepState());
     advanceTurn(mutate state, mutate sourceState, pick);
     returnExcess(in.senderAddress, in.valueCoins);
@@ -117,7 +117,7 @@ fun handlePass(
     state.game.seats.set(turn.seatKey, seat);
     state.game.turn = null;
     emitRoundEnded(state.game.roundId, seat.player, Outcome.Pass);
-    runPotCheck(state.game, state.ledger.pot, state.config.blind);
+    state.game.runPotCheck(state.ledger.pot, state.config.blind);
     emitUpkeepState(state.game.upkeepState());
     advanceTurn(mutate state, mutate sourceState, pick);
     returnExcess(in.senderAddress, in.valueCoins);

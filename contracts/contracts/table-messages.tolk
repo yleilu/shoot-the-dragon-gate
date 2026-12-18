@@ -83,6 +83,11 @@ struct (0x007ce439) PotChanged {
     pot: coins
 }
 
+// Sent when the pot check ends the pot. `pot` is the amount that stays for the new pot.
+struct (0x8b285122) PotEnded {
+    pot: coins
+}
+
 // Sent when a round ends. `thirdCard` and `choice` are null when no Shoot ended the round.
 // `amount` is the jetton amount that the result moved.
 struct (0x278c9b20) RoundEnded {

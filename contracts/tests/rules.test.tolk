@@ -714,8 +714,9 @@ get fun `test round#4 a bet of exactly the pot succeeds`() {
     // The balance of p2 is 900 and covers the worst loss of 2 × 300.
     expect(table.getBalance(player(2).address)).toEqual(9 * TEST_BLIND);
     expectShootAccepted(table, player(2).address, 3 * TEST_BLIND);
-    // The win of 300 empties the pot.
-    expect(table.getLedger().pot).toEqual(0);
+    // The win of 300 empties the pot, so the pot check ends the pot. The next turn of p1 starts
+    // the new pot and p1 pays its blind.
+    expect(table.getLedger().pot).toEqual(TEST_BLIND);
     expect(table.getBalance(player(2).address)).toEqual(12 * TEST_BLIND);
 }
 

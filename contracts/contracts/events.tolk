@@ -82,6 +82,14 @@ fun emitPotChanged(pot: coins) {
     event.send(SEND_MODE_REGULAR);
 }
 
+fun emitPotEnded(pot: coins) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: PotEnded { pot: pot },
+    });
+    event.send(SEND_MODE_REGULAR);
+}
+
 // A round that ends with no Shoot leaves the defaults: no third card, no choice, no bet and no amount.
 fun emitRoundEnded(
     roundId: int,

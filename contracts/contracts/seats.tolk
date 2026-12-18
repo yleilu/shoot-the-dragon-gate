@@ -78,11 +78,21 @@ fun potCheckEnds(pot: coins, seatCount: int, paidCount: int, blind: coins): bool
     return pot + (seatCount - paidCount) * blind < seatCount * blind;
 }
 
-// The pot check after a round (contracts/table.md, Turn advance).
-fun runPotCheck(game: GameState, pot: coins, blind: coins) {
-    // WIP not final: docs/specs/contracts/table.md Turn advance pot check, tracked in M1 — a pot check that fails ends no pot: no paid reset and no PotEnded event, Task 20 adds the pot end
-    if (potCheckEnds(pot, game.seatCount(), game.paidCount(), blind)) {}
-    // WIP end: docs/specs/contracts/table.md Turn advance pot check
+// The pot check after a round (contracts/table.md, Turn advance). When the check fails, the pot
+// ends: each seat gets `paid` false, and the pot amount stays for the new pot.
+fun GameState.runPotCheck(mutate self, pot: coins, blind: coins) {
+    if (!potCheckEnds(pot, self.seatCount(), self.paidCount(), blind)) {
+        return;
+    }
+    val seats = self.seats;
+    var r = seats.findFirst();
+    while (r.isFound) {
+        var seat = r.loadValue();
+        seat.paid = false;
+        self.seats.set(r.getKey(), seat);
+        r = seats.iterateNext(r);
+    }
+    emitPotEnded(pot);
 }
 
 // The turn advance (contracts/table.md, Turn advance). Sends one UpkeepState event after each
@@ -129,7 +139,7 @@ fun advanceTurn(mutate state: TableState, mutate sourceState: cell?, pick: DrawP
         if (gatesAdjacent(gate1, gate2)) {
             game.turn = null;
             emitRoundEnded(game.roundId, seat.player, Outcome.Adjacent);
-            runPotCheck(game, state.ledger.pot, state.config.blind);
+            game.runPotCheck(state.ledger.pot, state.config.blind);
             emitUpkeepState(game.upkeepState());
             continue;
         }

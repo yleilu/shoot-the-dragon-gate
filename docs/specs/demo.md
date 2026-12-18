@@ -41,6 +41,9 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **Custodial test wallet:** a wallet whose key the console holds. The console signs each message of that wallet.
 - **Bench player:** a player wallet of the console that has no seat at the table.
 - **Simulated maintainer:** a part of the chain connection of simulated mode that acts as the backend does. It holds the maintainer wallet of the simulated chain and sends each Timeout. The page cannot reach it.
+- **Chain time:** the time of the `@ton/sandbox` chain in simulated mode. Each transaction on that chain uses the chain time as its block time.
+- **Tick:** one update of the chain time from the browser clock.
+- **Time offset:** the total amount by which the chain time control moved the chain time ahead of the browser clock.
 
 ### Code location
 
@@ -59,6 +62,33 @@ Serves intents 2 and 3.
 - The simulated mode version creates a `@ton/sandbox` chain in the browser. It deploys the jetton, GameLobby and TestGameTable on that chain. It uses no network and no backend.
 - The simulated mode version holds the simulated maintainer (see *Simulated maintainer*).
 - The testnet mode version sends messages to TON testnet and reads the state as `architecture.md` sets for a client. It uses production GameTable contracts only (principle 3).
+
+### Chain time
+
+Serves intents 2, 3 and 4, and principle 9.
+
+In simulated mode, the chain time follows real time. So a turn expires in simulated mode in the same way as on testnet.
+
+1. The chain connection of simulated mode keeps a time offset. At the start, the time offset is 0.
+2. About every second, the chain connection runs a tick. A tick sets the chain time to the browser clock plus the time offset.
+3. A tick never moves the chain time back. When the browser clock plus the time offset is before the current chain time, the tick keeps the current chain time.
+4. The chain connection runs one send or one tick at a time. A tick never runs during the send of a message.
+5. After each tick, the simulated maintainer reads the upkeep state (see *Simulated maintainer*).
+
+When the player on turn does not act, the chain time reaches the turn deadline in real time. Then the simulated maintainer sends the Timeout, as the backend does on testnet.
+
+The browser can delay a tick, for example in a hidden tab. The next tick sets the chain time from the browser clock again. So the chain time is equal to real time again after that tick.
+
+The chain time control (see *Test controls*) works as follows:
+
+1. The tester chooses an amount of time.
+2. The control adds that amount to the time offset.
+3. The control runs a tick at once. So the chain time moves forward by that amount.
+4. Each later tick uses the new time offset. So the chain time never moves back after a move.
+
+The control only moves the chain time. It sends no message and no Timeout.
+
+The chain connection reads the browser clock through one clock function. It runs the ticks through one timer. A test replaces both with a fake clock and a fake timer. So a test of the chain time does not depend on the wall clock (principle 5).
 
 ### Page layout
 
@@ -94,17 +124,20 @@ The chain connection gives the status bar the Timeout state and no send, in each
 
 ### Simulated maintainer
 
-Serves intents 1, 2 and 4.
+Serves intents 1, 2 and 4, and principle 9.
 
 The simulated maintainer is in the chain connection of simulated mode. It acts as the backend does (`architecture.md`, *Timeout flow*):
 
-1. After each transaction on the simulated chain and after each move of the chain time, it reads the upkeep state of the table through the upkeep interface (`contracts/table.md`).
+1. After each transaction on the simulated chain and after each tick, it reads the upkeep state of the table through the upkeep interface (`contracts/table.md`). A move of the chain time control also runs a tick (see *Chain time*).
 2. When a turn waits and the chain time is at or after the turn deadline, it sends a Timeout from the maintainer wallet of the simulated chain. The Timeout holds the current round id.
 3. The table checks this Timeout as it checks each Timeout (`gameplay/round.md` intent 6).
 
 The page has no control of the simulated maintainer. The chain connection gives the page no send of a Timeout and no access to the maintainer wallet.
 
-So a timeout shows on demand only through the chain time control (intent 4): the tester moves the chain time past the turn deadline, and the simulated maintainer sends the Timeout.
+In simulated mode, a turn expires in one of two ways. In both ways, only the simulated maintainer sends the Timeout:
+
+- The player on turn does not act, and the chain time reaches the turn deadline in real time.
+- The tester moves the chain time past the turn deadline with the chain time control, for a timeout on demand (intent 4).
 
 ### Test controls
 
@@ -113,7 +146,7 @@ Serves intent 4.
 In simulated mode only, the console shows two more controls:
 
 - **Next cards:** sends `SetNextCards` to TestGameTable (see `contracts/test-table.md`).
-- **Chain time:** moves the time of the `@ton/sandbox` chain forward, for example past the turn deadline before a Timeout.
+- **Chain time:** moves the chain time forward by an amount that the tester chooses, for example past the turn deadline (see *Chain time*). It sends no message.
 
 In testnet mode, the console shows neither control.
 
@@ -146,7 +179,12 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] With the network blocked, the console in simulated mode plays a full game: two players deposit, join, shoot and pass, and one player leaves and withdraws. (intent 2)
 - [ ] A search of `apps/web` finds the `@ton/sandbox` import and each testnet import only in the chain connection module. (intent 3)
 - [ ] In simulated mode, the console sets the next cards. The next round shows those cards. (intent 4)
-- [ ] In simulated mode, the console moves the chain time past the turn deadline. The simulated maintainer then sends a Timeout with the current round id, and the Timeout succeeds. The status bar shows the Timeout state "confirmed", and the turn moves to the next player. (intent 4)
+- [ ] A test of the chain connection of simulated mode uses a fake clock and a fake timer. The test moves the fake clock forward 1 s at a time. After each tick, the chain time equals the fake clock plus the time offset. (intent 2)
+- [ ] The same test then moves the fake clock back 10 s. After the next tick, the chain time is unchanged. (intent 2)
+- [ ] An automated browser test with a fake browser clock starts a turn in simulated mode. No player acts. One second before the turn deadline, the simulated maintainer sent no Timeout. (intent 2)
+- [ ] The same test moves the fake clock to the turn deadline. Within two ticks, the simulated maintainer sends a Timeout with the current round id, and the Timeout succeeds. The status bar shows the Timeout state "confirmed", and the turn moves to the next player. (intent 2, principle 9)
+- [ ] An automated browser test in simulated mode moves the chain time past the turn deadline with the chain time control. The chain connection records no message from the control. The simulated maintainer then sends a Timeout with the current round id, and the Timeout succeeds. The status bar shows the Timeout state "confirmed", and the turn moves to the next player. (intent 4)
+- [ ] A test of the chain connection with a fake clock moves the chain time forward 60 s with the chain time control. After each later tick, the chain time equals the fake clock plus 60 s. (intent 4)
 - [ ] In testnet mode, the console shows no next-cards control and no chain-time control. (intent 4)
 - [ ] In testnet mode, the status bar shows the Timeout state of the current turn from the turn deadline and the send state of the backend. (intent 3)
 

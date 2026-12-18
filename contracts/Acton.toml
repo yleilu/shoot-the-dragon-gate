@@ -15,6 +15,14 @@ depends = []
 src = "tests/probes/SourceProbe.tolk"
 depends = []
 
+[contracts.GameTable]
+src = "contracts/GameTable.tolk"
+depends = []
+
+[contracts.TestGameTable]
+src = "contracts/TestGameTable.tolk"
+depends = []
+
 [test.fuzz]
 seed = 20261218
 

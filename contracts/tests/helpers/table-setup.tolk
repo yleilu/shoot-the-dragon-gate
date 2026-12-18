@@ -1,0 +1,143 @@
+import "@acton/fmt"
+// The deploy factory and the shared helpers of the contract tests.
+import "@acton/emulation/network"
+import "@acton/emulation/testing"
+import "@acton/testing/expect"
+import "@contracts/getters"
+import "@contracts/shoe"
+import "@contracts/table-messages"
+import "@contracts/table-storage"
+import "@wrappers/GameTable.gen"
+import "@wrappers/TestGameTable.gen"
+
+const TEST_SEED = 20261218
+const TEST_BLIND = 100
+
+struct TableOptions {
+    deckCount: int = 1
+    minPlayers: int = 2
+    maxSeats: int = 10
+    blind: int = TEST_BLIND
+    turnTime: int = 60
+    fundedPlayers: int = 10 // players p1..pN get `balance`
+    balance: int = 10 * TEST_BLIND
+}
+
+fun player(i: int): Treasury {
+    return testing.treasury(format("p{}", i));
+}
+
+fun maintainer(): Treasury {
+    return testing.treasury("maintainer");
+}
+
+fun jettonMaster(): Treasury {
+    return testing.treasury("jetton master");
+}
+
+// The deploy data of a table: the config of the options and the initial state.
+fun TableOptions.deployState(self): TableState {
+    val deckCount = self.deckCount;
+    var balances = createEmptyMap<address, coins>();
+    var acceptedTotal = 0;
+    // WIP not final: docs/specs/contracts/test-table.md Deploys "The deploy data holds the initial state", tracked in M2 — the factory deploys with opening balances, M2 moves the tests to real deposits
+    var i = 1;
+    while (i <= self.fundedPlayers) {
+        balances.set(player(i).address, self.balance);
+        acceptedTotal += self.balance;
+        i += 1;
+    }
+    // WIP end: docs/specs/contracts/test-table.md Deploys "The deploy data holds the initial state"
+    return {
+        config: {
+            version: {
+                major: 0,
+                minor: 1,
+                patch: 0,
+            },
+            jettonMaster: jettonMaster().address,
+            maintainer: maintainer().address,
+            blind: self.blind,
+            turnTime: self.turnTime,
+            deckCount: deckCount,
+            minPlayers: self.minPlayers,
+            maxSeats: self.maxSeats,
+        },
+        ledger: {
+            tableWallet: null,
+            balances: balances,
+            pot: 0,
+            acceptedTotal: acceptedTotal,
+            withdrawnTotal: 0,
+            nextQueryId: 0,
+            withdrawsInFlight: createEmptyMap<uint64, InFlightWithdraw>(),
+        },
+        game: {
+            seats: createEmptyMap<uint32, Seat>(),
+            nextSeatKey: 1,
+            cursor: 0,
+            roundId: 0,
+            turn: null,
+            // A deck count outside 1 to 15 gets an empty shoe, so the start check can reject it.
+            shoe: deckCount >= 1 && deckCount <= 15
+                ? Shoe.full(deckCount)
+                : { cardsLeft: 0, counts: 0 },
+        },
+    };
+}
+
+fun deployTestTable(opts: TableOptions): TestGameTable {
+    testing.setRandomSeed(TEST_SEED);
+    val root = TableStorage.fromState(opts.deployState());
+    val table = TestGameTable.fromStorage({
+        config: root.config,
+        ledger: root.ledger,
+        game: root.game,
+        nextCards: createEmptyCell(),
+    });
+    table.deploy(maintainer().address, { value: grams("1") });
+    return table;
+}
+
+fun deployGameTable(opts: TableOptions, seed: int): GameTable {
+    testing.setRandomSeed(seed);
+    val table = GameTable.fromStorage(TableStorage.fromState(opts.deployState()));
+    table.deploy(maintainer().address, { value: grams("1") });
+    return table;
+}
+
+// The body of the event T that `from` sent, inline or in a reference. Fails when no such event exists.
+fun expectEvent<T>(result: SendResultList, from: address): T {
+    val found = result.findExternalOutMessage<T>({ from: from });
+    expect(found).toBeNotNull();
+    return found!.loadBody();
+}
+
+// The values of all getters. A rejection test compares the values before and after the message.
+struct TableSnapshot {
+    upkeep: UpkeepState
+    version: (int, int, int)
+    config: TableConfig
+    tableWallet: address?
+    ledger: LedgerView
+    balances: map<address, coins>
+    seats: map<uint32, Seat>
+    round: RoundView
+    shoe: ShoeView
+    withdrawsInFlight: map<uint64, InFlightWithdraw>
+}
+
+fun TestGameTable.snapshot(self): TableSnapshot {
+    return {
+        upkeep: self.getUpkeepState(),
+        version: self.getVersion(),
+        config: self.getConfig(),
+        tableWallet: self.getTableWallet(),
+        ledger: self.getLedger(),
+        balances: self.getBalances(),
+        seats: self.getSeats(),
+        round: self.getRound(),
+        shoe: self.getShoe(),
+        withdrawsInFlight: self.getWithdrawsInFlight(),
+    };
+}

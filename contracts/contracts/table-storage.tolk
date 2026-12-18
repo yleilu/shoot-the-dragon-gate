@@ -43,3 +43,53 @@ struct GameState {
     turn: Turn?              // null when no turn waits
     shoe: Shoe
 }
+
+struct Version {
+    major: uint16
+    minor: uint16
+    patch: uint16
+}
+
+struct TableConfig {
+    version: Version
+    jettonMaster: address
+    maintainer: address
+    blind: coins
+    turnTime: uint32 // seconds
+    deckCount: uint8
+    minPlayers: uint8
+    maxSeats: uint8
+}
+
+// The root cell. Each part is a reference, so a reader loads only the part that it needs.
+struct TableStorage {
+    config: Cell<TableConfig>
+    ledger: Cell<Ledger>
+    game: Cell<GameState>
+}
+
+// The loaded parts of the root cell.
+struct TableState {
+    config: TableConfig
+    ledger: Ledger
+    game: GameState
+}
+
+// Reads the first three references of the root cell only. A root cell with more references
+// (TestGameTable) also loads.
+fun TableState.fromRoot(root: cell): TableState {
+    val storage = lazy TableStorage.fromCell(root, { assertEndAfterReading: false });
+    return {
+        config: storage.config.load(),
+        ledger: storage.ledger.load(),
+        game: storage.game.load(),
+    };
+}
+
+fun TableStorage.fromState(state: TableState): TableStorage {
+    return {
+        config: state.config.toCell(),
+        ledger: state.ledger.toCell(),
+        game: state.game.toCell(),
+    };
+}

@@ -1,7 +1,12 @@
+import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
+import "@contracts/getters"
 import "@contracts/ledger"
 import "@contracts/table-storage"
+import "@wrappers/GameTable.gen"
+import "@wrappers/TestGameTable.gen"
+import "@tests/helpers/table-setup"
 
 // The sum of all balances. Test helper: the contract keeps no such sum.
 fun sumOfBalances(ledger: Ledger, players: array<address>): int {
@@ -51,4 +56,75 @@ get fun `test table#1 a balance of 0 has no map entry`() {
     expect(ledger.balances.exists(a)).toBeFalse();
     expect(ledger.balanceOf(a)).toEqual(0);
     expect(ledger.pot).toEqual(300);
+}
+
+fun expectNewTable(round: RoundView, ledger: LedgerView, seats: map<uint32, Seat>, shoe: ShoeView) {
+    expect(round.roundId).toEqual(0);
+    expect(round.turn == null).toBeTrue();
+    expect(ledger.pot).toEqual(0);
+    expect(seats).toBeEmpty();
+    expect(shoe.cardsLeft).toEqual(shoe.fullSize);
+}
+
+get fun `test table#1 a new table has round id 0, a pot of 0, no seat, no turn and a full shoe`() {
+    val test = deployTestTable({});
+    expectNewTable(test.getRound(), test.getLedger(), test.getSeats(), test.getShoe());
+    val game = deployGameTable({}, TEST_SEED);
+    expectNewTable(game.getRound(), game.getLedger(), game.getSeats(), game.getShoe());
+}
+
+get fun `test table#1 a message with an unknown opcode fails with 0xFFFF and changes nothing`() {
+    val table = deployTestTable({});
+    val before = table.snapshot();
+    val body = beginCell().storeUint(0xDEADBEEF, 32).endCell();
+    val result = table.sendAny(player(1).address, body, { value: grams("1"), bounce: true });
+    expect(result).toHaveFailedTx({ to: table.address, exitCode: 0xFFFF });
+    expect(table.snapshot()).toEqual(before);
+}
+
+get fun `test table#1 a message with an empty body succeeds`() {
+    val table = deployTestTable({});
+    val before = table.snapshot();
+    val topUp = createMessage({ bounce: true, value: grams("1"), dest: table.address });
+    val result = net.send(player(1).address, topUp);
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    expect(table.snapshot()).toEqual(before);
+}
+
+get fun `test table#1 each getter returns the deploy data`() {
+    val table = deployTestTable({});
+    val config = table.getConfig();
+    expect(config.version.major).toEqual(0);
+    expect(config.jettonMaster == jettonMaster().address).toBeTrue();
+    expect(config.maintainer == maintainer().address).toBeTrue();
+    expect(config.blind).toEqual(TEST_BLIND);
+    expect(config.turnTime).toEqual(60);
+    expect(config.deckCount).toEqual(1);
+    expect(config.minPlayers).toEqual(2);
+    expect(config.maxSeats).toEqual(10);
+    val (major, minor, patch) = table.getVersion();
+    expect(major).toEqual(0);
+    expect(minor).toEqual(1);
+    expect(patch).toEqual(0);
+    expect(table.getTableWallet() == null).toBeTrue();
+    val ledger = table.getLedger();
+    expect(ledger.pot).toEqual(0);
+    expect(ledger.acceptedTotal).toEqual(10 * 10 * TEST_BLIND);
+    expect(ledger.withdrawnTotal).toEqual(0);
+    expect(table.getBalances()).toHaveLength(10);
+    expect(table.getBalance(player(1).address)).toEqual(10 * TEST_BLIND);
+    expect(table.getBalance(testing.treasury("stranger").address)).toEqual(0);
+    expect(table.getSeats()).toBeEmpty();
+    val round = table.getRound();
+    expect(round.roundId).toEqual(0);
+    expect(round.turn == null).toBeTrue();
+    expect(round.cursor).toEqual(0);
+    val shoe = table.getShoe();
+    expect(shoe.cardsLeft).toEqual(52);
+    expect(shoe.fullSize).toEqual(52);
+    expect(table.getWithdrawsInFlight()).toBeEmpty();
+    val upkeep = table.getUpkeepState();
+    expect(upkeep.roundId).toEqual(0);
+    expect(upkeep.playerOnTurn == null).toBeTrue();
+    expect(upkeep.turnDeadline).toEqual(0);
 }

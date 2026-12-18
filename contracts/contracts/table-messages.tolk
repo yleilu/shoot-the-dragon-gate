@@ -1,0 +1,38 @@
+// The message structs, the event structs and the union of the accepted messages.
+// Each opcode and each event id is the CRC-32 of the struct name.
+import "rules"
+
+// The fields of the InMessage that the handlers read. Tolk maps the InMessage fields to TVM
+// instructions, so a contract file cannot pass `in` to a shared function. It passes this struct.
+struct TableInMessage {
+    senderAddress: address
+    valueCoins: coins
+    body: slice
+}
+
+struct (0x885377e9) Join {}
+
+struct (0x5a71afd4) Leave {}
+
+struct (0xb185d3ba) Shoot {
+    bet: coins
+    choice: Choice?
+}
+
+struct (0x6e427b1a) Pass {}
+
+struct (0x4efc4c0e) Timeout {
+    roundId: uint64
+}
+
+// WIP not final: docs/specs/contracts/table.md Messages, tracked in M2 — the union has no InitTable, Withdraw, TransferNotificationForRecipient or ResponseWalletAddress yet
+type TableMessage = Join | Leave | Shoot | Pass | Timeout
+
+// WIP end: docs/specs/contracts/table.md Messages
+
+// The upkeep event body, and the return type of the upkeep getter. Frozen across versions.
+struct (0xa4c690d5) UpkeepState {
+    roundId: uint64
+    playerOnTurn: address? // null when no turn waits
+    turnDeadline: uint32   // 0 when no turn waits
+}

@@ -24,7 +24,7 @@ This spec sets how the tests prove each intent (principle 4) with no human step 
 ### Intent
 1. The tests must cover four layers: a rule table (each win and loss case), the table flow (seats, turns, pots, leave), the money flow (deposit, withdraw, refund) and invariants.
 2. The name of each test must hold the id of the intent that it tests, in the form `<spec>#<n>`, for example `round#3`. CI must fail when an intent of a spec has no test.
-3. A rule test must set the cards through the `SetNextCards` message of TestGameTable. A test of GameTable must set the random seed. In CI, each fuzz test must use a fixed seed.
+3. A rule test that plays a round must set the cards through the `SetNextCards` message of TestGameTable. A test of a pure rule function needs no cards. A test of GameTable must set the random seed. In CI, each fuzz test must use a fixed seed.
 4. The invariant fuzz tests must play many random games and check principle 2 (money is conserved) after each step.
 5. For the game contracts (not the copied jetton), CI must fail when line coverage is below 100%, branch coverage is below 90%, or the share of killed mutants at the critical and major levels is below 90%.
 

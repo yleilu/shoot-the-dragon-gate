@@ -27,7 +27,7 @@ This spec sets the code-level design of the GameTable contract in Tolk 1.5 with 
 ### Intent
 1. GameTable must enforce each intent of `gameplay/cards.md`, `gameplay/round.md`, `gameplay/table-flow.md` and `gameplay/money.md`.
 2. GameTable must report each change of a seat, a player balance, the pot, the round and the upkeep state in an event.
-3. Each message must carry the TON for its own gas. GameTable must never pay that gas from its own TON balance, and must return the excess TON to the payer of the message.
+3. Each message must carry the TON for its own gas. GameTable must never pay that gas from its own TON balance, and must return the excess TON to the payer of the message, unless the design sends it on with a message that the same action needs.
 
 ## Design
 

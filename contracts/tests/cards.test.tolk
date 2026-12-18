@@ -1,8 +1,12 @@
+import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@contracts/rules"
 import "@contracts/shoe"
 import "@contracts/table-storage"
+import "@wrappers/GameTable.gen"
+import "@wrappers/TestGameTable.gen"
+import "@tests/helpers/table-setup"
 
 get fun `test cards#1 the rank of each card value is the value modulo 13`() {
     var value = 0;
@@ -83,4 +87,47 @@ get fun `test cards#2 a draw follows the seed so other seeds give other cards`()
         seed += 1;
     }
     expect(differs).toBeTrue();
+}
+
+get fun `test cards#1 a direct deploy with 1 deck or 15 decks starts`() {
+    val one = newTestTable({ deckCount: 1 });
+    expect(
+        one.deploy(maintainer().address, { value: grams("1") }),
+    ).toHaveSuccessfulTx({ to: one.address });
+    expect(one.getShoe().cardsLeft).toEqual(52);
+    val fifteen = newTestTable({ deckCount: 15 });
+    expect(
+        fifteen.deploy(maintainer().address, { value: grams("1") }),
+    ).toHaveSuccessfulTx({ to: fifteen.address });
+    expect(fifteen.getShoe().cardsLeft).toEqual(780);
+    val gameOne = newGameTable({ deckCount: 1 }, TEST_SEED);
+    expect(
+        gameOne.deploy(maintainer().address, { value: grams("1") }),
+    ).toHaveSuccessfulTx({ to: gameOne.address });
+    val gameFifteen = newGameTable({ deckCount: 15 }, TEST_SEED);
+    expect(
+        gameFifteen.deploy(maintainer().address, { value: grams("1") }),
+    ).toHaveSuccessfulTx({ to: gameFifteen.address });
+}
+
+fun expectDeckCountRejected(deckCount: int, minPlayers: int = 2) {
+    val test = newTestTable({ deckCount: deckCount, minPlayers: minPlayers });
+    expectDeployRejected(
+        test.deploy(maintainer().address, { value: grams("1") }),
+        test.address,
+        1000,
+    );
+    val game = newGameTable({ deckCount: deckCount, minPlayers: minPlayers }, TEST_SEED);
+    expectDeployRejected(
+        game.deploy(maintainer().address, { value: grams("1") }),
+        game.address,
+        1000,
+    );
+}
+
+get fun `test cards#1 a direct deploy with 0 decks or 16 decks fails with 1000 and changes nothing`() {
+    expectDeckCountRejected(0);
+    expectDeckCountRejected(16);
+    // The deck count is the first check: it wins over a bad minimum.
+    expectDeckCountRejected(0, 1);
 }

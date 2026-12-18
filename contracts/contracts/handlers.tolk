@@ -1,5 +1,6 @@
 // One function for each message, and the dispatch.
 import "shoe"
+import "table-config"
 import "table-messages"
 import "table-storage"
 
@@ -58,13 +59,14 @@ fun handleTimeout(
     // WIP end: docs/specs/contracts/table.md Message checks
 }
 
-// Calls the handler of the message. An unknown opcode throws 0xFFFF.
+// Runs the start check, then calls the handler of the message. An unknown opcode throws 0xFFFF.
 fun dispatchTableMessage(
     in: TableInMessage,
     mutate state: TableState,
     mutate sourceState: cell?,
     pick: DrawPick,
 ) {
+    state.config.check(); // also the first message of a deploy, with an empty body
     if (in.body.isEmpty()) {
         return; // a TON top-up for the storage fee
     }

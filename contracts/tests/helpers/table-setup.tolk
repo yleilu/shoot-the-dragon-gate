@@ -86,24 +86,42 @@ fun TableOptions.deployState(self): TableState {
     };
 }
 
-fun deployTestTable(opts: TableOptions): TestGameTable {
+// The table of the options, not deployed yet. A start-check test sends the deploy itself.
+fun newTestTable(opts: TableOptions): TestGameTable {
     testing.setRandomSeed(TEST_SEED);
     val root = TableStorage.fromState(opts.deployState());
-    val table = TestGameTable.fromStorage({
+    return TestGameTable.fromStorage({
         config: root.config,
         ledger: root.ledger,
         game: root.game,
         nextCards: createEmptyCell(),
     });
+}
+
+fun newGameTable(opts: TableOptions, seed: int): GameTable {
+    testing.setRandomSeed(seed);
+    return GameTable.fromStorage(TableStorage.fromState(opts.deployState()));
+}
+
+fun deployTestTable(opts: TableOptions): TestGameTable {
+    val table = newTestTable(opts);
     table.deploy(maintainer().address, { value: grams("1") });
     return table;
 }
 
 fun deployGameTable(opts: TableOptions, seed: int): GameTable {
-    testing.setRandomSeed(seed);
-    val table = GameTable.fromStorage(TableStorage.fromState(opts.deployState()));
+    val table = newGameTable(opts, seed);
     table.deploy(maintainer().address, { value: grams("1") });
     return table;
+}
+
+// Expects that the deploy `result` failed with `exitCode`. The emulator keeps the account active
+// after a failed deploy. So a second message must fail with the same code: the bad config
+// never starts.
+fun expectDeployRejected(result: SendResultList, table: address, exitCode: int) {
+    expect(result).toHaveFailedTx({ to: table, exitCode: exitCode });
+    val topUp = createMessage({ bounce: true, value: grams("1"), dest: table });
+    expect(net.send(player(1).address, topUp)).toHaveFailedTx({ to: table, exitCode: exitCode });
 }
 
 // The body of the event T that `from` sent, inline or in a reference. Fails when no such event exists.

@@ -1,8 +1,12 @@
+import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@contracts/seats"
 import "@contracts/shoe"
 import "@contracts/table-storage"
+import "@wrappers/GameTable.gen"
+import "@wrappers/TestGameTable.gen"
+import "@tests/helpers/table-setup"
 
 fun emptyGame(): GameState {
     return {
@@ -76,4 +80,55 @@ get fun `test table-flow#3 the paid count counts only paid seats`() {
     seat.paid = true;
     game.seats.set(key, seat);
     expect(game.paidCount()).toEqual(1);
+}
+
+// Deploys the table of the options on both builds. Both deploys must fail with `exitCode`.
+fun expectDeployFails(opts: TableOptions, exitCode: int) {
+    val test = newTestTable(opts);
+    expectDeployRejected(
+        test.deploy(maintainer().address, { value: grams("1") }),
+        test.address,
+        exitCode,
+    );
+    val game = newGameTable(opts, TEST_SEED);
+    expectDeployRejected(
+        game.deploy(maintainer().address, { value: grams("1") }),
+        game.address,
+        exitCode,
+    );
+}
+
+get fun `test table-flow#7 a direct deploy with a minimum of 1 player fails with 1001`() {
+    expectDeployFails({ minPlayers: 1 }, 1001);
+    expectDeployFails({ minPlayers: 0 }, 1001);
+}
+
+get fun `test table-flow#7 a direct deploy with a maximum of 11 seats fails with 1002`() {
+    expectDeployFails({ maxSeats: 11 }, 1002);
+    // The minimum check comes before the maximum check.
+    expectDeployFails({ minPlayers: 1, maxSeats: 11 }, 1001);
+}
+
+get fun `test table-flow#7 a direct deploy with a minimum above the maximum fails with 1003`() {
+    expectDeployFails({ minPlayers: 5, maxSeats: 4 }, 1003);
+}
+
+get fun `test table-flow#7 a direct deploy with a minimum of 2 and a maximum of 10 starts`() {
+    val test = newTestTable({ minPlayers: 2, maxSeats: 10 });
+    expect(
+        test.deploy(maintainer().address, { value: grams("1") }),
+    ).toHaveSuccessfulTx({ to: test.address });
+    val game = newGameTable({ minPlayers: 2, maxSeats: 10 }, TEST_SEED);
+    expect(
+        game.deploy(maintainer().address, { value: grams("1") }),
+    ).toHaveSuccessfulTx({ to: game.address });
+    // The edges: 2 players at 2 seats, and 10 players at 10 seats.
+    val small = newTestTable({ minPlayers: 2, maxSeats: 2 });
+    expect(
+        small.deploy(maintainer().address, { value: grams("1") }),
+    ).toHaveSuccessfulTx({ to: small.address });
+    val full = newTestTable({ minPlayers: 10, maxSeats: 10 });
+    expect(
+        full.deploy(maintainer().address, { value: grams("1") }),
+    ).toHaveSuccessfulTx({ to: full.address });
 }

@@ -10,6 +10,7 @@ import "@contracts/table-storage"
 import "@wrappers/JettonMinter.gen"
 import "@wrappers/TestGameTable.gen"
 import "@jetton/contracts/messages"
+import "@tests/helpers/fee-setup"
 import "@tests/helpers/table-setup"
 
 get fun `test table#3 an InitTable with 1 nanoton less than its minimum fails with 1100 and changes nothing`() {
@@ -17,6 +18,25 @@ get fun `test table#3 an InitTable with 1 nanoton less than its minimum fails wi
     expectTonFloor(table, player(1).address, InitTable {}.toCell(), MIN_TON_INIT_TABLE);
     // The exact minimum also pays the reply of the jetton master.
     expect(table.getTableWallet()! == jettonMinter().getWalletAddress(table.address)).toBeTrue();
+}
+
+// The wallet discovery: the InitTable, the reply of the jetton master and the ResponseWalletAddress
+// of the table. The minimum pays the gas and the forward fees of all three.
+get fun `test table#3 the minimum TON of InitTable covers the wallet discovery`() {
+    val table = deployTableWithNoWallet();
+    val minter = jettonMinter();
+    val result = table.sendAny(
+        player(1).address,
+        InitTable {}.toCell(),
+        { value: MIN_TON_INIT_TABLE, bounce: true },
+    );
+    val request = result.findTransaction<InitTable>({ to: table.address })!;
+    val reply = result.findTransaction<RequestWalletAddress>({ to: minter.address })!;
+    val store = result.findTransaction<ResponseWalletAddress>({ to: table.address })!;
+    expect(result).toHaveSuccessfulTx<ResponseWalletAddress>({ to: table.address });
+    expect(table.getTableWallet()! == minter.getWalletAddress(table.address)).toBeTrue();
+    val bound = stepFeesOf(request) + stepFeesOf(reply) + stepFeesOf(store);
+    expect(MIN_TON_INIT_TABLE >= bound).toBeTrue();
 }
 
 // More than 0.99 TON, so the excess of a reply with 1 TON passes.

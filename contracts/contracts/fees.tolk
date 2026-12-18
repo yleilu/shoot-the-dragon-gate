@@ -5,28 +5,27 @@ import "table-messages"
 
 // Each minimum is 1.5 times the fees of the worst path, rounded up to 0.01 TON. The fees of the
 // worst path are those of TestGameTable, plus the gas of the random draws of GameTable. The gas
-// tests in tests/table-fees.test.tolk check each bound.
+// fees use 66.667 nanoton per gas (config parameter 21) when the emulator charges less. A gas test
+// in the file of each comment checks each bound.
 
-// covers the worst path (tests/table-fees.test.tolk): 274594 gas, measured with Acton 1.2.1
-// before start check item 7. Task 19 measures again.
+// covers the worst path (tests/table-fees.test.tolk): 289215 gas, measured with Acton 1.2.1
 const MIN_TON_JOIN: coins = ton("0.06")
-// covers the worst path (tests/table-fees.test.tolk): 284690 gas, measured with Acton 1.2.1
-// before start check item 7. Task 19 measures again.
+// covers the worst path (tests/table-fees.test.tolk): 299307 gas, measured with Acton 1.2.1
 const MIN_TON_LEAVE: coins = ton("0.06")
-// covers the worst path (tests/table-fees.test.tolk): 348142 gas, measured with Acton 1.2.1
-// before start check item 7. Task 19 measures again.
+// covers the worst path (tests/table-fees.test.tolk): 362402 gas, measured with Acton 1.2.1
 const MIN_TON_SHOOT: coins = ton("0.07")
-// covers the worst path (tests/table-fees.test.tolk): 293693 gas, measured with Acton 1.2.1
-// before start check item 7. Task 19 measures again.
+// covers the worst path (tests/table-fees.test.tolk): 308051 gas, measured with Acton 1.2.1
 const MIN_TON_PASS: coins = ton("0.06")
-// covers the worst path (tests/table-fees.test.tolk): 278633 gas, measured with Acton 1.2.1
-// before start check item 7. Task 19 measures again.
+// covers the worst path (tests/table-fees.test.tolk): 292856 gas, measured with Acton 1.2.1
 const MIN_TON_TIMEOUT: coins = ton("0.06")
-// provisional, not measured: Task 19 measures the worst path
-const MIN_TON_INIT_TABLE: coins = ton("0.05")
-// Also covers both steps of the jetton transfer (contracts/jetton.md, Withdraw TON).
-// provisional, not measured: Task 19 measures both jetton steps
-const MIN_TON_WITHDRAW: coins = ton("0.1")
+// Also covers the reply of the jetton master and the ResponseWalletAddress of the table, with the
+// forward fees of both messages (contracts/jetton.md, Wallet discovery).
+// covers the worst path (tests/table-fees-jetton.test.tolk): 57339 gas, measured with Acton 1.2.1
+const MIN_TON_INIT_TABLE: coins = ton("0.01")
+// Also covers both steps of the jetton transfer and both forward fees (contracts/jetton.md,
+// Withdraw TON).
+// covers the worst path (tests/jetton.test.tolk): 58197 gas, measured with Acton 1.2.1
+const MIN_TON_WITHDRAW: coins = ton("0.01")
 
 // Throws 1100 NotEnoughTon when the message carries less than `minimum`.
 fun requireTon(in: TableInMessage, minimum: coins) {

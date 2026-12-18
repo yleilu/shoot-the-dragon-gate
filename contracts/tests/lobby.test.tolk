@@ -12,6 +12,7 @@ import "@wrappers/GameLobby.gen"
 import "@wrappers/GameTable.gen"
 import "@wrappers/JettonMinter.gen"
 import "@jetton/contracts/messages"
+import "@tests/helpers/fee-setup"
 import "@tests/helpers/lobby-setup"
 import "@tests/helpers/table-setup"
 
@@ -136,11 +137,29 @@ get fun `test lobby#1 a non-bounceable open message with a bad parameter also re
     expectOpenRefused(params, MIN_TON_OPEN_TABLE, false, 1000);
 }
 
-get fun `test lobby#1 an open message with exactly the open minimum deploys a table that knows its table wallet`() {
+// The worst path of an open: the lobby removes 4 expired pending opens from both maps and deploys
+// the table. Then the table runs InitTable, the jetton master replies, and the table stores its
+// table wallet. The open minimum pays the gas and the forward fees of all four steps.
+get fun `test lobby#1 an open with exactly its minimum TON deploys a table that learns its table wallet`() {
     val lobby = deployLobby(V010);
-    openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
-    val table = openedTable(lobby, validParams(), 0);
-    expect(table.getTableWallet()! == jettonMinter().getWalletAddress(table.address)).toBeTrue();
+    val start = testing.getNow();
+    repeat (4) {
+        openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    }
+    testing.setNow(start + OPEN_BOUNCE_WINDOW + 1);
+    val result = openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    val table = openedTable(lobby, validParams(), 4);
+    val minter = jettonMinter();
+    val open = result.findTransaction<OpenTable>({ to: lobby.address })!;
+    val deploy = result.findTransaction<InitTable>({ to: table.address })!;
+    val reply = result.findTransaction<RequestWalletAddress>({ to: minter.address })!;
+    val store = result.findTransaction<ResponseWalletAddress>({ to: table.address })!;
+    expect(result).toHaveSuccessfulTx<ResponseWalletAddress>({ to: table.address });
+    expect(table.getTableWallet()! == minter.getWalletAddress(table.address)).toBeTrue();
+    expect(countOf(lobby.getPendingOpens())).toEqual(1);
+    expect(countOf(openOrderOf(lobby))).toEqual(1);
+    val bound = stepFeesOf(open) + stepFeesOf(deploy) + stepFeesOf(reply) + stepFeesOf(store);
+    expect(MIN_TON_OPEN_TABLE >= bound).toBeTrue();
 }
 
 get fun `test lobby#1 a message with an unknown opcode fails with 0xFFFF and changes nothing`() {

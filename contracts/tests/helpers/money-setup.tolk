@@ -30,8 +30,11 @@ fun jettonBalanceOf(owner: address): int {
     return data.jettonBalance;
 }
 
-// provisional, not measured: Task 19 measures the notification handler
-const DEPOSIT_FORWARD_TON: coins = ton("0.05")
+// The forward TON of a test deposit: 1.5 times the fees of the notification handler on a deposit
+// that adds a new balance, rounded up to 0.01 TON. contracts/jetton.md, Open questions, asks which
+// minimum forward TON a deposit must carry. This value is the measured answer for the tests.
+// covers the worst path (tests/jetton.test.tolk): 37012 gas, measured with Acton 1.2.1
+const DEPOSIT_FORWARD_TON: coins = ton("0.01")
 
 // An inline forward payload with no data.
 fun emptyForwardPayload(): slice {

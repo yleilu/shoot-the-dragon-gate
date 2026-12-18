@@ -3,12 +3,14 @@ import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@contracts/fees"
 import "@contracts/getters"
+import "@contracts/ledger"
 import "@contracts/table-messages"
 import "@contracts/table-storage"
 import "@wrappers/GameTable.gen"
 import "@wrappers/JettonMinter.gen"
 import "@wrappers/TestGameTable.gen"
 import "@jetton/contracts/messages"
+import "@tests/helpers/fee-setup"
 import "@tests/helpers/money-setup"
 import "@tests/helpers/table-setup"
 
@@ -79,4 +81,43 @@ get fun `test table#2 the table sends TableWalletSet when it stores the table wa
     val event = expectEvent<TableWalletSet>(result, table.address);
     expect(event.wallet == walletOf(table.address)).toBeTrue();
     expect(event.wallet == table.getTableWallet()!).toBeTrue();
+}
+
+// The worst path of a deposit: the notification adds a new entry to a balance map with 10 entries.
+get fun `test jetton#1 DEPOSIT_FORWARD_TON covers the notification handler of a deposit that adds a new balance`() {
+    val table = deployTestTable({});
+    val minter = jettonMinter();
+    val newcomer = player(11);
+    expect(table.getBalance(newcomer.address)).toEqual(0);
+    mintTo(minter, newcomer.address, TEST_BLIND);
+    val result = deposit(table, minter, newcomer, TEST_BLIND);
+    val handler = result.findTransaction<TransferNotificationForRecipient>({ to: table.address })!;
+    expect(result).toHaveSuccessfulTx<TransferNotificationForRecipient>({ to: table.address });
+    expect(table.getBalance(newcomer.address)).toEqual(TEST_BLIND);
+    expect(DEPOSIT_FORWARD_TON >= stepFeesOf(handler)).toBeTrue();
+}
+
+// The worst path of a Withdraw: it also removes 4 withdraws in flight older than the bounce window.
+get fun `test jetton#2 the minimum TON of a Withdraw covers the handler, both jetton steps and both forward fees`() {
+    val table = deployTestTable({});
+    val start = testing.getNow();
+    repeat (4) {
+        val old = sendWithdraw(table, player(1).address, TEST_BLIND);
+        expect(old).toHaveSuccessfulTx({ to: table.address });
+    }
+    testing.setNow(start + WITHDRAW_BOUNCE_WINDOW + 1);
+    val walletBefore = jettonBalanceOf(player(1).address);
+    val result = sendWithdraw(table, player(1).address, TEST_BLIND, MIN_TON_WITHDRAW);
+    val handler = result.findTransaction<Withdraw>({ to: table.address })!;
+    val tableWalletStep = result.findTransaction<AskToTransfer>({ to: walletOf(table.address) })!;
+    val receiverStep = result.findTransaction<InternalTransferStep>({
+        to: walletOf(player(1).address),
+    })!;
+    expect(result).toHaveSuccessfulTx<InternalTransferStep>({ to: walletOf(player(1).address) });
+    // The Withdraw removed the 4 old records, and both jetton steps completed.
+    expect(table.getWithdrawsInFlight().exists(3)).toBeFalse();
+    expect(table.getWithdrawsInFlight().exists(4)).toBeTrue();
+    expect(jettonBalanceOf(player(1).address)).toEqual(walletBefore + TEST_BLIND);
+    val bound = stepFeesOf(handler) + stepFeesOf(tableWalletStep) + gasFeeOf(receiverStep);
+    expect(MIN_TON_WITHDRAW >= bound).toBeTrue();
 }

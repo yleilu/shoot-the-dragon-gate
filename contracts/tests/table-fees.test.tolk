@@ -13,6 +13,7 @@ import "@contracts/table-storage"
 import "@contracts/test-cards"
 import "@wrappers/GameTable.gen"
 import "@wrappers/TestGameTable.gen"
+import "@tests/helpers/fee-setup"
 import "@tests/helpers/table-setup"
 
 fun joinBody(): cell {
@@ -124,15 +125,17 @@ get fun `test table#3 an accepted Timeout returns the excess to the maintainer w
     expectExcessReturned(table, maintainer().address, body, MIN_TON_TIMEOUT);
 }
 
-// provisional, not measured: bench.measure cannot run the random instructions (exit code 5).
-// randomPick runs 3 of them: LTIME, ADDRAND and RAND.
-const RANDOM_FUNCTIONS_GAS = 1000
+// randomPick runs 3 random instructions: LTIME, ADDRAND and RAND. bench.measure cannot run them
+// (exit code 5). A probe contract measured them in Acton 1.2.1: a message that calls
+// random.initialize() and random.range(52) used 64 gas more than the same message with no random
+// call. Rounded up to 100.
+const RANDOM_FUNCTIONS_GAS = 100
 
 // GameTable draws with randomPick, TestGameTable draws from the queue. A random draw costs at most
 // this gas more than a queue draw: the walk of 51 steps (18318 gas, measured with bench.measure in
 // Acton 1.2.1) plus RANDOM_FUNCTIONS_GAS, rounded up to 100. The bound subtracts no gas of the
 // queue draw.
-const RANDOM_DRAW_EXTRA_GAS = 19400
+const RANDOM_DRAW_EXTRA_GAS = 18500
 
 get fun `test table#3 a random draw costs at most RANDOM_DRAW_EXTRA_GAS more than a queue draw`() {
     val walk = bench.measure(
@@ -163,17 +166,11 @@ fun expectWorstPathCovered(
     val balanceAfter = testing.getAccountBalance(table.address);
     expect(balanceAfter + storageFeeOf(result, table.address) >= balanceBefore).toBeTrue();
     val tx = result.findTransaction({ to: table.address })!;
-    var gasFees = 0;
-    val description = tx.description.load();
-    if (description is TlbTransOrd) {
-        val compute = description.computePh;
-        if (compute is TlbTrComputeVm) {
-            gasFees = compute.gasFees;
-        }
-    }
-    expect(gasFees > 0).toBeTrue();
-    val extraFee = mulDivCeil(draws * RANDOM_DRAW_EXTRA_GAS, gasFees, tx.getUsedGas());
-    expect(minimum >= tx.totalFees.grams + extraFee).toBeTrue();
+    // The gas fees use the network gas price when the emulator charges less (fee-setup).
+    val extraGas = draws * RANDOM_DRAW_EXTRA_GAS;
+    val chargedFee = chargedGasFee(tx);
+    val extraFee = max(mulDivCeil(extraGas, chargedFee, tx.getUsedGas()), networkGasFee(extraGas));
+    expect(minimum >= tx.totalFees.grams - chargedFee + gasFeeOf(tx) + extraFee).toBeTrue();
     return result;
 }
 

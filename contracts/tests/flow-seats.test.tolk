@@ -57,22 +57,6 @@ get fun `test table-flow#1 a table with no seat has no seat after the cursor`() 
     expect(game.seatAfterCursor() == null).toBeTrue();
 }
 
-// Deploys the table of the options on both builds. Both deploys must fail with `exitCode`.
-fun expectDeployFails(opts: TableOptions, exitCode: int) {
-    val test = newTestTable(opts);
-    expectDeployRejected(
-        test.deploy(maintainer().address, { value: grams("1") }),
-        test.address,
-        exitCode,
-    );
-    val game = newGameTable(opts, TEST_SEED);
-    expectDeployRejected(
-        game.deploy(maintainer().address, { value: grams("1") }),
-        game.address,
-        exitCode,
-    );
-}
-
 get fun `test table-flow#7 a direct deploy with a minimum of 1 player fails with 1001`() {
     expectDeployFails({ minPlayers: 1 }, 1001);
     expectDeployFails({ minPlayers: 0 }, 1001);

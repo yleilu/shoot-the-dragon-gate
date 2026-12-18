@@ -6,6 +6,8 @@ enum TableError {
     MaxSeats = 1002
     MinAboveMax = 1003
     NotInitialState = 1004
+    BlindZero = 1005
+    TurnTimeTooLong = 1006
     // Fees
     NotEnoughTon = 1100
     // Seats

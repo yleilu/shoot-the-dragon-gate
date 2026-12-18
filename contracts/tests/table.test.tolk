@@ -202,3 +202,34 @@ get fun `test table#2 two adjacent re-deals in one Join send one UpkeepState for
     expect(events.get(2).roundId).toEqual(3);
     expect(events.get(2).playerOnTurn! == p1).toBeTrue();
 }
+
+// Both deploys must start.
+fun expectDeployStarts(opts: TableOptions) {
+    val test = newTestTable(opts);
+    expect(
+        test.deploy(maintainer().address, { value: grams("1") }),
+    ).toHaveSuccessfulTx({ to: test.address });
+    val game = newGameTable(opts, TEST_SEED);
+    expect(
+        game.deploy(maintainer().address, { value: grams("1") }),
+    ).toHaveSuccessfulTx({ to: game.address });
+}
+
+get fun `test table#1 round#4 a direct deploy with a blind of 0 fails with 1005 and changes nothing`() {
+    expectDeployFails({ blind: 0 }, 1005);
+    expectDeployStarts({ blind: 1 });
+}
+
+get fun `test table#1 a direct deploy with a turn time of 3601 fails with 1006 and changes nothing`() {
+    expectDeployFails({ turnTime: 3601 }, 1006);
+    expectDeployStarts({ turnTime: 3600 });
+}
+
+get fun `test table#1 get_config returns the lobby address and the table index of the deploy data`() {
+    val test = deployTestTable({ tableIndex: 7 });
+    expect(test.getConfig().lobby == testLobby().address).toBeTrue();
+    expect(test.getConfig().tableIndex).toEqual(7);
+    val game = deployGameTable({ tableIndex: 9 }, TEST_SEED);
+    expect(game.getConfig().lobby == testLobby().address).toBeTrue();
+    expect(game.getConfig().tableIndex).toEqual(9);
+}

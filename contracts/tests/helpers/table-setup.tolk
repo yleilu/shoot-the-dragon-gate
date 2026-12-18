@@ -26,6 +26,7 @@ struct TableOptions {
     maxSeats: int = 10
     blind: int = TEST_BLIND
     turnTime: int = 60
+    tableIndex: int = 0
     fundedPlayers: int = 10 // players p1..pN get `balance`
     balance: int = 10 * TEST_BLIND
     richPlayer: int = 0     // player p`richPlayer` gets `richBalance` in place of `balance`
@@ -38,6 +39,10 @@ fun player(i: int): Treasury {
 
 fun maintainer(): Treasury {
     return testing.treasury("maintainer");
+}
+
+fun testLobby(): Treasury {
+    return testing.treasury("lobby");
 }
 
 fun jettonMaster(): Treasury {
@@ -65,6 +70,8 @@ fun TableOptions.deployState(self): TableState {
                 minor: 1,
                 patch: 0,
             },
+            lobby: testLobby().address,
+            tableIndex: self.tableIndex,
             jettonMaster: jettonMaster().address,
             maintainer: maintainer().address,
             blind: self.blind,
@@ -132,6 +139,22 @@ fun expectDeployRejected(result: SendResultList, table: address, exitCode: int) 
     expect(result).toHaveFailedTx({ to: table, exitCode: exitCode });
     val topUp = createMessage({ bounce: true, value: grams("1"), dest: table });
     expect(net.send(player(1).address, topUp)).toHaveFailedTx({ to: table, exitCode: exitCode });
+}
+
+// Deploys the table of the options on both builds. Both deploys must fail with `exitCode`.
+fun expectDeployFails(opts: TableOptions, exitCode: int) {
+    val test = newTestTable(opts);
+    expectDeployRejected(
+        test.deploy(maintainer().address, { value: grams("1") }),
+        test.address,
+        exitCode,
+    );
+    val game = newGameTable(opts, TEST_SEED);
+    expectDeployRejected(
+        game.deploy(maintainer().address, { value: grams("1") }),
+        game.address,
+        exitCode,
+    );
 }
 
 // The body of the event T that `from` sent, inline or in a reference. Fails when no such event exists.

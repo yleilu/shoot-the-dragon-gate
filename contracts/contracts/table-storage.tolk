@@ -50,12 +50,17 @@ struct Version {
     patch: uint16
 }
 
+// Three addresses and a `coins` blind: the cell holds 1023 bits only while the blind is below 2^48.
+// A larger blind fails at the serialization, so a deploy with it never starts (principle 6).
+@overflow1023_policy("suppress")
 struct TableConfig {
     version: Version
+    lobby: address     // the lobby that opened the table
+    tableIndex: uint64 // the table index that the lobby gave to the table
     jettonMaster: address
     maintainer: address
     blind: coins
-    turnTime: uint32 // seconds
+    turnTime: uint32   // seconds
     deckCount: uint8
     minPlayers: uint8
     maxSeats: uint8

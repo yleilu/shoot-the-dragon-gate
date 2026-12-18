@@ -28,6 +28,8 @@ struct TableOptions {
     turnTime: int = 60
     fundedPlayers: int = 10 // players p1..pN get `balance`
     balance: int = 10 * TEST_BLIND
+    richPlayer: int = 0     // player p`richPlayer` gets `richBalance` in place of `balance`
+    richBalance: int = 0
 }
 
 fun player(i: int): Treasury {
@@ -50,8 +52,9 @@ fun TableOptions.deployState(self): TableState {
     // WIP not final: docs/specs/contracts/test-table.md Deploys "The deploy data holds the initial state", tracked in M2 — the factory deploys with opening balances, M2 moves the tests to real deposits
     var i = 1;
     while (i <= self.fundedPlayers) {
-        balances.set(player(i).address, self.balance);
-        acceptedTotal += self.balance;
+        val balance = i == self.richPlayer ? self.richBalance : self.balance;
+        balances.set(player(i).address, balance);
+        acceptedTotal += balance;
         i += 1;
     }
     // WIP end: docs/specs/contracts/test-table.md Deploys "The deploy data holds the initial state"

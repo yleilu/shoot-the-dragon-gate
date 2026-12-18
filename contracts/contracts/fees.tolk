@@ -7,7 +7,7 @@ import "table-messages"
 // worst path are those of TestGameTable, plus the gas of the random draws of GameTable. The gas
 // tests in tests/table.test.tolk check each bound.
 
-// covers the worst path of Task 27: 264444 gas, measured with Acton 1.2.1
+// covers the worst path of Task 27: 274594 gas, measured with Acton 1.2.1
 const MIN_TON_JOIN: coins = ton("0.06")
 // covers the worst path of Task 27: 284690 gas, measured with Acton 1.2.1
 const MIN_TON_LEAVE: coins = ton("0.06")

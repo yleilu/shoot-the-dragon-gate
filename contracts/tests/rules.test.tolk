@@ -297,6 +297,7 @@ fun shootOnGates(
     gate1: int,
     gate2: int,
     third: int,
+    choice: Choice? = null,
 ): (TestGameTable, SendResultList) {
     val table = deployTestTable(opts);
     queueCards(
@@ -308,7 +309,7 @@ fun shootOnGates(
     val result = table.sendShoot(
         player(1).address,
         TEST_BLIND,
-        null,
+        choice,
         { value: MIN_TON_SHOOT, bounce: true },
     );
     expect(result).toHaveSuccessfulTx({ to: table.address });
@@ -355,6 +356,13 @@ get fun `test round#2 gates 3 and 9 and a third card of rank 5 win one bet`() {
         10 * TEST_BLIND,
         TEST_BLIND,
     );
+    // One UpkeepState when the Shoot clears the turn, one when the round of p2 starts.
+    val upkeeps = eventsOf<UpkeepState>(result, table.address);
+    expect(upkeeps.size()).toEqual(2);
+    expect(upkeeps.get(0).roundId).toEqual(1);
+    expect(upkeeps.get(0).playerOnTurn == null).toBeTrue();
+    expect(upkeeps.get(0).turnDeadline).toEqual(0);
+    expect(upkeeps.get(1)).toEqual(table.getUpkeepState());
 }
 
 get fun `test round#2 gates 3 and 9 and a third card of rank 1 or 11 lose one bet`() {
@@ -426,4 +434,19 @@ get fun `test round#1 on gates of rank 0 and 12 the player on turn can shoot`() 
         10 * TEST_BLIND,
         TEST_BLIND,
     );
+}
+
+get fun `test round#2 with gate ranks that differ the RoundEnded choice is null`() {
+    // The Shoot holds the choice High. The table ignores it, so the event holds no choice.
+    val (table, result) = shootOnGates({ turnTime: 80 }, 3, 9, 18, Choice.High);
+    expectShotEnded(
+        table,
+        result,
+        18,
+        Outcome.Win,
+        TEST_BLIND,
+        10 * TEST_BLIND,
+        TEST_BLIND,
+    );
+    expect(expectEvent<RoundEnded>(result, table.address).choice == null).toBeTrue();
 }

@@ -89,7 +89,7 @@ fun handleShoot(
         seat.player,
         result.outcome,
         third,
-        msg.choice,
+        equalRanks ? msg.choice : null, // the table ignores the choice when the ranks differ
         msg.bet,
         abs(result.toPot),
     );

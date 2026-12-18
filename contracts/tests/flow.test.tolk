@@ -310,3 +310,16 @@ get fun `test table-flow#2 the first turn charges one blind before the gate card
     expect(started.gate1).toEqual(2);
     expect(started.gate2).toEqual(9);
 }
+
+get fun `test round#6 the turn deadline is the block time plus the turn time`() {
+    val table = deployTestTable({ minPlayers: 2, turnTime: 60 });
+    queueCards(table, [2, 9]);
+    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    val t0 = testing.getNow();
+    testing.setNow(t0 + 10);
+    expect(
+        table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true }),
+    ).toHaveSuccessfulTx({ to: table.address });
+    expect(table.getRound().turn!.deadline).toEqual(t0 + 10 + 60);
+    expect(table.getUpkeepState().turnDeadline).toEqual(t0 + 10 + 60);
+}

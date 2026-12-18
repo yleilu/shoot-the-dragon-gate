@@ -240,16 +240,3 @@ get fun `test round#4 the worst loss factor is 2 for different ranks and 3 for e
     expect(worstLossFactor(4, 17)).toEqual(3);
     expect(worstLossFactor(0, 26)).toEqual(3);
 }
-
-get fun `test round#6 the turn deadline is the block time plus the turn time`() {
-    val table = deployTestTable({ minPlayers: 2, turnTime: 60 });
-    queueCards(table, [2, 9]);
-    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
-    val t0 = testing.getNow();
-    testing.setNow(t0 + 10);
-    expect(
-        table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true }),
-    ).toHaveSuccessfulTx({ to: table.address });
-    expect(table.getRound().turn!.deadline).toEqual(t0 + 10 + 60);
-    expect(table.getUpkeepState().turnDeadline).toEqual(t0 + 10 + 60);
-}

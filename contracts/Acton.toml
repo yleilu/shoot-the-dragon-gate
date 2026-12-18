@@ -7,14 +7,6 @@ license = "MIT"
 [toolchain]
 acton = "1.2.1"
 
-[contracts.ClockProbe]
-src = "tests/probes/ClockProbe.tolk"
-depends = []
-
-[contracts.SourceProbe]
-src = "tests/probes/SourceProbe.tolk"
-depends = []
-
 [contracts.GameTable]
 src = "contracts/GameTable.tolk"
 depends = []

@@ -1,0 +1,107 @@
+// The handler of OpenTable (contracts/lobby.md, Open a table and Table address).
+import "@gen/GameTable.code"
+import "fees"
+import "lobby-messages"
+import "lobby-storage"
+import "table-config"
+import "table-messages"
+import "table-storage"
+
+// The error codes of the lobby (contracts/table.md, Error codes, group 1800).
+enum LobbyError {
+    OpenTonTooLow = 1800
+}
+
+// The open minimum: covers the gas of the lobby, the deploy and the InitTable of the table.
+// provisional, not measured: Task 19 measures it
+const MIN_TON_OPEN_TABLE: coins = ton("0.1")
+
+// The address of a GameTable with `config` and the initial state: the hash of its state init.
+fun lobbyTableAddress(config: TableConfig): address {
+    return AutoDeployAddress {
+        stateInit: { code: gameTableCompiledCode(), data: tableInitialRoot(config) },
+    }.calculateAddress();
+}
+
+// The code of the first failed check of Open a table, steps 2 and 3, or null when all pass.
+fun openError(config: TableConfig, value: coins): int? {
+    val error = config.firstError();
+    if (error != null) {
+        return error;
+    }
+    if (value < MIN_TON_OPEN_TABLE) {
+        return LobbyError.OpenTonTooLow as int;
+    }
+    return null;
+}
+
+// Reserves the balance from before the message. Sends the rest to the opener with
+// TableOpenRefused, also for a non-bounceable open. The mode ignores errors, like returnExcess.
+fun refuseOpen(opener: address, queryId: uint64, exitCode: int, received: coins) {
+    reserveToncoinsOnBalance(
+        excessReserve(contract.getOriginalBalance(), received),
+        RESERVE_MODE_AT_MOST,
+    );
+    val refusal = createMessage({
+        bounce: BounceMode.NoBounce,
+        dest: opener,
+        value: 0,
+        body: TableOpenRefused {
+            queryId: queryId,
+            exitCode: exitCode,
+        },
+    });
+    refusal.send(SEND_MODE_CARRY_ALL_BALANCE | SEND_MODE_IGNORE_ERRORS);
+}
+
+// Reserves the balance from before the message. Sends the rest with the state init of a new
+// GameTable and the body InitTable. The deploy is bounceable, so a failed deploy comes back.
+fun deployTable(config: TableConfig, received: coins) {
+    reserveToncoinsOnBalance(
+        excessReserve(contract.getOriginalBalance(), received),
+        RESERVE_MODE_AT_MOST,
+    );
+    val deploy = createMessage({
+        bounce: BounceMode.Only256BitsOfBody,
+        dest: { stateInit: { code: gameTableCompiledCode(), data: tableInitialRoot(config) } },
+        value: 0,
+        body: InitTable {},
+    });
+    deploy.send(SEND_MODE_CARRY_ALL_BALANCE);
+}
+
+// Runs the checks of Open a table. A failed check refuses the open and changes nothing. Else
+// removes expired pending opens, takes the next table index, stores a pending open under the
+// table address and sends the deploy.
+fun handleOpenTable(in: LobbyInMessage, mutate storage: LobbyStorage) {
+    val msg = OpenTable.fromSlice(in.body, { throwIfOpcodeDoesNotMatch: 0xFFFF });
+    val config = storage.tableConfig(msg.params, storage.nextTableIndex);
+    val error = openError(config, in.valueCoins);
+    if (error != null) {
+        refuseOpen(in.senderAddress, msg.queryId, error, in.valueCoins);
+        return;
+    }
+    val now = blockchain.now();
+    storage.dropExpiredOpens(now);
+    storage
+        .pendingOpens
+        .set(
+            lobbyTableAddress(config),
+            {
+                opener: in.senderAddress,
+                queryId: msg.queryId,
+                openedAt: now,
+            },
+        );
+    storage.nextTableIndex += 1;
+    deployTable(config, in.valueCoins);
+}
+
+// An empty body adds TON for the storage fee, also the deploy of the lobby. Else the body must
+// be an OpenTable. An unknown opcode throws 0xFFFF.
+fun dispatchLobbyMessage(in: LobbyInMessage, mutate storage: LobbyStorage) {
+    if (in.body.isEmpty()) {
+        return;
+    }
+    handleOpenTable(in, mutate storage);
+}

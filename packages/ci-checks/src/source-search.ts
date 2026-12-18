@@ -148,6 +148,9 @@ if (import.meta.main) {
     ...findTestCodeInGameTable('contracts/contracts/GameTable.tolk').map(
       (file) => `Test code in GameTable imports: ${file}`
     ),
+    ...findTestCodeInGameTable('contracts/contracts/GameLobby.tolk').map(
+      (file) => `Test code in GameLobby imports: ${file}`
+    ),
     ...findTestTableDeploys(['contracts/scripts']).map((file) => `Deploy of TestGameTable: ${file}`),
     ...findBadTopLevelFolders('.').map((name) => `Top-level folder not allowed: ${name}`)
   ];

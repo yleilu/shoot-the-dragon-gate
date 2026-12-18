@@ -15,6 +15,10 @@ depends = []
 src = "contracts/TestGameTable.tolk"
 depends = []
 
+[contracts.GameLobby]
+src = "contracts/GameLobby.tolk"
+depends = ["GameTable"]
+
 [contracts.JettonMinter]
 src = "jetton/contracts/JettonMinter.tolk"
 depends = ["JettonWallet"]

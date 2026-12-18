@@ -12,6 +12,10 @@ describe('source search', () => {
     expect(findTestCodeInGameTable(`${repoRoot}/contracts/contracts/GameTable.tolk`)).toEqual([]);
   });
 
+  test('test-table#3 the search of GameLobby and its imports finds no test code', () => {
+    expect(findTestCodeInGameTable(`${repoRoot}/contracts/contracts/GameLobby.tolk`)).toEqual([]);
+  });
+
   test('test-table#1 a fixture GameTable that imports test-cards fails the search', () => {
     expect(findTestCodeInGameTable(`${fixtures}/contracts-bad/GameTable.tolk`)).toEqual([
       `${fixtures}/contracts-bad/test-cards.tolk`

@@ -210,15 +210,18 @@ fun gatesAfterTwoPasses(seed: int): array<int> {
     return gates;
 }
 
-// The gates of the first 3 rounds of GameTable with the seed 42, from one recorded run.
+// The gates of the first rounds of GameTable with the seed 42, from one recorded run. The seed
+// mixes the contract address, so a change of the contract code changes this list.
 fun recordedGatesOfSeed42(): array<int> {
     return [
+        11,
+        38,
+        44,
+        9,
+        27,
+        17,
         26,
-        16,
-        28,
-        15,
-        48,
-        25,
+        24,
     ];
 }
 

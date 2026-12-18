@@ -14,8 +14,9 @@ enum TestTableError {
     NotInShoe = 1702
 }
 
-// provisional, not measured: Task 27 measures the worst path
-const MIN_TON_SET_NEXT_CARDS: coins = ton("0.1")
+// 1.5 times the fees of the worst path, rounded up to 0.01 TON (see fees.tolk).
+// covers the worst path of Task 27: 39113 gas, measured with Acton 1.2.1
+const MIN_TON_SET_NEXT_CARDS: coins = ton("0.01")
 
 const MAX_NEXT_CARDS = 32
 

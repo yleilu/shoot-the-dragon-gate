@@ -3,16 +3,20 @@ import "@jetton/contracts/messages"
 import "table-errors"
 import "table-messages"
 
-// provisional, not measured: Task 27 measures the worst path
-const MIN_TON_JOIN: coins = ton("0.1")
-// provisional, not measured: Task 27 measures the worst path
-const MIN_TON_LEAVE: coins = ton("0.1")
-// provisional, not measured: Task 27 measures the worst path
-const MIN_TON_SHOOT: coins = ton("0.1")
-// provisional, not measured: Task 27 measures the worst path
-const MIN_TON_PASS: coins = ton("0.1")
-// provisional, not measured: Task 27 measures the worst path
-const MIN_TON_TIMEOUT: coins = ton("0.1")
+// Each minimum is 1.5 times the fees of the worst path, rounded up to 0.01 TON. The fees of the
+// worst path are those of TestGameTable, plus the gas of the random draws of GameTable. The gas
+// tests in tests/table.test.tolk check each bound.
+
+// covers the worst path of Task 27: 264444 gas, measured with Acton 1.2.1
+const MIN_TON_JOIN: coins = ton("0.06")
+// covers the worst path of Task 27: 284690 gas, measured with Acton 1.2.1
+const MIN_TON_LEAVE: coins = ton("0.06")
+// covers the worst path of Task 27: 348142 gas, measured with Acton 1.2.1
+const MIN_TON_SHOOT: coins = ton("0.07")
+// covers the worst path of Task 27: 293693 gas, measured with Acton 1.2.1
+const MIN_TON_PASS: coins = ton("0.06")
+// covers the worst path of Task 27: 278633 gas, measured with Acton 1.2.1
+const MIN_TON_TIMEOUT: coins = ton("0.06")
 
 // Throws 1100 NotEnoughTon when the message carries less than `minimum`.
 fun requireTon(in: TableInMessage, minimum: coins) {

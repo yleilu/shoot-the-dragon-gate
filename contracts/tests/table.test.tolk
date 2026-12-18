@@ -1,10 +1,13 @@
 import "@stdlib/reflection"
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
+import "@acton/testing/bench"
 import "@acton/testing/expect"
+import "@acton/types/transaction"
 import "@contracts/fees"
 import "@contracts/getters"
 import "@contracts/ledger"
+import "@contracts/shoe"
 import "@contracts/table-messages"
 import "@contracts/table-storage"
 import "@contracts/test-cards"
@@ -308,4 +311,293 @@ get fun `test table#3 an accepted Timeout returns the excess to the maintainer w
     val table = tableWithExpiredTurn();
     val body = Timeout { roundId: table.getUpkeepState().roundId }.toCell();
     expectExcessReturned(table, maintainer().address, body, MIN_TON_TIMEOUT);
+}
+
+// provisional, not measured: bench.measure cannot run the random instructions (exit code 5).
+// randomPick runs 3 of them: LTIME, ADDRAND and RAND.
+const RANDOM_FUNCTIONS_GAS = 1000
+
+// GameTable draws with randomPick, TestGameTable draws from the queue. A random draw costs at most
+// this gas more than a queue draw: the walk of 51 steps (18318 gas, measured with bench.measure in
+// Acton 1.2.1) plus RANDOM_FUNCTIONS_GAS, rounded up to 100. The bound subtracts no gas of the
+// queue draw.
+const RANDOM_DRAW_EXTRA_GAS = 19400
+
+get fun `test table#3 a random draw costs at most RANDOM_DRAW_EXTRA_GAS more than a queue draw`() {
+    val walk = bench.measure(
+        "walk of 51 steps",
+        fun() {
+            val lastValueOnly: Shoe = { cardsLeft: 1, counts: 1 << (4 * 51) };
+            return lastValueOnly.valueAt(0);
+        },
+    );
+    expect(walk.result).toEqual(51);
+    expect(walk.gasUsed + RANDOM_FUNCTIONS_GAS <= RANDOM_DRAW_EXTRA_GAS).toBeTrue();
+}
+
+// table#3, the worst path. The message with exactly `minimum` succeeds on TestGameTable, and the
+// table balance after it is not less than before, less the storage fee. So the minimum covers the
+// gas, the event fees and the excess. GameTable runs the same path with `draws` random draws, so
+// the minimum must also cover the fees of TestGameTable plus the extra gas of those draws.
+fun expectWorstPathCovered(
+    table: TestGameTable,
+    from: address,
+    body: cell,
+    minimum: int,
+    draws: int,
+): SendResultList {
+    val balanceBefore = testing.getAccountBalance(table.address);
+    val result = table.sendAny(from, body, { value: minimum, bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    val balanceAfter = testing.getAccountBalance(table.address);
+    expect(balanceAfter + storageFeeOf(result, table.address) >= balanceBefore).toBeTrue();
+    val tx = result.findTransaction({ to: table.address })!;
+    var gasFees = 0;
+    val description = tx.description.load();
+    if (description is TlbTransOrd) {
+        val compute = description.computePh;
+        if (compute is TlbTrComputeVm) {
+            gasFees = compute.gasFees;
+        }
+    }
+    expect(gasFees > 0).toBeTrue();
+    val extraFee = mulDivCeil(draws * RANDOM_DRAW_EXTRA_GAS, gasFees, tx.getUsedGas());
+    expect(minimum >= tx.totalFees.grams + extraFee).toBeTrue();
+    return result;
+}
+
+// Expects the counts of the steps of the turn advance in `result`, and the cards left after it.
+// A chain that reshuffles leaves more cards than the shoe held before it.
+fun expectChain(
+    result: SendResultList,
+    table: TestGameTable,
+    skips: int,
+    removals: int,
+    adjacent: int,
+    cardsLeft: int,
+) {
+    expect(table.getShoe().cardsLeft).toEqual(cardsLeft);
+    expect(eventsOf<TurnSkipped>(result, table.address)).toHaveLength(skips);
+    expect(eventsOf<SeatRemoved>(result, table.address)).toHaveLength(removals);
+    expect(eventsOf<RoundStarted>(result, table.address)).toHaveLength(adjacent + 1);
+    expect(table.getUpkeepState().playerOnTurn != null).toBeTrue();
+}
+
+// 5 pairs of adjacent gates (ranks 0-1, 2-3, 4-5, 6-7, 8-9), then the gates of the last turn.
+fun fiveAdjacentRoundsThen(gate1: int, gate2: int): array<int> {
+    return [
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        gate1,
+        gate2,
+    ];
+}
+
+// Seats p1 to p`funded`, who have balances. The Join of p2 deals 10 rounds with adjacent gates,
+// then p1 gets the turn with the gates 12 and 22 (ranks 12 and 9). So the shoe holds 30 cards,
+// and a later chain of rounds reshuffles it.
+fun tableWithDrainedShoe(funded: int): TestGameTable {
+    val table = deployTestTable({ fundedPlayers: funded });
+    queueCards(
+        table,
+        [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            12,
+            22,
+        ],
+    );
+    var index = 1;
+    while (index <= funded) {
+        table.sendJoin(player(index).address, { value: grams("1"), bounce: true });
+        index += 1;
+    }
+    expect(table.getShoe().cardsLeft).toEqual(30);
+    return table;
+}
+
+// Seats the players after p`funded` up to 10 seats. They have no balance, so each one is short.
+fun seatShortPlayers(table: TestGameTable, funded: int) {
+    var index = funded + 1;
+    while (index <= 10) {
+        table.sendJoin(player(index).address, { value: grams("1"), bounce: true });
+        index += 1;
+    }
+}
+
+get fun `test table#3 the minimum TON of Join covers its worst path`() {
+    // 10 seats and 10 minimum players, so the 10th Join runs the turn advance. p1 to p6 have
+    // balances. p7 to p10 are short and sit before p6, so the chain skips each one.
+    val table = deployTestTable({ fundedPlayers: 6, minPlayers: 10 });
+    queueCards(table, fiveAdjacentRoundsThen(39, 45));
+    val order = [
+        1,
+        7,
+        2,
+        8,
+        3,
+        9,
+        4,
+        10,
+        5,
+    ];
+    var index = 0;
+    while (index < order.size()) {
+        table.sendJoin(player(order.get(index)).address, { value: MIN_TON_JOIN, bounce: true });
+        index += 1;
+    }
+    val result = expectWorstPathCovered(table, player(6).address, joinBody(), MIN_TON_JOIN, 12);
+    expectChain(
+        result,
+        table,
+        4,
+        0,
+        5,
+        40,
+    );
+}
+
+// p1 is on turn. p1 and p2 have balances, p3 to p10 are short.
+fun tableForShootOrPass(): TestGameTable {
+    val table = tableWithDrainedShoe(2);
+    seatShortPlayers(table, 2);
+    return table;
+}
+
+get fun `test table#3 the minimum TON of Shoot covers its worst path`() {
+    val table = tableForShootOrPass();
+    // The third card 36 (rank 10) wins the bet of the whole pot, so the pot ends and each seat
+    // pays its blind again.
+    var cards = [36];
+    appendAll(mutate cards, fiveAdjacentRoundsThen(39, 45));
+    queueCards(table, cards);
+    val body = Shoot {
+        bet: table.getLedger().pot,
+        choice: null,
+    }.toCell();
+    val result = expectWorstPathCovered(table, player(1).address, body, MIN_TON_SHOOT, 13);
+    expect(eventsOf<PotEnded>(result, table.address)).toHaveLength(1);
+    // 29 cards after the third card, a reshuffle before round 3, then 4 rounds from 52 cards.
+    expectChain(
+        result,
+        table,
+        8,
+        8,
+        5,
+        44,
+    );
+}
+
+get fun `test table#3 the minimum TON of Pass covers its worst path`() {
+    val table = tableForShootOrPass();
+    queueCards(table, fiveAdjacentRoundsThen(39, 45));
+    val result = expectWorstPathCovered(
+        table,
+        player(1).address,
+        Pass {}.toCell(),
+        MIN_TON_PASS,
+        12,
+    );
+    // A reshuffle before round 4, then 3 rounds from 52 cards.
+    expectChain(
+        result,
+        table,
+        8,
+        8,
+        5,
+        46,
+    );
+}
+
+get fun `test table#3 the minimum TON of Leave covers its worst path`() {
+    // p1 on turn leaves. p2 and p3 have balances, so the chain keeps 2 seats after the removals.
+    val table = tableWithDrainedShoe(3);
+    seatShortPlayers(table, 3);
+    queueCards(table, fiveAdjacentRoundsThen(39, 45));
+    val result = expectWorstPathCovered(table, player(1).address, leaveBody(), MIN_TON_LEAVE, 12);
+    // The Leave removes p1, then the chain removes p4 to p10. A reshuffle before round 4.
+    expectChain(
+        result,
+        table,
+        7,
+        8,
+        5,
+        46,
+    );
+}
+
+get fun `test table#3 the minimum TON of Timeout covers its worst path`() {
+    // The first Timeout of p1, then a Pass of p2 and of p3, so p1 is on turn again with one
+    // Timeout. The second Timeout removes p1.
+    val table = tableWithDrainedShoe(3);
+    queueCards(
+        table,
+        [
+            39,
+            45,
+            40,
+            46,
+            41,
+            47,
+        ],
+    );
+    testing.setNow(table.getUpkeepState().turnDeadline);
+    val first = Timeout { roundId: table.getUpkeepState().roundId }.toCell();
+    table.sendAny(maintainer().address, first, { value: grams("1"), bounce: true });
+    table.sendPass(player(2).address, { value: grams("1"), bounce: true });
+    table.sendPass(player(3).address, { value: grams("1"), bounce: true });
+    seatShortPlayers(table, 3);
+    queueCards(table, fiveAdjacentRoundsThen(42, 48));
+    testing.setNow(table.getUpkeepState().turnDeadline);
+    val body = Timeout { roundId: table.getUpkeepState().roundId }.toCell();
+    val result = expectWorstPathCovered(table, maintainer().address, body, MIN_TON_TIMEOUT, 12);
+    // The shoe holds 24 cards, so the chain reshuffles before round 1.
+    expectChain(
+        result,
+        table,
+        7,
+        8,
+        5,
+        40,
+    );
+}
+
+get fun `test table#3 the minimum TON of SetNextCards covers its worst path`() {
+    // 32 cards, the longest list, so each check loop runs 32 times.
+    val table = deployTestTable({});
+    var cards: array<int> = [];
+    var value = 0;
+    while (value < MAX_NEXT_CARDS) {
+        cards.push(value);
+        value += 1;
+    }
+    val body = SetNextCards { cards: nextCardsOf(cards) as Cell<NextCards> }.toCell();
+    expectWorstPathCovered(table, player(1).address, body, MIN_TON_SET_NEXT_CARDS, 0);
+    expect(table.getShoe().cardsLeft).toEqual(52);
 }

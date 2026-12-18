@@ -122,3 +122,11 @@ fun emitRoundEnded(
     });
     event.send(SEND_MODE_REGULAR);
 }
+
+fun emitTableWalletSet(wallet: address) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: TableWalletSet { wallet: wallet },
+    });
+    event.send(SEND_MODE_REGULAR);
+}

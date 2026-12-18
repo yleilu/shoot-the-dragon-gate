@@ -17,6 +17,8 @@ const MIN_TON_SHOOT: coins = ton("0.07")
 const MIN_TON_PASS: coins = ton("0.06")
 // covers the worst path (tests/table-fees.test.tolk): 278633 gas, measured with Acton 1.2.1
 const MIN_TON_TIMEOUT: coins = ton("0.06")
+// provisional, not measured: Task 19 measures the worst path
+const MIN_TON_INIT_TABLE: coins = ton("0.05")
 
 // Throws 1100 NotEnoughTon when the message carries less than `minimum`.
 fun requireTon(in: TableInMessage, minimum: coins) {
@@ -35,4 +37,22 @@ fun returnExcess(payer: address, received: coins) {
         body: ReturnExcessesBack { queryId: 0 },
     });
     excess.send(SEND_MODE_CARRY_ALL_BALANCE | SEND_MODE_IGNORE_ERRORS);
+}
+
+// Reserves the balance from before the message. Sends the rest to the jetton master with
+// RequestWalletAddress for the table address (contracts/jetton.md, Wallet discovery, step 2). The
+// jetton master pays its reply from this TON. A failed send fails the InitTable.
+fun requestTableWallet(jettonMaster: address, received: coins) {
+    reserveToncoinsOnBalance(contract.getOriginalBalance() - received, RESERVE_MODE_AT_MOST);
+    val request = createMessage({
+        bounce: BounceMode.NoBounce,
+        dest: jettonMaster,
+        value: 0,
+        body: RequestWalletAddress {
+            queryId: 0,
+            ownerAddress: contract.getAddress(),
+            includeOwnerAddress: false,
+        },
+    });
+    request.send(SEND_MODE_CARRY_ALL_BALANCE);
 }

@@ -11,6 +11,7 @@ import "@contracts/rules"
 import "@contracts/table-messages"
 import "@contracts/table-storage"
 import "@contracts/test-cards"
+import "@jetton/contracts/messages"
 
 /// Storage `TestTableStorage` is defined in `@contracts/test-cards`
 struct TestGameTable {
@@ -51,6 +52,16 @@ fun TestGameTable.deploy(self, from: address, config: SendParams = {}): SendResu
             stateInit: self.stateInit,
             toShard: self.toShard,
         },
+    });
+    return net.send(from, genericMsg);
+}
+
+fun TestGameTable.sendInitTable(self, from: address, config: SendParams = {}): SendResultList {
+    val genericMsg = createMessage({
+        bounce: config.bounce,
+        value: config.value,
+        dest: self.address,
+        body: InitTable {},
     });
     return net.send(from, genericMsg);
 }
@@ -112,6 +123,63 @@ fun TestGameTable.sendTimeout(
         value: config.value,
         dest: self.address,
         body: Timeout { roundId },
+    });
+    return net.send(from, genericMsg);
+}
+
+fun TestGameTable.sendWithdraw(
+    self,
+    from: address,
+    amount: coins,
+    config: SendParams = {},
+): SendResultList {
+    val genericMsg = createMessage({
+        bounce: config.bounce,
+        value: config.value,
+        dest: self.address,
+        body: Withdraw { amount },
+    });
+    return net.send(from, genericMsg);
+}
+
+fun TestGameTable.sendTransferNotificationForRecipient(
+    self,
+    from: address,
+    queryId: uint64,
+    jettonAmount: coins,
+    transferInitiator: address?,
+    forwardPayload: PayloadInline | PayloadInRef,
+    config: SendParams = {},
+): SendResultList {
+    // build body cell manually, because some fields have @abi.clientType
+    val bodyB = beginCell()
+        .storeUint(0x7362d09c, 32)
+        .storeAny(queryId)
+        .storeAny(jettonAmount)
+        .storeAny(transferInitiator)
+        .storeAny(forwardPayload);
+    val genericMsg = createMessage({
+        bounce: config.bounce,
+        value: config.value,
+        dest: self.address,
+        body: TransferNotificationForRecipient.fromSlice(bodyB.toSlice()),
+    });
+    return net.send(from, genericMsg);
+}
+
+fun TestGameTable.sendResponseWalletAddress(
+    self,
+    from: address,
+    queryId: uint64,
+    jettonWalletAddress: address?,
+    ownerAddress: Cell<address>?,
+    config: SendParams = {},
+): SendResultList {
+    val genericMsg = createMessage({
+        bounce: config.bounce,
+        value: config.value,
+        dest: self.address,
+        body: ResponseWalletAddress { queryId, jettonWalletAddress, ownerAddress },
     });
     return net.send(from, genericMsg);
 }

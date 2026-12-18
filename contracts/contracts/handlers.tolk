@@ -1,4 +1,5 @@
 // One function for each message, and the dispatch.
+import "@jetton/contracts/messages"
 import "events"
 import "fees"
 import "ledger"
@@ -9,6 +10,61 @@ import "table-config"
 import "table-errors"
 import "table-messages"
 import "table-storage"
+
+// Checks in the order of table.md, Message checks. Then asks the jetton master for the table
+// wallet with the rest of the TON (contracts/jetton.md, Wallet discovery, step 2).
+fun handleInitTable(
+    in: TableInMessage,
+    mutate state: TableState,
+    mutate sourceState: cell?,
+    pick: DrawPick,
+) {
+    assert (state.ledger.tableWallet == null) throw TableError.WalletKnown as int;
+    requireTon(in, MIN_TON_INIT_TABLE);
+    requestTableWallet(state.config.jettonMaster, in.valueCoins);
+}
+
+// Checks in the order of table.md, Message checks. Stores the table wallet of the reply
+// (contracts/jetton.md, Wallet discovery, step 4). The payer is the jetton master.
+fun handleResponseWalletAddress(
+    in: TableInMessage,
+    mutate state: TableState,
+    mutate sourceState: cell?,
+    pick: DrawPick,
+) {
+    assert (in.senderAddress == state.config.jettonMaster) throw TableError.NotJettonMaster as int;
+    assert (state.ledger.tableWallet == null) throw TableError.WalletKnown as int;
+    val msg = ResponseWalletAddress.fromSlice(in.body);
+    if (msg.jettonWalletAddress != null) {
+        state.ledger.tableWallet = msg.jettonWalletAddress;
+        emitTableWalletSet(msg.jettonWalletAddress);
+    }
+    returnExcess(in.senderAddress, in.valueCoins);
+}
+
+// WIP not final: docs/specs/contracts/table.md Message checks, tracked in M2 — placeholder: no deposit yet, Task 11 replaces it
+fun handleTransferNotification(
+    in: TableInMessage,
+    mutate state: TableState,
+    mutate sourceState: cell?,
+    pick: DrawPick,
+) {
+    throw 0xFFFF;
+}
+
+// WIP end: docs/specs/contracts/table.md Message checks
+
+// WIP not final: docs/specs/contracts/table.md Message checks, tracked in M2 — placeholder: no withdraw yet, Task 14 replaces it
+fun handleWithdraw(
+    in: TableInMessage,
+    mutate state: TableState,
+    mutate sourceState: cell?,
+    pick: DrawPick,
+) {
+    throw 0xFFFF;
+}
+
+// WIP end: docs/specs/contracts/table.md Message checks
 
 // Checks in the order of table.md, Message checks. A Join seats only the sender.
 fun handleJoin(
@@ -177,11 +233,25 @@ fun dispatchTableMessage(
     }
     val msg = lazy TableMessage.fromSlice(in.body);
     match (msg) {
+        InitTable => handleInitTable(in, mutate state, mutate sourceState, pick),
         Join => handleJoin(in, mutate state, mutate sourceState, pick),
         Leave => handleLeave(in, mutate state, mutate sourceState, pick),
         Shoot => handleShoot(in, mutate state, mutate sourceState, pick),
         Pass => handlePass(in, mutate state, mutate sourceState, pick),
         Timeout => handleTimeout(in, mutate state, mutate sourceState, pick),
+        Withdraw => handleWithdraw(in, mutate state, mutate sourceState, pick),
+        TransferNotificationForRecipient => handleTransferNotification(
+            in,
+            mutate state,
+            mutate sourceState,
+            pick,
+        ),
+        ResponseWalletAddress => handleResponseWalletAddress(
+            in,
+            mutate state,
+            mutate sourceState,
+            pick,
+        ),
         else => throw 0xFFFF,
     }
 }

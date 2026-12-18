@@ -1,5 +1,6 @@
 // The message structs, the event structs and the union of the accepted messages.
 // Each opcode and each event id is the CRC-32 of the struct name.
+import "@jetton/contracts/messages"
 import "rules"
 
 // The fields of the InMessage that the handlers read. Tolk maps the InMessage fields to TVM
@@ -9,6 +10,8 @@ struct TableInMessage {
     valueCoins: coins
     body: slice
 }
+
+struct (0x2e0e02c5) InitTable {}
 
 struct (0x885377e9) Join {}
 
@@ -25,10 +28,20 @@ struct (0x4efc4c0e) Timeout {
     roundId: uint64
 }
 
-// WIP not final: docs/specs/contracts/table.md Messages, tracked in M2 — the union has no InitTable, Withdraw, TransferNotificationForRecipient or ResponseWalletAddress yet
-type TableMessage = Join | Leave | Shoot | Pass | Timeout
+struct (0x4ca83dc8) Withdraw {
+    amount: coins
+}
 
-// WIP end: docs/specs/contracts/table.md Messages
+type TableMessage =
+    | InitTable
+    | Join
+    | Leave
+    | Shoot
+    | Pass
+    | Timeout
+    | Withdraw
+    | TransferNotificationForRecipient
+    | ResponseWalletAddress
 
 // The upkeep event body, and the return type of the upkeep getter. Frozen across versions.
 struct (0xa4c690d5) UpkeepState {
@@ -103,4 +116,9 @@ struct (0x278c9b20) RoundEnded {
     choice: Choice?
     bet: coins
     amount: coins
+}
+
+// Sent when the table stores its table wallet.
+struct (0x38d51734) TableWalletSet {
+    wallet: address
 }

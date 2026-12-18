@@ -271,7 +271,7 @@ get fun `test test-table#1 the same game on GameTable and TestGameTable with an 
         views.push(game.parityView());
         step += 1;
     }
-    val test = loadWorldWithTwinAt(path, game.address, newTestTable({}));
+    val test = loadWorldWithTwinAt(path, game.address, twinAfterDeploy(game, createEmptyCell()));
     // queueOf reads the account data, not a getter. An empty queue shows the data swap took effect:
     // code and data change in one stateInit assignment.
     expect(queueOf(test).hash()).toEqual(createEmptyCell().hash());
@@ -285,15 +285,18 @@ get fun `test test-table#1 the same game on GameTable and TestGameTable with an 
     }
 }
 
-// The TestGameTable of the default options with `values` in the next-card queue.
-fun testTableWithQueue(values: array<int>): TestGameTable {
+// The TestGameTable twin of `game` after the deploy: the deploy data of the default options, the
+// table wallet that the deploy of `game` stored, and `nextCards` as the next-card queue.
+fun twinAfterDeploy(game: GameTable, nextCards: cell): TestGameTable {
     val opts: TableOptions = {};
-    val root = TableStorage.fromState(opts.deployState());
+    var state = opts.deployState();
+    state.ledger.tableWallet = game.getTableWallet();
+    val root = TableStorage.fromState(state);
     return TestGameTable.fromStorage({
         config: root.config,
         ledger: root.ledger,
         game: root.game,
-        nextCards: nextCardsOf(values),
+        nextCards: nextCards,
     });
 }
 
@@ -310,7 +313,7 @@ get fun `test test-table#2 after the queue is empty the next draw equals the Gam
     val gameView = game.parityView();
     val gamePass = gatesOf(parityStep(game.address, 3), game.address);
     expect(gamePass.size() > 0).toBeTrue();
-    val test = loadWorldWithTwinAt(path, game.address, testTableWithQueue(drawn));
+    val test = loadWorldWithTwinAt(path, game.address, twinAfterDeploy(game, nextCardsOf(drawn)));
     testing.setRandomSeed(PARITY_SEED);
     parityStep(test.address, 0);
     parityStep(test.address, 1);

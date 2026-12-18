@@ -14,8 +14,10 @@ import "@contracts/table-messages"
 import "@contracts/table-storage"
 import "@contracts/test-cards"
 import "@wrappers/GameTable.gen"
+import "@wrappers/JettonMinter.gen"
 import "@wrappers/TestGameTable.gen"
 import "@jetton/contracts/messages"
+import "@jetton/contracts/storage"
 
 const TEST_SEED = 20261218
 const TEST_BLIND = 100
@@ -45,8 +47,43 @@ fun testLobby(): Treasury {
     return testing.treasury("lobby");
 }
 
-fun jettonMaster(): Treasury {
-    return testing.treasury("jetton master");
+fun jettonAdmin(): Treasury {
+    return testing.treasury("jetton admin");
+}
+
+// The jetton master of the tables, not deployed yet. Its address depends only on its deploy data.
+fun jettonMinter(): JettonMinter {
+    return JettonMinter.fromStorage({
+        totalSupply: 0,
+        adminAddress: jettonAdmin().address,
+        nextAdminAddress: null,
+        metadata: createEmptyCell(),
+    });
+}
+
+// Deploys the jetton master of the tables. A second deploy in the same test only adds TON.
+fun deployJetton(): JettonMinter {
+    val minter = jettonMinter();
+    val deploy = createMessage({
+        bounce: false,
+        value: grams("1"),
+        dest: { workchain: BASECHAIN, stateInit: minter.stateInit! },
+        body: TopUpGrams {},
+    });
+    expect(net.send(jettonAdmin().address, deploy)).toHaveSuccessfulTx({ to: minter.address });
+    return minter;
+}
+
+// The deploy message of the lobby: the deploy data, with InitTable as the body
+// (contracts/jetton.md, Wallet discovery).
+fun sendDeployWithInit(stateInit: ContractState): SendResultList {
+    val deploy = createMessage({
+        bounce: false,
+        value: grams("1"),
+        dest: { workchain: BASECHAIN, stateInit: stateInit },
+        body: InitTable {},
+    });
+    return net.send(maintainer().address, deploy);
 }
 
 // The deploy data of a table: the config of the options and the initial state.
@@ -74,7 +111,7 @@ fun TableOptions.deployState(self): TableState {
                 lobby: testLobby().address,
                 tableIndex: self.tableIndex,
             }.toCell(),
-            jettonMaster: jettonMaster().address,
+            jettonMaster: jettonMinter().address,
             maintainer: maintainer().address,
             blind: self.blind,
             turnTime: self.turnTime,
@@ -122,16 +159,39 @@ fun newGameTable(opts: TableOptions, seed: int): GameTable {
     return GameTable.fromStorage(TableStorage.fromState(opts.deployState()));
 }
 
+// Deploys the jetton master, then the table with InitTable. So the table knows its table wallet.
 fun deployTestTable(opts: TableOptions): TestGameTable {
+    deployJetton();
     val table = newTestTable(opts);
-    table.deploy(maintainer().address, { value: grams("1") });
+    sendDeployWithInit(table.stateInit!);
     return table;
 }
 
 fun deployGameTable(opts: TableOptions, seed: int): GameTable {
+    deployJetton();
     val table = newGameTable(opts, seed);
-    table.deploy(maintainer().address, { value: grams("1") });
+    sendDeployWithInit(table.stateInit!);
     return table;
+}
+
+// Deploys the jetton master, then a table with an empty deploy body. So the table has no table
+// wallet yet, and InitTable and ResponseWalletAddress pass their wallet checks.
+fun deployTableWithNoWallet(): TestGameTable {
+    deployJetton();
+    val table = newTestTable({});
+    expect(
+        table.deploy(maintainer().address, { value: grams("1") }),
+    ).toHaveSuccessfulTx({ to: table.address });
+    return table;
+}
+
+// The reply of the jetton master to the wallet request of a table.
+fun walletReplyBody(wallet: address?): cell {
+    return ResponseWalletAddress {
+        queryId: 0,
+        jettonWalletAddress: wallet,
+        ownerAddress: null,
+    }.toCell();
 }
 
 // Expects that the deploy `result` failed with `exitCode`. The emulator keeps the account active

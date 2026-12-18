@@ -214,12 +214,14 @@ fun gatesAfterTwoPasses(seed: int): array<int> {
 // mixes the contract address, so a change of the contract code changes this list.
 fun recordedGatesOfSeed42(): array<int> {
     return [
-        45,
-        16,
-        39,
-        8,
-        1,
-        24,
+        18,
+        30,
+        32,
+        23,
+        26,
+        50,
+        13,
+        31,
     ];
 }
 

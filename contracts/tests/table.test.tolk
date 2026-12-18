@@ -11,7 +11,9 @@ import "@contracts/table-messages"
 import "@contracts/table-storage"
 import "@contracts/test-cards"
 import "@wrappers/GameTable.gen"
+import "@wrappers/JettonMinter.gen"
 import "@wrappers/TestGameTable.gen"
+import "@jetton/contracts/messages"
 import "@tests/helpers/table-setup"
 
 // The sum of all balances. Test helper: the contract keeps no such sum.
@@ -88,6 +90,30 @@ get fun `test table#1 a message with an unknown opcode fails with 0xFFFF and cha
     expect(table.snapshot()).toEqual(before);
 }
 
+// WIP not final: docs/specs/contracts/table.md Message checks, tracked in M2 — placeholder test: Tasks 11 and 14 replace it with the deposit and withdraw tests
+get fun `test table#1 a Withdraw and a transfer notification fail with 0xFFFF and change nothing while no handler exists`() {
+    val table = deployTestTable({});
+    val before = table.snapshot();
+    val withdraw: cell = Withdraw { amount: TEST_BLIND }.toCell();
+    val notification: cell = TransferNotificationForRecipient {
+        queryId: 0,
+        jettonAmount: TEST_BLIND,
+        transferInitiator: player(1).address,
+        forwardPayload: beginCell().storeUint(0, 1).endCell().beginParse(),
+    }.toCell();
+    val bodies = [withdraw, notification];
+    var index = 0;
+    while (index < bodies.size()) {
+        val body = bodies.get(index);
+        val result = table.sendAny(player(1).address, body, { value: grams("1"), bounce: true });
+        expect(result).toHaveFailedTx({ to: table.address, exitCode: 0xFFFF });
+        expect(table.snapshot()).toEqual(before);
+        index += 1;
+    }
+}
+
+// WIP end: docs/specs/contracts/table.md Message checks
+
 get fun `test table#1 a message with an empty body succeeds`() {
     val table = deployTestTable({});
     val before = table.snapshot();
@@ -101,7 +127,7 @@ get fun `test table#1 each getter returns the deploy data`() {
     val table = deployTestTable({});
     val config = table.getConfig();
     expect(config.version.major).toEqual(0);
-    expect(config.jettonMaster == jettonMaster().address).toBeTrue();
+    expect(config.jettonMaster == jettonMinter().address).toBeTrue();
     expect(config.maintainer == maintainer().address).toBeTrue();
     expect(config.blind).toEqual(TEST_BLIND);
     expect(config.turnTime).toEqual(60);
@@ -112,7 +138,7 @@ get fun `test table#1 each getter returns the deploy data`() {
     expect(major).toEqual(0);
     expect(minor).toEqual(1);
     expect(patch).toEqual(0);
-    expect(table.getTableWallet() == null).toBeTrue();
+    expect(table.getTableWallet()! == jettonMinter().getWalletAddress(table.address)).toBeTrue();
     val ledger = table.getLedger();
     expect(ledger.pot).toEqual(0);
     expect(ledger.acceptedTotal).toEqual(10 * 10 * TEST_BLIND);

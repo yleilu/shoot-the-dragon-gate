@@ -6,6 +6,7 @@
   "scripts": {
     "intent-check": "bun run packages/ci-checks/src/intent-check.ts",
     "source-check": "bun run packages/ci-checks/src/source-search.ts",
+    "abi-check": "bun run packages/ci-checks/src/abi-diff.ts",
     "checks:test": "bun test packages/ci-checks"
   }
 }

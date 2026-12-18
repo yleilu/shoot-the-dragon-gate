@@ -68,7 +68,6 @@ get fun `test table#3 an accepted SetNextCards returns the excess to the payer w
     expectExcessReturned(table, player(1).address, setNextCardsBody(), MIN_TON_SET_NEXT_CARDS);
 }
 
-
 // A Shoot of one blind. The gate ranks differ, so the choice is not needed.
 fun shootBody(): cell {
     return Shoot {

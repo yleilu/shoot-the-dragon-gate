@@ -12,9 +12,21 @@ fun gatesAdjacent(gate1: int, gate2: int): bool {
     return diff == 1 || diff == -1;
 }
 
-enum Choice { Low = 0, High = 1 }
+enum Choice {
+    Low = 0
+    High = 1
+}
 
-enum Outcome { Adjacent = 0, Win = 1, Lose = 2, Post = 3, SameRank = 4, Pass = 5, Timeout = 6, Leave = 7 }
+enum Outcome {
+    Adjacent = 0
+    Win = 1
+    Lose = 2
+    Post = 3
+    SameRank = 4
+    Pass = 5
+    Timeout = 6
+    Leave = 7
+}
 
 // toPot > 0: the player pays the pot. toPot < 0: the pot pays the player.
 struct ShootResult {
@@ -47,5 +59,7 @@ fun shootResult(gate1: int, gate2: int, third: int, choice: Choice?, bet: int): 
     if (r == low || r == high) {
         return { outcome: Outcome.Post, toPot: 2 * bet };
     }
-    return r > low && r < high ? { outcome: Outcome.Win, toPot: -bet } : { outcome: Outcome.Lose, toPot: bet };
+    return r > low && r < high
+        ? { outcome: Outcome.Win, toPot: -bet }
+        : { outcome: Outcome.Lose, toPot: bet };
 }

@@ -1160,3 +1160,215 @@ get fun `test round#6 after the deadline a Shoot and a Pass from the player on t
     timeoutOnTurn(table);
     passOnTurn(table);
 }
+
+// The block time moves to the turn deadline, and the maintainer sends a Timeout for the current
+// round. The Timeout must succeed.
+fun timeoutAtDeadline(table: TestGameTable): SendResultList {
+    testing.setNow(table.getUpkeepState().turnDeadline);
+    return timeoutOnTurn(table);
+}
+
+get fun `test round#6 a second Timeout in a row removes the seat and moves no money`() {
+    val table = deployTestTable({ minPlayers: 2, turnTime: 67 });
+    queueCards(
+        table,
+        [
+            3,
+            9,
+            28,
+            35,
+            41,
+            48,
+            0,
+            5,
+            13,
+            18,
+        ],
+    );
+    joinPlayers(table, 3);
+    val p1 = player(1).address;
+    timeoutAtDeadline(table);
+    passOnTurn(table);
+    passOnTurn(table);
+    expect(table.getRound().turn!.player == p1).toBeTrue();
+    expect(table.getSeats().mustGet(1).timeoutCount).toEqual(1);
+    // Each seat paid in this pot, so the turn start of p2 moves no blind.
+    val before = table.snapshot();
+    val result = timeoutAtDeadline(table);
+    expect(table.getLedger()).toEqual(before.ledger);
+    expect(table.getBalances()).toEqual(before.balances);
+    val seats = table.getSeats();
+    expect(seats).toHaveLength(2);
+    expect(seats.exists(1)).toBeFalse();
+    expect(eventIdsOf(result, table.address)).toEqual(
+        [
+            reflect.serializationPrefixOf<RoundEnded>().0,
+            reflect.serializationPrefixOf<SeatRemoved>().0,
+            reflect.serializationPrefixOf<UpkeepState>().0,
+            reflect.serializationPrefixOf<RoundStarted>().0,
+            reflect.serializationPrefixOf<UpkeepState>().0,
+        ],
+    );
+    expect(expectEvent<RoundEnded>(result, table.address).outcome).toEqual(Outcome.Timeout);
+    val removed = expectEvent<SeatRemoved>(result, table.address);
+    expect(removed.player == p1).toBeTrue();
+    expect(removed.reason).toEqual(SeatRemovedReason.Timeout);
+    // The turn moves one time, to p2, the player after p1 in the seat order.
+    val round = table.getRound();
+    expect(round.roundId).toEqual(5);
+    expect(round.turn!.player == player(2).address).toBeTrue();
+    expect(round.cursor).toEqual(2);
+}
+
+get fun `test round#6 a second Timeout of the last player in the seat order wraps the turn`() {
+    val table = deployTestTable({ minPlayers: 2, turnTime: 68 });
+    queueCards(
+        table,
+        [
+            2,
+            9,
+            15,
+            22,
+            28,
+            35,
+            41,
+            48,
+            0,
+            5,
+            13,
+            18,
+            26,
+            31,
+        ],
+    );
+    joinPlayers(table, 3);
+    passOnTurn(table);
+    passOnTurn(table);
+    timeoutAtDeadline(table);
+    passOnTurn(table);
+    passOnTurn(table);
+    expect(table.getRound().turn!.player == player(3).address).toBeTrue();
+    // The cursor names seat key 3, the last key. The seat goes, and the turn wraps to p1.
+    val result = timeoutAtDeadline(table);
+    expect(expectEvent<SeatRemoved>(result, table.address).player == player(3).address).toBeTrue();
+    expect(table.getSeats().exists(3)).toBeFalse();
+    val round = table.getRound();
+    expect(round.roundId).toEqual(7);
+    expect(round.turn!.player == player(1).address).toBeTrue();
+    expect(round.cursor).toEqual(1);
+}
+
+// p1 gets a Timeout, a Shoot or a Pass (`act`) in a later turn, then a Timeout. p2 passes between.
+// The turn time differs for each table, so each table has its own address.
+fun timeoutActTimeout(act: int, turnTime: int): TestGameTable {
+    val table = deployTestTable({ minPlayers: 2, turnTime: turnTime });
+    // The third card 11 (rank 11) is outside the gates 41 and 48 (ranks 2 and 9): the Shoot loses.
+    if (act == 0) {
+        queueCards(
+            table,
+            [
+                3,
+                9,
+                28,
+                35,
+                41,
+                48,
+                0,
+                5,
+                13,
+                18,
+                26,
+                31,
+            ],
+        );
+    } else {
+        queueCards(
+            table,
+            [
+                3,
+                9,
+                28,
+                35,
+                41,
+                48,
+                11,
+                0,
+                5,
+                13,
+                18,
+                26,
+                31,
+            ],
+        );
+    }
+    joinPlayers(table, 2);
+    val p1 = player(1).address;
+    timeoutAtDeadline(table);
+    passOnTurn(table);
+    expect(table.getSeats().mustGet(1).timeoutCount).toEqual(1);
+    if (act == 0) {
+        passOnTurn(table);
+    } else {
+        expect(
+            table.sendShoot(p1, TEST_BLIND, null, { value: MIN_TON_SHOOT, bounce: true }),
+        ).toHaveSuccessfulTx({ to: table.address });
+    }
+    // The valid Pass or Shoot sets the timeout count to 0.
+    expect(table.getSeats().mustGet(1).timeoutCount).toEqual(0);
+    passOnTurn(table);
+    expect(table.getRound().turn!.player == p1).toBeTrue();
+    val result = timeoutAtDeadline(table);
+    expect(eventsOf<SeatRemoved>(result, table.address).size()).toEqual(0);
+    return table;
+}
+
+get fun `test round#6 a Shoot or a Pass between two Timeouts keeps the seat`() {
+    var table = timeoutActTimeout(0, 69);
+    expect(table.getSeats()).toHaveLength(2);
+    expect(table.getSeats().mustGet(1).timeoutCount).toEqual(1);
+    table = timeoutActTimeout(1, 71);
+    expect(table.getSeats()).toHaveLength(2);
+    expect(table.getSeats().mustGet(1).timeoutCount).toEqual(1);
+}
+
+get fun `test round#6 the timeout count stays when a pot ends`() {
+    val table = deployTestTable({ minPlayers: 3, turnTime: 70 });
+    // p2 gets 15 and 22, and the third card 31 (rank 5) wins.
+    queueCards(
+        table,
+        [
+            2,
+            9,
+            15,
+            22,
+            31,
+            28,
+            35,
+            41,
+            48,
+            0,
+            5,
+        ],
+    );
+    joinPlayers(table, 3);
+    val p1 = player(1).address;
+    timeoutAtDeadline(table);
+    // p1 and p2 paid, the pot is 2 blinds. The win of p2 takes 150, and the pot ends.
+    val shot = table.sendShoot(
+        player(2).address,
+        150,
+        null,
+        { value: MIN_TON_SHOOT, bounce: true },
+    );
+    expect(shot).toHaveSuccessfulTx({ to: table.address });
+    expect(eventsOf<PotEnded>(shot, table.address).size()).toEqual(1);
+    expect(table.getSeats().mustGet(1).timeoutCount).toEqual(1);
+    passOnTurn(table);
+    // The next Timeout of p1 is the second in a row, so the seat goes.
+    expect(table.getRound().turn!.player == p1).toBeTrue();
+    val result = timeoutAtDeadline(table);
+    val removed = expectEvent<SeatRemoved>(result, table.address);
+    expect(removed.player == p1).toBeTrue();
+    expect(removed.reason).toEqual(SeatRemovedReason.Timeout);
+    expect(table.getSeats().exists(1)).toBeFalse();
+}

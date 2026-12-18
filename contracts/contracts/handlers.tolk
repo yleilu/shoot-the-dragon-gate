@@ -149,11 +149,15 @@ fun handleTimeout(
 
     var seat = state.game.seats.mustGet(turn.seatKey);
     seat.timeoutCount += 1;
-    // WIP not final: docs/specs/gameplay/round.md intent 6, tracked in M1 — no seat removal at the second Timeout in a row yet
-    state.game.seats.set(turn.seatKey, seat);
-    // WIP end: docs/specs/gameplay/round.md intent 6
     state.game.turn = null;
     emitRoundEnded(state.game.roundId, seat.player, Outcome.Timeout);
+    // The second Timeout in a row removes the seat, so the stored count is never above 1.
+    if (seat.timeoutCount >= 2) {
+        state.game.removeSeat(turn.seatKey);
+        emitSeatRemoved(seat.player, SeatRemovedReason.Timeout);
+    } else {
+        state.game.seats.set(turn.seatKey, seat);
+    }
     state.game.runPotCheck(state.ledger.pot, state.config.blind);
     emitUpkeepState(state.game.upkeepState());
     advanceTurn(mutate state, mutate sourceState, pick);

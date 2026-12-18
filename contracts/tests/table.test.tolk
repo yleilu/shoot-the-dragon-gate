@@ -299,11 +299,13 @@ fun tableWithExpiredTurn(): TestGameTable {
 }
 
 get fun `test table#3 a Timeout with 1 nanoton less than its minimum fails with 1100 and changes nothing`() {
-    val body = Timeout { roundId: 1 }.toCell();
-    expectTonFloor(tableWithExpiredTurn(), maintainer().address, body, MIN_TON_TIMEOUT);
+    val table = tableWithExpiredTurn();
+    val body = Timeout { roundId: table.getUpkeepState().roundId }.toCell();
+    expectTonFloor(table, maintainer().address, body, MIN_TON_TIMEOUT);
 }
 
 get fun `test table#3 an accepted Timeout returns the excess to the maintainer with ReturnExcessesBack`() {
-    val body = Timeout { roundId: 1 }.toCell();
-    expectExcessReturned(tableWithExpiredTurn(), maintainer().address, body, MIN_TON_TIMEOUT);
+    val table = tableWithExpiredTurn();
+    val body = Timeout { roundId: table.getUpkeepState().roundId }.toCell();
+    expectExcessReturned(table, maintainer().address, body, MIN_TON_TIMEOUT);
 }

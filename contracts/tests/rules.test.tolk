@@ -713,6 +713,9 @@ get fun `test round#4 a bet of exactly the pot succeeds`() {
     val table = tableOfRound2(147, 18);
     // The balance of p2 is 900 and covers the worst loss of 2 × 300.
     expect(table.getBalance(player(2).address)).toEqual(9 * TEST_BLIND);
+    // The queue keeps the third card 18 and adds the gates 0 and 5 of p1. A random draw could
+    // give adjacent gates, and then p2 would pay a second blind.
+    queueCards(table, [18, 0, 5]);
     expectShootAccepted(table, player(2).address, 3 * TEST_BLIND);
     // The win of 300 empties the pot, so the pot check ends the pot. The next turn of p1 starts
     // the new pot and p1 pays its blind.

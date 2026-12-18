@@ -83,16 +83,12 @@ fun handleOpenTable(in: LobbyInMessage, mutate storage: LobbyStorage) {
     }
     val now = blockchain.now();
     storage.dropExpiredOpens(now);
-    storage
-        .pendingOpens
-        .set(
-            lobbyTableAddress(config),
-            {
-                opener: in.senderAddress,
-                queryId: msg.queryId,
-                openedAt: now,
-            },
-        );
+    val pending: PendingOpen = {
+        opener: in.senderAddress,
+        queryId: msg.queryId,
+        openedAt: now,
+    };
+    storage.addPendingOpen(lobbyTableAddress(config), storage.nextTableIndex, pending);
     storage.nextTableIndex += 1;
     deployTable(config, in.valueCoins);
 }

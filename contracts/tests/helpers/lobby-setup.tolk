@@ -36,6 +36,7 @@ fun deployLobby(version: Version): GameLobby {
         maintainer: maintainer().address,
         nextTableIndex: 0,
         pendingOpens: createEmptyMap<address, PendingOpen>(),
+        openOrder: createEmptyMap<uint64, address>(),
     });
     expect(
         lobby.deploy(maintainer().address, { value: grams("1") }),
@@ -96,4 +97,12 @@ fun isDeployed(addr: address): bool {
         return false;
     }
     return account.storage.state is TlbAccountStateActive;
+}
+
+// The openOrder map of the stored lobby. Test helper: the lobby has no getter for it.
+fun openOrderOf(lobby: GameLobby): map<uint64, address> {
+    val account = testing.getAccountState(lobby.address)!;
+    val state = account.storage.state;
+    assert (state is TlbAccountStateActive) throw 999;
+    return LobbyStorage.fromCell(state.stateInit.data!).openOrder;
 }

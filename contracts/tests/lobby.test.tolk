@@ -77,7 +77,7 @@ fun expectOpenRefused(params: TableParams, value: int, bounce: bool, exitCode: i
     val refusal = refusalOf(result, lobby, opener().address);
     expect(refusal.queryId).toEqual(OPEN_QUERY_ID);
     expect(refusal.exitCode).toEqual(exitCode);
-    expect(isDeployed(openedTable(lobby, validParams(), 0).address)).toBeFalse();
+    expect(isDeployed(openedTable(lobby, params, 0).address)).toBeFalse();
     expect(testing.getAccountBalance(lobby.address) <= balanceBefore).toBeTrue();
     expect(lobby.snapshot()).toEqual(before);
 }
@@ -160,15 +160,17 @@ get fun `test lobby#1 an open stores a pending open with the opener, the queryId
     expect(pending.opener == opener().address).toBeTrue();
     expect(pending.queryId).toEqual(OPEN_QUERY_ID);
     expect(pending.openedAt).toEqual(testing.getNow());
+    val order = openOrderOf(lobby).get(0);
+    expect(order.isFound).toBeTrue();
+    expect(order.loadValue() == openedTable(lobby, validParams(), 0).address).toBeTrue();
 }
 
-fun pendingCount(lobby: GameLobby): int {
-    val opens = lobby.getPendingOpens();
+fun countOf<K, V>(entries: map<K, V>): int {
     var count = 0;
-    var r = opens.findFirst();
+    var r = entries.findFirst();
     while (r.isFound) {
         count += 1;
-        r = opens.iterateNext(r);
+        r = entries.iterateNext(r);
     }
     return count;
 }
@@ -185,6 +187,10 @@ get fun `test lobby#1 an open removes a pending open older than the open bounce 
     expect(opens.exists(openedTable(lobby, validParams(), 0).address)).toBeFalse();
     expect(opens.exists(openedTable(lobby, validParams(), 1).address)).toBeTrue();
     expect(opens.exists(openedTable(lobby, validParams(), 2).address)).toBeTrue();
+    val order = openOrderOf(lobby);
+    expect(order.exists(0)).toBeFalse();
+    expect(order.exists(1)).toBeTrue();
+    expect(order.exists(2)).toBeTrue();
 }
 
 get fun `test lobby#1 an open removes at most 4 expired pending opens`() {
@@ -195,5 +201,32 @@ get fun `test lobby#1 an open removes at most 4 expired pending opens`() {
     }
     testing.setNow(start + OPEN_BOUNCE_WINDOW + 1);
     openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
-    expect(pendingCount(lobby)).toEqual(2);
+    expect(countOf(lobby.getPendingOpens())).toEqual(2);
+    expect(countOf(openOrderOf(lobby))).toEqual(2);
+}
+
+// The table addresses are hashes, so their order is not the order of the opens. The fresh
+// opens continue until 4 of them have a smaller table address than the expired one.
+get fun `test lobby#1 an expired pending open with a larger table address than 4 fresh ones is still removed by the next open`() {
+    val lobby = deployLobby(V010);
+    val start = testing.getNow();
+    openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    val (_, expiredHash) = openedTable(lobby, validParams(), 0).address.getWorkchainAndHash();
+    testing.setNow(start + 1);
+    var smaller = 0;
+    var tableIndex = 1;
+    while (smaller < 4) {
+        openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+        val (_, hash) = openedTable(lobby, validParams(), tableIndex).address.getWorkchainAndHash();
+        if (hash < expiredHash) {
+            smaller += 1;
+        }
+        tableIndex += 1;
+    }
+    testing.setNow(start + OPEN_BOUNCE_WINDOW + 1);
+    openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    val expired = openedTable(lobby, validParams(), 0).address;
+    expect(lobby.getPendingOpens().exists(expired)).toBeFalse();
+    expect(openOrderOf(lobby).exists(0)).toBeFalse();
+    expect(countOf(lobby.getPendingOpens())).toEqual(tableIndex);
 }

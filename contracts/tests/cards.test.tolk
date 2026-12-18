@@ -1,6 +1,7 @@
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
+import "@contracts/fees"
 import "@contracts/rules"
 import "@contracts/shoe"
 import "@contracts/table-storage"
@@ -130,4 +131,56 @@ get fun `test cards#1 a direct deploy with 0 decks or 16 decks fails with 1000 a
     expectDeckCountRejected(16);
     // The deck count is the first check: it wins over a bad minimum.
     expectDeckCountRejected(0, 1);
+}
+
+// A 1-deck table with 2 players. The queue holds 15 rounds of gates with 2 different cards
+// each, and no gate pair is adjacent. The 2 joins start round 1, and 12 Pass messages start
+// rounds 2 to 13. So 26 cards are left and the next round starts from them.
+fun tableWith26CardsLeft(): TestGameTable {
+    val table = deployTestTable({ deckCount: 1, minPlayers: 2 });
+    var cards: array<int> = [];
+    var round = 0;
+    while (round < 15) {
+        cards.push(round);
+        cards.push(15 + round);
+        round += 1;
+    }
+    queueCards(table, cards);
+    expect(
+        table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true }),
+    ).toHaveSuccessfulTx({ to: table.address });
+    expect(
+        table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true }),
+    ).toHaveSuccessfulTx({ to: table.address });
+    var passes = 0;
+    while (passes < 12) {
+        passOnTurn(table);
+        passes += 1;
+    }
+    expect(table.getRound().roundId).toEqual(13);
+    return table;
+}
+
+fun passOnTurn(table: TestGameTable) {
+    val onTurn = table.getRound().turn!.player;
+    expect(
+        table.sendPass(onTurn, { value: MIN_TON_PASS, bounce: true }),
+    ).toHaveSuccessfulTx({ to: table.address });
+}
+
+get fun `test cards#1 a 1-deck table does not reshuffle before a round that starts with 26 cards`() {
+    val table = tableWith26CardsLeft();
+    expect(table.getShoe().cardsLeft).toEqual(26);
+    passOnTurn(table);
+    expect(table.getRound().roundId).toEqual(14);
+    expect(table.getShoe().cardsLeft).toEqual(24);
+}
+
+get fun `test cards#1 a 1-deck table reshuffles before a round that starts with fewer than 26 cards`() {
+    val table = tableWith26CardsLeft();
+    passOnTurn(table);
+    expect(table.getShoe().cardsLeft).toEqual(24);
+    passOnTurn(table);
+    expect(table.getRound().roundId).toEqual(15);
+    expect(table.getShoe().cardsLeft).toEqual(50);
 }

@@ -56,7 +56,7 @@ Tolk requires the entry points and the getters in the contract file, and Tolk ha
 | `table-errors.tolk` | The enum `TableError`. |
 | `table-config.tolk` | The start check (see *Start check*). |
 | `rules.tolk` | Pure functions: the rank of a card, adjacent gates, the result of a Shoot. They read no storage. |
-| `shoe.tolk` | The shoe, the reshuffle and the draw (see *Shoe*). The draw takes the draw source as a generic type parameter (see `contracts/test-table.md`). |
+| `shoe.tolk` | The shoe, the reshuffle, the draw, the type `DrawPick` and the pick function `randomPick` (see *Shoe*). The draw takes a pick function and a source state as parameters (see `contracts/test-table.md`, *Shared code*). |
 | `ledger.tolk` | The balances, the pot, the totals and the withdraws in flight (see *Ledger*). |
 | `seats.tolk` | Join, Leave, the turn advance and the pot check (see *Turn advance*). |
 | `handlers.tolk` | One function for each message. Each function runs the checks in the order of *Message checks*, then calls `seats.tolk`, `ledger.tolk`, `shoe.tolk` and `rules.tolk`. |
@@ -143,7 +143,8 @@ struct GameState {
 }
 ```
 
-- The lobby writes the config and an empty ledger and game state in the deploy data (see `contracts/lobby.md`). So the table gets the maintainer address from the deploy data.
+- The lobby writes the config and the initial state in the deploy data (see `contracts/lobby.md`). So the table gets the maintainer address from the deploy data.
+- The **initial state** is an empty ledger and a new game state. The empty ledger has no table wallet, no balance, a pot of 0, both totals at 0, `nextQueryId` 0 and no withdraw in flight. The new game state has no seat, `nextSeatKey` 1, cursor 0, round id 0, no turn and a full shoe for the deck count of the config.
 - The balance of a player with no entry in `balances` is 0. A handler removes an entry when the balance becomes 0.
 - The seat order is the order of the keys of `seats`. A Join adds the key `nextSeatKey`, so the new seat is at the end of the seat order.
 - A handler finds the seat of an address with a scan of `seats`. The maximum seats are 10 or fewer, so the scan has a fixed limit.
@@ -151,7 +152,7 @@ struct GameState {
 
 ### Start check
 
-Serves intent 1, `gameplay/cards.md` intent 1 and `gameplay/table-flow.md` intent 7.
+Serves intent 1, `gameplay/cards.md` intent 1, `gameplay/table-flow.md` intent 7 and principle 2.
 
 Each handler runs the start check first, before each other check. The start check rejects the message when one of these is true:
 
@@ -159,16 +160,26 @@ Each handler runs the start check first, before each other check. The start chec
 2. The minimum players value is less than 2.
 3. The maximum seats value is more than 10.
 4. The minimum players value is more than the maximum seats.
+5. The address of the table is not the address of a deploy with the same config and the initial state.
 
-The first message of a deploy runs this check too. So a deploy with a bad value fails and changes nothing, also a direct deploy with no lobby. The check is a few integer comparisons, so it adds little gas to each message.
+The first message of a deploy runs this check too. So a deploy with a bad value fails and changes nothing, also a direct deploy with no lobby. Checks 1 to 4 are a few integer comparisons, so they add little gas to each message. Check 5 builds and hashes a few cells on each message. The minimum TON of each message covers that gas (see *Gas and fees*).
 
-The deploy data of a direct deploy can hold any value. So no flag in the storage can mark the config as checked.
+The deploy data of a direct deploy can hold any value. So no flag in the storage can mark the config as checked, and no flag can mark the ledger as empty at the deploy.
+
+Check 5 rejects a direct deploy whose ledger is not empty. So money enters a table only through an accepted deposit (principle 2). The check works as follows:
+
+- The address of a contract is the hash of its code and its deploy data. The config and the code never change after the deploy.
+- The table builds the deploy data from its current config and the initial state. It computes the address from that deploy data and its own code. It compares that address with its own address.
+- A table that the lobby deployed has the initial state in its deploy data. So the two addresses are equal for each later message, also after deposits and rounds.
+- A deploy with a ledger that is not empty has different deploy data, so it has a different address. Its first message fails, and the deploy changes nothing.
+
+Check 5 also rejects a deploy whose game state is not the new game state. For TestGameTable, check 5 builds the deploy data with an empty next-card queue (see `contracts/test-table.md`, *Deploys*).
 
 ### Messages
 
 Serves intent 1.
 
-Each message is a Tolk struct with a 32-bit opcode, `struct (0x…) Name { … }`. The opcodes are open (see *Open questions*).
+Each message is a Tolk struct with a 32-bit opcode, `struct (0x…) Name { … }`. The opcode of a message of this spec is the CRC-32 of its struct name. For example, the opcode of `Join` is the CRC-32 of the text `Join`. The jetton messages keep the opcodes of the jetton (see `contracts/jetton.md`).
 
 | Message | Sender | Fields | Gameplay source |
 |---|---|---|---|
@@ -257,7 +268,7 @@ Serves intent 1, `gameplay/table-flow.md` intents 2, 3 and 6, and `gameplay/roun
 
 The pot check runs after each round: after step 7 and after each handler that ends a turn. It never runs after a skip or a seat removal at a turn start. When the pot plus the blinds still due is less than the number of seats × blind, the pot ends. The table sets `paid` to false for each seat. The pot amount stays.
 
-Each player gets at most one skip and one removal in one loop. A round with adjacent gates has no such limit (see *Open questions*).
+Each player gets at most one skip and one removal in one loop. No game rule limits a chain of rounds with adjacent gates (see *Gas and fees*).
 
 ### Shoe
 
@@ -265,10 +276,11 @@ Serves intent 1 and `gameplay/cards.md` intents 1 and 2.
 
 - `Shoe.counts` holds 52 counts of 4 bits, one for each card value. A full shoe has the deck count in each count, and `cardsLeft` is the deck count × 52. A deck count of 15 or less fits in 4 bits.
 - A reshuffle sets each count to the deck count, and `cardsLeft` to the full value.
-- A draw takes `r = random.range(cardsLeft)`. It walks the 52 counts and takes the card value at position `r`. It subtracts 1 from that count and from `cardsLeft`. The walk has 52 steps, so its gas has a fixed limit.
-- GameTable draws only with `random()`. The deploy data and the messages hold no seed.
+- A draw calls a pick function, which returns a card value. The draw subtracts 1 from the count of that value and from `cardsLeft`.
+- The pick function `randomPick` takes `r = random.range(cardsLeft)`. It walks the 52 counts and returns the card value at position `r`. The walk has 52 steps, so its gas has a fixed limit.
+- GameTable draws only with `randomPick`, so only with `random()`. The deploy data and the messages hold no seed.
 
-`contracts/test-table.md` sets how the draw of TestGameTable takes a card from the next-card queue first.
+`contracts/test-table.md` sets the pick function type and how the draw of TestGameTable takes a card from the next-card queue first.
 
 ### Ledger
 
@@ -346,7 +358,7 @@ The invariant fuzz tests read `get_balances()` and `get_ledger()` after each ste
 
 Serves intent 2.
 
-Each event body is a struct with a 32-bit event id. The event ids are open, like the opcodes.
+Each event body is a struct with a 32-bit event id. The event id is the CRC-32 of the struct name, the same as an opcode (see *Messages*).
 
 | Event | Fields | Sent when |
 |---|---|---|
@@ -379,6 +391,7 @@ Serves intent 1.
 | Start | 1001 | `MinPlayers` |
 | Start | 1002 | `MaxSeats` |
 | Start | 1003 | `MinAboveMax` |
+| Start | 1004 | `NotInitialState` |
 | Fees | 1100 | `NotEnoughTon` |
 | Seats | 1200 | `AlreadySeated` |
 | Seats | 1201 | `NotSeated` |
@@ -407,7 +420,9 @@ The codes start at 1000, so they never collide with a TVM exit code or a code of
 
 Serves intent 3, `architecture.md` intent 2 and principle 6.
 
-- `fees.tolk` holds one minimum TON constant for each message. The constant covers the gas of the worst path of that message, also a turn advance with skips, removals and adjacent rounds. A gas test measures each worst path.
+- `fees.tolk` holds one minimum TON constant for each message. The constant covers the gas of the worst path of that message, also a turn advance with skips, removals and 5 rounds with adjacent gates. A gas test measures each worst path.
+- A **turn message** is a message that can run the turn advance: Join, Leave, Shoot, Pass and Timeout. No game rule limits a chain of rounds with adjacent gates in one turn message. The minimum TON of a turn message covers 5 rounds with adjacent gates in a row.
+- A longer chain can run out of gas. Then the transaction fails and changes nothing (principle 6). A retry of the message draws new cards.
 - A message with less TON than its minimum fails with `NotEnoughTon` and changes nothing.
 - After the effects, the table reserves its TON balance from before the message. It sends the rest to the payer with the body `ReturnExcessesBack` of the jetton (`0xd53276db`). It sends this message with the mode that ignores errors, so a failed excess never fails the action.
 - A Timeout returns its excess to the maintainer. A Withdraw sends its TON with the jetton transfer, and the player wallet returns the excess (see `contracts/jetton.md`).
@@ -420,6 +435,8 @@ Serves intent 3, `architecture.md` intent 2 and principle 6.
 - [ ] A deploy through the lobby gives a table with round id 0, a pot of 0, no seat, no turn and a full shoe. The getters return these values. (intent 1)
 - [ ] A test triggers each error code of *Error codes*, from 1000 to 1602. Each failed message changes no field of the storage, and the test reads the exit code. (intent 1)
 - [ ] A message with an unknown opcode fails with code `0xFFFF` and changes nothing. (intent 1)
+- [ ] A direct deploy whose ledger holds a balance, a pot or a total above 0 fails with `1004 NotInitialState` and changes nothing. A direct deploy with the initial state succeeds. (intent 1, principle 2)
+- [ ] The opcode of each message of *Messages* other than the jetton messages, and the event id of each event of *Events*, is the CRC-32 of its struct name. (intent 1)
 - [ ] After each step of the invariant fuzz test, a fold of all events since the deploy gives the same seats, balances, pot, round id and upkeep state as the getters. (intent 2)
 - [ ] After each step that changes the round id, the player on turn or the turn deadline, the table sends one `UpkeepState` event. Its values equal the values of `get_upkeep_state()`. (intent 2)
 - [ ] For each message of the message list, a test sends it with 1 nanoton less than its minimum TON. The message fails with `NotEnoughTon` and changes nothing. (intent 3)
@@ -430,9 +447,6 @@ Serves intent 3, `architecture.md` intent 2 and principle 6.
 
 ## Open questions
 
-- Which opcode does each message get, and which id does each event get? One option is the CRC-32 of the struct name.
-- A round with adjacent gates starts the next turn in the same message, so one message can run several adjacent rounds. Does this chain need a limit, and what happens at the limit? `gameplay/round.md` does not set it.
 - When the gate ranks differ, must a Shoot with a choice fail, or does the table ignore the choice? This spec ignores it. `gameplay/round.md` does not set it.
 - Can Tolk 1.5 load one reference of the root cell with `lazy` and save it with no rewrite of the other two? The storage layout assumes it.
 - Who sends TON for the storage fee of a table over time? A message with an empty body adds TON, but no rule sends one.
-- The deploy data of a direct deploy can also hold a ledger that is not empty. The start check covers only the parameters. Must GameTable also reject a deploy with a ledger that is not empty?

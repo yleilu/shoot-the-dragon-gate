@@ -43,6 +43,7 @@ shoot-the-dragon-gate/
     backend/          Cloudflare Worker + Durable Objects (later)
     web/              web client and demo console (later, see docs/specs/demo.md)
   packages/
+    ci-checks/        CI check scripts (TypeScript, bun test)
     contracts-ts/     TS wrappers that Acton generates, shared by backend and web (later)
   docs/
   README.md
@@ -70,6 +71,8 @@ Serves intent 2.
 Serves intent 3.
 
 - The root `package.json` declares the Bun workspaces `apps/*` and `packages/*`.
+- The root `package.json` exists also before `apps/` exists. The CI check scripts in `packages/ci-checks/` need it.
+- The root `package.json` pins one Bun version in its `packageManager` field, in the form `bun@<version>`. CI installs the Bun version of that field.
 - `contracts/` is not a member of the Bun workspace. Acton builds and tests it.
 - The backend deploys with the Cloudflare CLI `cf`, not `wrangler`. `cf` needs Node 22.
 
@@ -90,12 +93,10 @@ A failed check makes the CI run fail. `docs/specs/testing.md` sets the threshold
 - [ ] `contracts/Acton.toml` exists and pins Acton 1.2.1. (intents 1 and 2)
 - [ ] Each top-level folder of the repo, other than a folder whose name starts with `.`, is `contracts`, `apps`, `packages` or `docs`. A CI test checks this. (intent 1)
 - [ ] `acton test`, run in `contracts/`, runs the contract tests and passes. (intent 2)
-- [ ] When the repo holds JS code, the root `package.json` declares the workspaces `apps/*` and `packages/*`, and `bun install` at the root succeeds. (intent 3)
+- [ ] The root `package.json` declares the workspaces `apps/*` and `packages/*`, and its `packageManager` field pins one Bun version. `bun install` at the root succeeds. (intent 3)
 - [ ] A workflow in `.github/workflows/` runs on each push. It runs `acton test`, coverage and mutation testing. (intent 4)
 - [ ] A push with a failing contract test makes the CI run fail. (intent 4)
 
 ## Open questions
 
-- Which Bun version does the repo pin, and where?
-- Does the root `package.json` exist before `apps/` exists? An earlier proposal added JS only when a JS app starts.
 - Does the repo keep the `AGENTS.md` that `acton new` creates?

@@ -29,7 +29,8 @@ This spec sets the test build TestGameTable. TestGameTable adds the message `Set
 ### Terms
 
 - **Next-card queue:** an ordered list of card values in the storage of TestGameTable. Each draw takes the first card of the list.
-- **Draw source:** the code that picks the card value of a draw. GameTable uses `random()`. TestGameTable uses the next-card queue first.
+- **Pick function:** the function that picks the card value of a draw. GameTable uses `randomPick`, which uses `random()`. TestGameTable uses `queuePick`, which uses the next-card queue first.
+- **Source state:** the value that a pick function reads and returns changed. For GameTable it is null. For TestGameTable it is the `nextCards` reference.
 
 ### Shared code
 
@@ -41,19 +42,35 @@ Serves intent 1 and principle 3.
 |---|---|---|
 | Storage root | `TableStorage`: 3 references | `TestTableStorage`: the same 3 references and a fourth reference `nextCards` |
 | Message union | `TableMessage` | `TableMessage | SetNextCards` |
-| Draw source | `RandomSource` | `QueueSource` |
+| Pick function | `randomPick` | `queuePick` |
+| Source state | null | the `nextCards` reference |
 | Error codes | `TableError` | `TableError` and the group 1700 |
 
 The getters, the events, the other messages, the checks and the fees are the same. TestGameTable has no getter that GameTable does not have.
 
-The shared modules take the draw source as a generic type parameter. `shoe.tolk` calls `source.draw(mutate shoe)`, and Tolk resolves the call for each contract at compile time. `RandomSource` is in `shoe.tolk`. `QueueSource` and `SetNextCards` are only in `test-cards.tolk`, which only `TestGameTable.tolk` imports. So no file that GameTable compiles refers to the queue (principle 3).
+The shared modules take a pick function and a source state as parameters. They do not name the queue.
+
+```tolk
+type DrawPick = (Shoe, cell?) -> (int, cell?)   // (shoe, source state) -> (card value, new source state)
+
+fun Shoe.draw(mutate self, mutate sourceState: cell?, pick: DrawPick): int
+```
+
+- `shoe.tolk` holds `DrawPick`, `Shoe.draw` and `randomPick`.
+- `Shoe.draw` calls the pick function, sets `sourceState` to the new source state, and removes the card from the shoe.
+- Each shared function that can draw a card passes the pick function and the source state to the next call, down to `Shoe.draw`.
+- The contract file passes them in. `GameTable.tolk` passes `randomPick` and null. `TestGameTable.tolk` passes `queuePick` and its `nextCards` reference, and saves the new source state as `nextCards`.
+- A pick function returns the new source state, because a Tolk 1.5 function type has no `mutate` parameter.
+- `queuePick` and `SetNextCards` are only in `test-cards.tolk`, which only `TestGameTable.tolk` imports. So no file that GameTable compiles refers to the queue (principle 3).
+
+The shared modules use no generic type parameter for the pick. Tolk 1.5 resolves a method on a generic type only through the imports of the file of the generic function. So `shoe.tolk` would have to import the queue file, and that breaks principle 3. A probe with Tolk 1.5 showed this.
 
 ### SetNextCards
 
 Serves intents 1 and 2, `gameplay/cards.md` intent 2 and `demo.md` intent 4.
 
 ```tolk
-struct (0x…) SetNextCards {
+struct (0x…) SetNextCards {   // opcode: the CRC-32 of the text SetNextCards (contracts/table.md, Messages)
     cards: Cell<NextCards>
 }
 
@@ -75,9 +92,9 @@ struct NextCards {
 
 Serves intent 2 and `gameplay/cards.md` intent 1.
 
-1. When the queue holds a card, `QueueSource.draw` takes the first card value and removes it from the queue.
-2. It removes that card from the shoe: it subtracts 1 from the count of that value and from `cardsLeft`.
-3. When the queue is empty, it draws with `random()`, the same as `RandomSource`.
+1. When the queue holds a card, `queuePick` returns the first card value, and a new source state with that card removed from the queue.
+2. `Shoe.draw` removes that card from the shoe: it subtracts 1 from the count of that value and from `cardsLeft`.
+3. When the queue is empty, `queuePick` returns the result of `randomPick`, so the draw uses `random()`.
 
 The reshuffle rule stays the same. A reshuffle only fills the shoe, so a queued card is always in the shoe when the table draws it. The check of `NotInShoe` makes this true at the time of `SetNextCards`.
 
@@ -88,7 +105,7 @@ A rule test sends `SetNextCards` with the two gate cards and the third card, in 
 Serves intent 3 and principle 3.
 
 - The deploy scripts in `contracts/scripts/` deploy GameLobby, which deploys only GameTable.
-- The contract tests deploy TestGameTable directly, with the deploy data of a table.
+- The contract tests deploy TestGameTable directly, with the deploy data of a table. The deploy data holds the initial state of `contracts/table.md` and an empty next-card queue, so the start check passes.
 - The console in simulated mode deploys TestGameTable on the `@ton/sandbox` chain (`demo.md`). The console in testnet mode uses only GameTable.
 - TestGameTable is not a production contract. CI computes no version hash for it (`versioning.md`).
 
@@ -100,7 +117,7 @@ These automated checks run in CI:
 
 1. A test sends a `SetNextCards` message to GameTable. The message fails with `0xFFFF` and changes nothing.
 2. A CI test reads the ABI of GameTable and of TestGameTable from the Acton build. The message set of TestGameTable less the message set of GameTable is exactly `SetNextCards`. The two getter sets are equal.
-3. A CI test searches `GameTable.tolk` and each file that it imports. No file holds the text `SetNextCards`, `NextCards` or `QueueSource`.
+3. A CI test searches `GameTable.tolk` and each file that it imports. No file holds the text `SetNextCards`, `NextCards` or `queuePick`.
 
 ## Acceptance criteria
 
@@ -116,5 +133,4 @@ These automated checks run in CI:
 
 ## Open questions
 
-- Does Tolk 1.5 resolve a method call on a generic type parameter for each instance at compile time? The draw source design needs it. A short spike can check it. When it does not, which other design keeps the queue out of each file that GameTable compiles?
 - Must the console in simulated mode read the queue? This spec gives TestGameTable no queue getter.

@@ -1,3 +1,4 @@
+import "@acton/fmt"
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
@@ -159,6 +160,7 @@ get fun `test lobby#1 an open stores a pending open with the opener, the queryId
     val pending = found.loadValue();
     expect(pending.opener == opener().address).toBeTrue();
     expect(pending.queryId).toEqual(OPEN_QUERY_ID);
+    expect(pending.tableIndex).toEqual(0);
     expect(pending.openedAt).toEqual(testing.getNow());
     val order = openOrderOf(lobby).get(0);
     expect(order.isFound).toBeTrue();
@@ -229,4 +231,51 @@ get fun `test lobby#1 an expired pending open with a larger table address than 4
     expect(lobby.getPendingOpens().exists(expired)).toBeFalse();
     expect(openOrderOf(lobby).exists(0)).toBeFalse();
     expect(countOf(lobby.getPendingOpens())).toEqual(tableIndex);
+}
+
+// A stored pending open at `tableIndex` of a table that no open deployed.
+fun storeOpen(mutate storage: LobbyStorage, tableIndex: int, openedAt: int) {
+    val table = testing.treasury(format("table {}", tableIndex)).address;
+    storage
+        .pendingOpens
+        .set(
+            table,
+            {
+                opener: opener().address,
+                queryId: OPEN_QUERY_ID,
+                tableIndex: tableIndex,
+                openedAt: openedAt,
+            },
+        );
+    storage.openOrder.set(tableIndex, table);
+}
+
+// The deploy data holds orphan openOrder entries at the table indexes 0 and 2 (no pending open
+// for their addresses) and 5 expired pending opens at 1, 3, 4, 5 and 6.
+get fun `test lobby#1 the expiry walk removes orphan openOrder entries, does not count them and the open succeeds`() {
+    testing.setNow(OPEN_BOUNCE_WINDOW * 2);
+    var storage = newLobbyStorage(V010);
+    storage.openOrder.set(0, testing.treasury("orphan 0").address);
+    storage.openOrder.set(2, testing.treasury("orphan 2").address);
+    storeOpen(mutate storage, 1, 0);
+    storeOpen(mutate storage, 3, 0);
+    storeOpen(mutate storage, 4, 0);
+    storeOpen(mutate storage, 5, 0);
+    storeOpen(mutate storage, 6, 0);
+    storage.nextTableIndex = 7;
+    val lobby = deployLobbyWith(storage);
+    val result = openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    val table = openedTable(lobby, validParams(), 7);
+    expect(result).toHaveSuccessfulTx({ from: lobby.address, to: table.address });
+    val order = openOrderOf(lobby);
+    expect(order.exists(0)).toBeFalse();
+    expect(order.exists(2)).toBeFalse();
+    expect(order.exists(5)).toBeFalse();
+    expect(order.exists(6)).toBeTrue();
+    expect(order.exists(7)).toBeTrue();
+    expect(countOf(order)).toEqual(2);
+    val opens = lobby.getPendingOpens();
+    expect(opens.exists(testing.treasury("table 6").address)).toBeTrue();
+    expect(opens.exists(table.address)).toBeTrue();
+    expect(countOf(opens)).toEqual(2);
 }

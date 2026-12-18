@@ -86,9 +86,10 @@ fun handleOpenTable(in: LobbyInMessage, mutate storage: LobbyStorage) {
     val pending: PendingOpen = {
         opener: in.senderAddress,
         queryId: msg.queryId,
+        tableIndex: storage.nextTableIndex,
         openedAt: now,
     };
-    storage.addPendingOpen(lobbyTableAddress(config), storage.nextTableIndex, pending);
+    storage.addPendingOpen(lobbyTableAddress(config), pending);
     storage.nextTableIndex += 1;
     deployTable(config, in.valueCoins);
 }

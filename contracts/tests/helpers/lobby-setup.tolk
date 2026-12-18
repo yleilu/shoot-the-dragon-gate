@@ -27,21 +27,31 @@ fun opener(): Treasury {
     return testing.treasury("opener");
 }
 
-// Deploys the jetton master, then a lobby with `version`, the jetton master and the maintainer.
-fun deployLobby(version: Version): GameLobby {
-    deployJetton();
-    val lobby = GameLobby.fromStorage({
+// The storage of a new lobby with `version`, the jetton master and the maintainer.
+fun newLobbyStorage(version: Version): LobbyStorage {
+    return {
         version: version,
         jettonMaster: jettonMinter().address,
         maintainer: maintainer().address,
         nextTableIndex: 0,
         pendingOpens: createEmptyMap<address, PendingOpen>(),
         openOrder: createEmptyMap<uint64, address>(),
-    });
+    };
+}
+
+// Deploys the jetton master, then a lobby with `storage` as its deploy data.
+fun deployLobbyWith(storage: LobbyStorage): GameLobby {
+    deployJetton();
+    val lobby = GameLobby.fromStorage(storage);
     expect(
         lobby.deploy(maintainer().address, { value: grams("1") }),
     ).toHaveSuccessfulTx({ to: lobby.address });
     return lobby;
+}
+
+// Deploys the jetton master, then a new lobby with `version`.
+fun deployLobby(version: Version): GameLobby {
+    return deployLobbyWith(newLobbyStorage(version));
 }
 
 fun openBody(params: TableParams): cell {

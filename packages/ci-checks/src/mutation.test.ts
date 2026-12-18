@@ -25,3 +25,9 @@ test('testing#5 the mutation report prints the share of killed mutants of the co
   expect(session).toEqual({ contract: 'GameTable', killed: 90, total: 100, share: 90 });
   expect(formatMutationReport(session)).toBe('GameTable: 90% killed (90/100)');
 });
+
+test('testing#5 the mutation report floors the share, so 89.96% never prints as 90%', () => {
+  const session = { contract: 'GameTable', killed: 2249, total: 2500, share: 89.96 };
+  expect(checkMutation(session.share)).toBe(false);
+  expect(formatMutationReport(session)).toBe('GameTable: 89.9% killed (2249/2500)');
+});

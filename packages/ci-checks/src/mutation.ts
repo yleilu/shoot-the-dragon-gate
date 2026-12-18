@@ -57,8 +57,18 @@ export const readMutationSession = (jsonl: string): MutationSession => {
  */
 export const checkMutation = (share: number): boolean => share >= MIN_KILLED_PERCENT;
 
-export const formatMutationReport = (session: MutationSession): string =>
-  `${session.contract}: ${Number(session.share.toFixed(1))}% killed (${session.killed}/${session.total})`;
+/**
+ * Formats one report line. The share is floored to one decimal, so a share below 90% never
+ * prints as 90%. The floor uses the integer counts, because a float share such as 57/100 * 100
+ * is 56.99999999999999.
+ *
+ * @param session - The result of `readMutationSession`.
+ * @returns The line `<contract>: <share>% killed (<killed>/<total>)`.
+ */
+export const formatMutationReport = (session: MutationSession): string => {
+  const flooredShare = session.total === 0 ? 0 : Math.floor((session.killed * 1000) / session.total) / 10;
+  return `${session.contract}: ${flooredShare}% killed (${session.killed}/${session.total})`;
+};
 
 if (import.meta.main) {
   const args = process.argv.slice(2);

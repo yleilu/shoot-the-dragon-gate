@@ -102,10 +102,8 @@ fun advanceTurn(mutate state: TableState, mutate sourceState: cell?, pick: DrawP
     while (true) {
         // Step 1.
         if (game.seatCount() < state.config.minPlayers) {
-            if (game.turn != null) {
-                game.turn = null;
-                emitUpkeepState(game.upkeepState());
-            }
+            // Each caller clears the turn first, so no turn change happens here and no event is sent.
+            game.turn = null;
             break;
         }
         // Step 2. The seat count is at least the minimum players, so a seat exists.

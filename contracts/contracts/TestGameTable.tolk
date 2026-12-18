@@ -22,14 +22,18 @@ fun onInternalMessage(in: InMessage) {
         body: in.body,
     };
     dispatchTestTableMessage(tableIn, mutate state, mutate sourceState, testTableInitialRoot);
-    val root = TableStorage.fromState(state);
-    val storage: TestTableStorage = {
-        config: root.config,
-        ledger: root.ledger,
-        game: root.game,
-        nextCards: sourceState ?? createEmptyCell(),
+    contract.setData(TestTableStorage.fromState(state, sourceState ?? createEmptyCell()).toCell());
+}
+
+fun onBouncedMessage(in: InMessageBounced) {
+    val stored = lazy TestTableStorage.fromCell(contract.getData());
+    var state = TableState.fromRoot(contract.getData());
+    val bounce: TableBouncedMessage = {
+        senderAddress: in.senderAddress,
+        bouncedBody: in.bouncedBody,
     };
-    contract.setData(storage.toCell());
+    handleTableBounce(bounce, mutate state, testTableInitialRoot);
+    contract.setData(TestTableStorage.fromState(state, stored.nextCards).toCell());
 }
 
 get fun get_upkeep_state(): UpkeepState {

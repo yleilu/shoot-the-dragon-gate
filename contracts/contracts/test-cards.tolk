@@ -43,17 +43,21 @@ struct TestTableStorage {
     nextCards: cell
 }
 
-// The deploy data of TestGameTable: the three references of TableStorage and an empty queue
-// (contracts/test-table.md, Deploys).
-fun testTableInitialRoot(config: TableConfig): cell {
-    val root = TableStorage.fromState(TableState.initial(config));
-    val storage: TestTableStorage = {
+// The root cell of `state` with the next-card queue `nextCards`.
+fun TestTableStorage.fromState(state: TableState, nextCards: cell): TestTableStorage {
+    val root = TableStorage.fromState(state);
+    return {
         config: root.config,
         ledger: root.ledger,
         game: root.game,
-        nextCards: createEmptyCell(),
+        nextCards: nextCards,
     };
-    return storage.toCell();
+}
+
+// The deploy data of TestGameTable: the three references of TableStorage and an empty queue
+// (contracts/test-table.md, Deploys).
+fun testTableInitialRoot(config: TableConfig): cell {
+    return TestTableStorage.fromState(TableState.initial(config), createEmptyCell()).toCell();
 }
 
 // The 32 card values of the queue as one integer, first card in the highest 6 bits.

@@ -161,3 +161,15 @@ fun emitWithdrawSent(player: address, amount: coins, queryId: uint64) {
     });
     event.send(SEND_MODE_REGULAR);
 }
+
+fun emitWithdrawReturned(player: address, amount: coins, queryId: uint64) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: WithdrawReturned {
+            player: player,
+            amount: amount,
+            queryId: queryId,
+        },
+    });
+    event.send(SEND_MODE_REGULAR);
+}

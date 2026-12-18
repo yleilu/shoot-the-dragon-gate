@@ -1,4 +1,5 @@
 // One function for each message, and the dispatch.
+import "@stdlib/reflection"
 import "@jetton/contracts/messages"
 import "events"
 import "fees"
@@ -244,6 +245,38 @@ fun handleTimeout(
     emitUpkeepState(state.game.upkeepState());
     advanceTurn(mutate state, mutate sourceState, pick);
     returnExcess(in.senderAddress, in.valueCoins);
+}
+
+// Runs the start check, then the steps of contracts/jetton.md, Failed withdraw. A bounce that is
+// not of a withdraw in flight changes nothing. After the start check nothing throws: a throw
+// loses the bounce and the amount of the player (principle 2).
+fun handleTableBounce(in: TableBouncedMessage, mutate state: TableState, initialRoot: InitialRoot) {
+    runStartCheck(state.config, initialRoot);
+    val tableWallet = state.ledger.tableWallet;
+    if (tableWallet == null || in.senderAddress != tableWallet) {
+        return;
+    }
+    // Only256BitsOfBody: the prefix 0xFFFFFFFF, then the first 256 bits of the AskToTransfer.
+    var body = in.bouncedBody;
+    val (opcode, opcodeBits) = reflect.serializationPrefixOf<AskToTransfer>();
+    if (body.remainingBitsCount() < 32 + opcodeBits + 64) {
+        return;
+    }
+    body.skipBouncedPrefix();
+    if (body.loadUint(opcodeBits) != opcode) {
+        return;
+    }
+    val queryId = body.loadUint(64);
+    val record = state.ledger.returnWithdraw(queryId);
+    if (record == null) {
+        return;
+    }
+    emitWithdrawReturned(record.player, record.amount, queryId);
+    emitBalanceChanged(
+        record.player,
+        state.ledger.balanceOf(record.player),
+        BalanceChangedReason.WithdrawReturned,
+    );
 }
 
 // Runs the start check, then calls the handler of the message. An unknown opcode throws 0xFFFF.

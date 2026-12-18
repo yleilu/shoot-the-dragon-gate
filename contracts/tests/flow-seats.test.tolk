@@ -12,6 +12,7 @@ import "@contracts/test-cards"
 import "@wrappers/GameTable.gen"
 import "@wrappers/TestGameTable.gen"
 import "@tests/helpers/flow-setup"
+import "@tests/helpers/money-setup"
 import "@tests/helpers/table-setup"
 
 get fun `test table-flow#1 a new seat goes to the end of the seat order`() {
@@ -190,6 +191,18 @@ get fun `test table-flow#7 a SetNextCards to a table with a minimum of 1 player 
     expect(
         good.sendAny(player(1).address, body, { value: grams("1"), bounce: true }),
     ).toHaveSuccessfulTx({ to: good.address });
+}
+
+// The bounce handler runs the start check first, as each handler does.
+get fun `test table-flow#7 a bounce to a table with a minimum of 1 player fails with 1001`() {
+    val table = newTestTable({ minPlayers: 1 });
+    table.deploy(maintainer().address, { value: grams("1") });
+    val body = bouncedBodyOf(beginCell().storeUint(0, 32).endCell());
+    val result = deliverBounce(table, player(1).address, body);
+    expect(result).toHaveFailedTx({ to: table.address, exitCode: 1001 });
+    // Positive: the same bounce to a table with a good config passes the start check.
+    val good = deployTestTable({});
+    expect(deliverBounce(good, player(1).address, body)).toHaveSuccessfulTx({ to: good.address });
 }
 
 get fun `test table-flow#7 no turn starts below the minimum players`() {

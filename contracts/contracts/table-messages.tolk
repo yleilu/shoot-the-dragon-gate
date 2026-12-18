@@ -11,6 +11,12 @@ struct TableInMessage {
     body: slice
 }
 
+// The fields of the InMessageBounced that the bounce handler reads, for the same reason.
+struct TableBouncedMessage {
+    senderAddress: address
+    bouncedBody: slice
+}
+
 struct (0x2e0e02c5) InitTable {}
 
 struct (0x885377e9) Join {}
@@ -139,4 +145,12 @@ struct (0x9c080ee7) WithdrawSent {
 // Sent when a notification from the table wallet has no transfer initiator.
 struct (0x55c40ab3) StrayJettons {
     amount: coins
+}
+
+// Sent when a bounced AskToTransfer returns a Withdraw to the balance of the player. `queryId` is
+// the key of its withdraw in flight.
+struct (0xd3bf62bd) WithdrawReturned {
+    player: address
+    amount: coins
+    queryId: uint64
 }

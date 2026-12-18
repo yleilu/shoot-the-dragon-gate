@@ -23,6 +23,16 @@ fun onInternalMessage(in: InMessage) {
     contract.setData(TableStorage.fromState(state).toCell());
 }
 
+fun onBouncedMessage(in: InMessageBounced) {
+    var state = TableState.fromRoot(contract.getData());
+    val bounce: TableBouncedMessage = {
+        senderAddress: in.senderAddress,
+        bouncedBody: in.bouncedBody,
+    };
+    handleTableBounce(bounce, mutate state, tableInitialRoot);
+    contract.setData(TableStorage.fromState(state).toCell());
+}
+
 get fun get_upkeep_state(): UpkeepState {
     return getUpkeepState(contract.getData());
 }

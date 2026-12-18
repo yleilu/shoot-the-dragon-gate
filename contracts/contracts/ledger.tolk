@@ -68,3 +68,18 @@ fun Ledger.dropStaleWithdraws(mutate self, now: int) {
         self.withdrawsInFlight.delete(oldest.getKey());
     }
 }
+
+// Step 4 of contracts/jetton.md, Failed withdraw: removes the withdraw in flight of `queryId`,
+// adds its amount back to the balance of its player and removes it from withdrawnTotal. Returns
+// the record, or null when no record exists. Throws nothing.
+fun Ledger.returnWithdraw(mutate self, queryId: uint64): InFlightWithdraw? {
+    val found = self.withdrawsInFlight.get(queryId);
+    if (!found.isFound) {
+        return null;
+    }
+    val record = found.loadValue();
+    self.withdrawsInFlight.delete(queryId);
+    self.setBalance(record.player, self.balanceOf(record.player) + record.amount);
+    self.withdrawnTotal -= record.amount;
+    return record;
+}

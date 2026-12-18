@@ -1,8 +1,10 @@
-// The deposit helpers of the money tests (contracts/jetton.md, Deposit).
+// The deposit, withdraw and bounce helpers of the money tests (contracts/jetton.md).
 import "@acton/emulation/network"
 import "@acton/emulation/scripts"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
+import "@acton/types/big_array"
+import "@acton/types/message"
 import "@contracts/fees"
 import "@contracts/getters"
 import "@contracts/table-messages"
@@ -122,4 +124,54 @@ fun sendWithdraw<T>(
 ): SendResultList {
     val body: cell = Withdraw { amount: amount }.toCell();
     return table.sendAny(from, body, { value: value, bounce: true });
+}
+
+// The body of a bounce as the network builds it for BounceMode.Only256BitsOfBody: the prefix
+// 0xFFFFFFFF, then the first 256 bits of `sent`, or all of `sent` when it is shorter.
+fun bouncedBodyOf(sent: cell): cell {
+    val bits = sent.beginParse();
+    return beginCell()
+        .storeUint(0xFFFFFFFF, 32)
+        .storeSlice(bits.getFirstBits(min(bits.remainingBitsCount(), 256)))
+        .endCell();
+}
+
+// `from` delivers a bounced message with `body` to `table`: one transaction, with no delivery of
+// its out messages. `table` is a TestGameTable or a GameTable.
+fun deliverBounce<T>(table: T, from: address, body: cell): SendResultList {
+    val bounced = createMessage({
+        bounce: false,
+        value: grams("0.05"),
+        dest: table.address,
+        body: body,
+    }).bounced();
+    var step = testing.processSingleTraceStep(from, bounced);
+    // In Acton 1.2.1 a single step leaves `externals` empty and keeps the events in
+    // `outMessages`. Copy each external-out message (tag 0b11) to `externals` for the event helpers.
+    var externals: ExtOutList = [];
+    var index = 0;
+    while (index < step.outMessages.size()) {
+        val message = step.outMessages.atCell(index);
+        if (message.beginParse().preloadUint(2) == 3) {
+            externals.push(message);
+        }
+        index += 1;
+    }
+    step.externals = externals;
+    return BigArray<SendResult>.createFromArray([step]);
+}
+
+// `from` sends a Withdraw of `amount` to `table` in one transaction. The AskToTransfer to the
+// table wallet stays undelivered, so it cannot complete. Returns the AskToTransfer body. `table`
+// is a TestGameTable or a GameTable.
+fun withdrawUndelivered<T>(table: T, from: address, amount: int): cell {
+    val withdraw = createMessage({
+        bounce: true,
+        value: MIN_TON_WITHDRAW,
+        dest: table.address,
+        body: Withdraw { amount: amount },
+    });
+    val sent = testing.processSingleTraceStep(from, withdraw);
+    // The two events come first. The AskToTransfer is the last out message.
+    return sent.outMessages.at<AskToTransfer>(sent.outMessages.size() - 1).loadBody().toCell();
 }

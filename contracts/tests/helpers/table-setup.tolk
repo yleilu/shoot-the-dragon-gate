@@ -200,3 +200,18 @@ fun expectExcessReturned(table: TestGameTable, from: address, body: cell, minimu
     val balanceAfter = testing.getAccountBalance(table.address);
     expect(balanceAfter + storageFeeOf(result, table.address) >= balanceBefore).toBeTrue();
 }
+
+fun GameTable.snapshot(self): TableSnapshot {
+    return {
+        upkeep: self.getUpkeepState(),
+        version: self.getVersion(),
+        config: self.getConfig(),
+        tableWallet: self.getTableWallet(),
+        ledger: self.getLedger(),
+        balances: self.getBalances(),
+        seats: self.getSeats(),
+        round: self.getRound(),
+        shoe: self.getShoe(),
+        withdrawsInFlight: self.getWithdrawsInFlight(),
+    };
+}

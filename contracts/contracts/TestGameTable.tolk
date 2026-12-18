@@ -9,21 +9,19 @@ import "test-cards"
 
 contract TestGameTable {
     storage: TestTableStorage
-    incomingMessages: TableMessage
+    incomingMessages: TestTableMessage
 }
 
 fun onInternalMessage(in: InMessage) {
     val stored = lazy TestTableStorage.fromCell(contract.getData());
     var state = TableState.fromRoot(contract.getData());
     var sourceState: cell? = stored.nextCards;
-    // WIP not final: docs/specs/contracts/test-table.md Shared code, tracked in M1 — no SetNextCards in the union and randomPick in place of queuePick, Task 13 adds them
     val tableIn: TableInMessage = {
         senderAddress: in.senderAddress,
         valueCoins: in.valueCoins,
         body: in.body,
     };
-    dispatchTableMessage(tableIn, mutate state, mutate sourceState, randomPick);
-    // WIP end: docs/specs/contracts/test-table.md Shared code
+    dispatchTestTableMessage(tableIn, mutate state, mutate sourceState);
     val root = TableStorage.fromState(state);
     val storage: TestTableStorage = {
         config: root.config,

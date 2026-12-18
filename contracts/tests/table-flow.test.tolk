@@ -6,6 +6,7 @@ import "@contracts/seats"
 import "@contracts/shoe"
 import "@contracts/table-messages"
 import "@contracts/table-storage"
+import "@contracts/test-cards"
 import "@wrappers/GameTable.gen"
 import "@wrappers/TestGameTable.gen"
 import "@tests/helpers/table-setup"
@@ -214,4 +215,23 @@ get fun `test table-flow#1 a Leave from a player with no seat fails with 1201 an
     val result = table.sendLeave(player(2).address, { value: MIN_TON_LEAVE, bounce: true });
     expect(result).toHaveFailedTx({ to: table.address, exitCode: 1201 });
     expect(table.snapshot()).toEqual(before);
+}
+
+// The SetNextCards path of TestGameTable runs the start check first, as each handler does.
+get fun `test table-flow#7 a SetNextCards to a table with a minimum of 1 player fails with 1001`() {
+    val table = newTestTable({ minPlayers: 1 });
+    table.deploy(maintainer().address, { value: grams("1") });
+    val body = SetNextCards {
+        cards: NextCards {
+            count: 0,
+            values: beginCell().storeUint(0, 192).endCell().beginParse() as bits192,
+        }.toCell(),
+    }.toCell();
+    val result = table.sendAny(player(1).address, body, { value: grams("1"), bounce: true });
+    expect(result).toHaveFailedTx({ to: table.address, exitCode: 1001 });
+    // Positive: the same message to a table with a good config passes the start check.
+    val good = deployTestTable({});
+    expect(
+        good.sendAny(player(1).address, body, { value: grams("1"), bounce: true }),
+    ).toHaveSuccessfulTx({ to: good.address });
 }

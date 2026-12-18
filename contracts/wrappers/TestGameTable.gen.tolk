@@ -116,6 +116,21 @@ fun TestGameTable.sendTimeout(
     return net.send(from, genericMsg);
 }
 
+fun TestGameTable.sendSetNextCards(
+    self,
+    from: address,
+    cards: NextCards,
+    config: SendParams = {},
+): SendResultList {
+    val genericMsg = createMessage({
+        bounce: config.bounce,
+        value: config.value,
+        dest: self.address,
+        body: SetNextCards { cards: cards.toCell() },
+    });
+    return net.send(from, genericMsg);
+}
+
 /// Send message to the contract with a custom body cell
 fun TestGameTable.sendAny(
     self,

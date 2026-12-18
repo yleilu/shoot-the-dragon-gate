@@ -1,6 +1,6 @@
 // The unit tests run on copies of the build output in fixtures/abi. The copies go stale when
 // the contracts change. The CLI runs on the real output of `acton build` (contracts/build/abi).
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 interface AbiType {
@@ -31,8 +31,21 @@ const messageNames = (abi: Abi): string[] =>
     return name;
   });
 
-const onlyIn = (names: readonly string[], other: readonly string[]): string[] =>
-  names.filter((name) => !other.includes(name)).sort();
+// A multiset difference: a name that occurs more often in `names` than in `other` stays one time for each extra occurrence.
+const onlyIn = (names: readonly string[], other: readonly string[]): string[] => {
+  const remaining = new Map<string, number>();
+  for (const name of other) {
+    remaining.set(name, (remaining.get(name) ?? 0) + 1);
+  }
+
+  return names
+    .filter((name) => {
+      const left = remaining.get(name) ?? 0;
+      remaining.set(name, left - 1);
+      return left <= 0;
+    })
+    .sort();
+};
 
 /**
  * Compares the ABI of GameTable with the ABI of TestGameTable.
@@ -79,6 +92,19 @@ if (import.meta.main) {
   if (dir === undefined) {
     console.error('Usage: abi-check <abi-dir>');
     process.exit(2);
+  }
+
+  if (!existsSync(dir)) {
+    console.error(`ABI folder not found: ${dir}`);
+    process.exit(2);
+  }
+
+  for (const name of ['GameTable', 'TestGameTable']) {
+    const file = join(dir, `${name}.json`);
+    if (!existsSync(file)) {
+      console.error(`ABI file not found: ${file}`);
+      process.exit(2);
+    }
   }
 
   const messages = checkAbi(diffAbi(readAbi(dir, 'GameTable'), readAbi(dir, 'TestGameTable')));

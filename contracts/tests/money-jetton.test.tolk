@@ -79,7 +79,7 @@ get fun `test jetton#1 a transfer with a forward TON amount of 0 changes no bala
 }
 
 get fun `test jetton#1 a mint to the table changes no balance and no total and sends StrayJettons`() {
-    val table = deployTestTable({});
+    val table = deployTestTable({ fundedPlayers: 0 });
     val minter = jettonMinter();
     val before = table.snapshot();
     val result = mintTo(minter, table.address, DEPOSIT);

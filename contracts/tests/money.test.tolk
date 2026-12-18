@@ -73,7 +73,7 @@ get fun `test money#1 a notification that does not come from the table wallet ad
 }
 
 get fun `test money#1 a jetton transfer to the table wallet with no accepted deposit changes no balance and not the pot`() {
-    val table = deployTestTable({});
+    val table = deployTestTable({ fundedPlayers: 0 });
     val minter = jettonMinter();
     mintTo(minter, player(1).address, DEPOSIT);
     expectLedgerBalanced(table);

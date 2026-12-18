@@ -10,6 +10,7 @@ import "@contracts/table-storage"
 import "@contracts/test-cards"
 import "@wrappers/GameTable.gen"
 import "@wrappers/TestGameTable.gen"
+import "@tests/helpers/money-setup"
 import "@tests/helpers/table-setup"
 
 fun setNextCardsBody(values: array<int>): cell {
@@ -262,6 +263,7 @@ const PARITY_STEPS = 6
 get fun `test test-table#1 the same game on GameTable and TestGameTable with an empty queue and the same seed gives the same getters after each step`() {
     val path = "build/parity-test-table-1.json";
     val game = deployGameTable({}, PARITY_SEED);
+    val deployed = storedRoot(game);
     saveWorld(path);
     testing.setRandomSeed(PARITY_SEED);
     var views: array<ParityView> = [game.parityView()];
@@ -271,7 +273,11 @@ get fun `test test-table#1 the same game on GameTable and TestGameTable with an 
         views.push(game.parityView());
         step += 1;
     }
-    val test = loadWorldWithTwinAt(path, game.address, twinAfterDeploy(game, createEmptyCell()));
+    val test = loadWorldWithTwinAt(
+        path,
+        game.address,
+        twinAfterDeploy(game, deployed, createEmptyCell()),
+    );
     // queueOf reads the account data, not a getter. An empty queue shows the data swap took effect:
     // code and data change in one stateInit assignment.
     expect(queueOf(test).hash()).toEqual(createEmptyCell().hash());
@@ -285,13 +291,19 @@ get fun `test test-table#1 the same game on GameTable and TestGameTable with an 
     }
 }
 
-// The TestGameTable twin of `game` after the deploy: the deploy data of the default options, the
-// table wallet that the deploy of `game` stored, and `nextCards` as the next-card queue.
-fun twinAfterDeploy(game: GameTable, nextCards: cell): TestGameTable {
-    val opts: TableOptions = {};
-    var state = opts.deployState();
-    state.ledger.tableWallet = game.getTableWallet();
-    val root = TableStorage.fromState(state);
+// The stored root cell of `game`. Read it right after the deploy: it holds the deposits of the
+// funded players and the table wallet.
+fun storedRoot(game: GameTable): cell {
+    val account = testing.getAccountState(game.address)!;
+    val state = account.storage.state;
+    assert (state is TlbAccountStateActive) throw 999;
+    return state.stateInit.data!;
+}
+
+// The TestGameTable twin of `game` after the deploy: the stored root `deployed` of `game`, and
+// `nextCards` as the next-card queue.
+fun twinAfterDeploy(game: GameTable, deployed: cell, nextCards: cell): TestGameTable {
+    val root = TableStorage.fromCell(deployed);
     return TestGameTable.fromStorage({
         config: root.config,
         ledger: root.ledger,
@@ -303,6 +315,7 @@ fun twinAfterDeploy(game: GameTable, nextCards: cell): TestGameTable {
 get fun `test test-table#2 after the queue is empty the next draw equals the GameTable draw for the same seed and shoe`() {
     val path = "build/parity-test-table-2.json";
     val game = deployGameTable({}, PARITY_SEED);
+    val deployed = storedRoot(game);
     saveWorld(path);
     testing.setRandomSeed(PARITY_SEED);
     // The Joins of p1 and p2 start round 1. The queue of TestGameTable gets the cards that
@@ -313,11 +326,26 @@ get fun `test test-table#2 after the queue is empty the next draw equals the Gam
     val gameView = game.parityView();
     val gamePass = gatesOf(parityStep(game.address, 3), game.address);
     expect(gamePass.size() > 0).toBeTrue();
-    val test = loadWorldWithTwinAt(path, game.address, twinAfterDeploy(game, nextCardsOf(drawn)));
+    val test = loadWorldWithTwinAt(
+        path,
+        game.address,
+        twinAfterDeploy(game, deployed, nextCardsOf(drawn)),
+    );
     testing.setRandomSeed(PARITY_SEED);
     parityStep(test.address, 0);
     parityStep(test.address, 1);
     expect(queueOf(test).hash()).toEqual(createEmptyCell().hash());
     expect(test.parityView()).toEqual(gameView);
     expect(gatesOf(parityStep(test.address, 3), test.address)).toEqual(gamePass);
+}
+
+get fun `test test-table#3 the factory deploys the initial state and the balances come from accepted deposits`() {
+    val table = deployTestTable({ fundedPlayers: 2 });
+    val funded = 2 * 10 * TEST_BLIND;
+    expect(table.getLedger().acceptedTotal).toEqual(funded);
+    expect(minterOf(table).address).toEqual(jettonMinter().address);
+    expect(jettonBalanceOf(table.address)).toEqual(funded);
+    expect(table.getBalance(player(1).address)).toEqual(10 * TEST_BLIND);
+    expect(table.getBalance(player(2).address)).toEqual(10 * TEST_BLIND);
+    expectLedgerBalanced(table);
 }

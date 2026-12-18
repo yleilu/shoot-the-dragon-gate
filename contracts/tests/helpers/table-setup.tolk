@@ -18,6 +18,7 @@ import "@wrappers/JettonMinter.gen"
 import "@wrappers/TestGameTable.gen"
 import "@jetton/contracts/messages"
 import "@jetton/contracts/storage"
+import "money-setup"
 
 const TEST_SEED = 20261218
 const TEST_BLIND = 100
@@ -86,20 +87,10 @@ fun sendDeployWithInit(stateInit: ContractState): SendResultList {
     return net.send(maintainer().address, deploy);
 }
 
-// The deploy data of a table: the config of the options and the initial state.
+// The deploy data of a table: the config of the options and the initial state of
+// contracts/table.md, Storage layout. The ledger is empty: the balances come from deposits.
 fun TableOptions.deployState(self): TableState {
     val deckCount = self.deckCount;
-    var balances = createEmptyMap<address, coins>();
-    var acceptedTotal = 0;
-    // WIP not final: docs/specs/contracts/test-table.md Deploys "The deploy data holds the initial state", tracked in M2 — the factory deploys with opening balances, M2 moves the tests to real deposits
-    var i = 1;
-    while (i <= self.fundedPlayers) {
-        val balance = i == self.richPlayer ? self.richBalance : self.balance;
-        balances.set(player(i).address, balance);
-        acceptedTotal += balance;
-        i += 1;
-    }
-    // WIP end: docs/specs/contracts/test-table.md Deploys "The deploy data holds the initial state"
     return {
         config: {
             version: {
@@ -121,9 +112,9 @@ fun TableOptions.deployState(self): TableState {
         },
         ledger: {
             tableWallet: null,
-            balances: balances,
+            balances: createEmptyMap<address, coins>(),
             pot: 0,
-            acceptedTotal: acceptedTotal,
+            acceptedTotal: 0,
             withdrawnTotal: 0,
             nextQueryId: 0,
             withdrawsInFlight: createEmptyMap<uint64, InFlightWithdraw>(),
@@ -159,18 +150,38 @@ fun newGameTable(opts: TableOptions, seed: int): GameTable {
     return GameTable.fromStorage(TableStorage.fromState(opts.deployState()));
 }
 
+// The jetton master of `table`, read from its config.
+fun minterOf(table: TestGameTable): JettonMinter {
+    return JettonMinter.fromAddress(table.getConfig().jettonMaster);
+}
+
+// Mints and deposits the balance of each funded player: p1..pN get `balance`, and player
+// p`richPlayer` gets `richBalance`. The table must know its table wallet.
+fun fundPlayers<T>(table: T, minter: JettonMinter, opts: TableOptions) {
+    var i = 1;
+    while (i <= opts.fundedPlayers) {
+        val amount = i == opts.richPlayer ? opts.richBalance : opts.balance;
+        mintTo(minter, player(i).address, amount);
+        expect(deposit(table, minter, player(i), amount)).toHaveSuccessfulTx({ to: table.address });
+        i += 1;
+    }
+}
+
 // Deploys the jetton master, then the table with InitTable. So the table knows its table wallet.
+// Then each funded player gets jettons and deposits them.
 fun deployTestTable(opts: TableOptions): TestGameTable {
-    deployJetton();
+    val minter = deployJetton();
     val table = newTestTable(opts);
     sendDeployWithInit(table.stateInit!);
+    fundPlayers(table, minter, opts);
     return table;
 }
 
 fun deployGameTable(opts: TableOptions, seed: int): GameTable {
-    deployJetton();
+    val minter = deployJetton();
     val table = newGameTable(opts, seed);
     sendDeployWithInit(table.stateInit!);
+    fundPlayers(table, minter, opts);
     return table;
 }
 

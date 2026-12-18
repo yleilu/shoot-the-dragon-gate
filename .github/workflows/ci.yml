@@ -43,6 +43,8 @@ jobs:
         working-directory: .
       - run: bun run source-check
         working-directory: .
+      - run: bun run jetton-check contracts
+        working-directory: .
       - run: bun run abi-check contracts/build/abi
         working-directory: .
       - run: acton test --coverage --coverage-format text

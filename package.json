@@ -6,6 +6,7 @@
   "scripts": {
     "intent-check": "bun run packages/ci-checks/src/intent-check.ts",
     "source-check": "bun run packages/ci-checks/src/source-search.ts",
+    "jetton-check": "bun run packages/ci-checks/src/jetton-hash.ts",
     "abi-check": "bun run packages/ci-checks/src/abi-diff.ts",
     "coverage-check": "bun run packages/ci-checks/src/coverage.ts",
     "mutation-report": "bun run packages/ci-checks/src/mutation.ts",

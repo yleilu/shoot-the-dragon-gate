@@ -2,6 +2,9 @@
 // A report holds one `File: <path>` section for each source file. Each code line starts with
 // `<number> <mark> |`. The mark is ✓ for a hit line and ✗ for a missed line. A line with no mark
 // is not code. A code line can end with ` branches:<site> <outcome>=<count>; ...`.
+// A branch is one outcome kind of one source line. The compiler can make several sites for one
+// line (inlined copies), so the check merges the sites of a line. An outcome is hit when any
+// site of the line has a count above 0.
 import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
 
@@ -22,7 +25,7 @@ const MIN_BRANCH_PERCENT = 90;
 const FILE_HEADER = /^File: (.+)$/;
 const CODE_LINE = /^\s*\d+ ([✓✗]) \|/;
 const BRANCH_FIELD = / branches:(.*)$/;
-const OUTCOME = /\b(?:true|false|throw|continue)=(\d+)/g;
+const OUTCOME = /\b(true|false|throw|continue)=(\d+)/g;
 
 /**
  * Counts the lines and the branches of the game contracts in a text report.
@@ -61,12 +64,13 @@ export const readCoverage = (text: string, repoRoot: string): Coverage => {
       continue;
     }
 
-    for (const outcome of branchField.matchAll(OUTCOME)) {
-      branchesTotal += 1;
-      if (Number(outcome[1]) > 0) {
-        branchesHit += 1;
-      }
+    const hitByKind = new Map<string, boolean>();
+    for (const [, kind = '', count = '0'] of branchField.matchAll(OUTCOME)) {
+      hitByKind.set(kind, (hitByKind.get(kind) ?? false) || Number(count) > 0);
     }
+
+    branchesTotal += hitByKind.size;
+    branchesHit += [...hitByKind.values()].filter(Boolean).length;
   }
 
   return {

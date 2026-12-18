@@ -8,6 +8,7 @@ type: spec
 related:
   - "[[docs/specs/gameplay/money]]"
   - "[[docs/specs/contracts/table]]"
+  - "[[docs/specs/repository]]"
 ---
 
 # Jetton Use
@@ -18,13 +19,128 @@ related:
 This spec sets how the table uses the official Tolk jetton v2.1 from ton-blockchain/acton-contracts (MIT license).
 
 ### Intent
+1. *(proposed)* GameTable must credit a deposit only for a transfer notification that its own table wallet sends.
+2. *(proposed)* When the jetton transfer of a Withdraw fails and its bounce returns to GameTable, GameTable must add the amount back to the balance of that player.
 
 ## Design
 
+### Terms
+
+- **Jetton master:** the `JettonMinter` contract of the table jetton. The config of the table holds its address (see `contracts/table.md`).
+- **Table wallet:** see `gameplay/money.md`. Only the jetton master gives its address to the table.
+- **Transfer notification:** the message `TransferNotificationForRecipient` (`0x7362d09c`) that a jetton wallet sends to its owner after it receives jettons.
+- **Transfer initiator:** the field `transferInitiator` of a transfer notification: the owner of the wallet that sent the jettons. It is null after a mint.
+- **Forward TON amount:** the field `forwardTonAmount` of `AskToTransfer`. The receiving wallet sends a transfer notification only when this value is not 0.
+- **Stray jettons:** jettons in the table wallet that no accepted deposit added (principle 2).
+- **Withdraw in flight:** a record of a Withdraw whose jetton transfer can still bounce (see `contracts/table.md`, *Storage layout*).
+
+### Source
+
+Serves intents 1 and 2.
+
+- `contracts/jetton/` holds the files of `jetton-v2.1/contracts/` of ton-blockchain/acton-contracts with no change, and the MIT license file of that repo (`repository.md`).
+- `contracts/jetton.sha256` holds one SHA-256 hash for each file in `contracts/jetton/`. A CI test checks each file against its hash. So a later change to a copied file fails CI.
+- The game contracts import the message structs of `messages.tolk` through the import mapping `jetton = "jetton"` of `contracts/Acton.toml`. The game contracts copy no jetton struct.
+- The tests deploy `JettonMinter` and `JettonWallet` from `contracts/jetton/`.
+
+### Wallet discovery
+
+Serves intent 1.
+
+The table learns the address of its table wallet through TEP-89:
+
+1. The lobby sends `InitTable` as the body of the deploy message (`contracts/lobby.md`). Each other sender can also send `InitTable`.
+2. While the table wallet is not known, the table accepts `InitTable`. It sends `RequestWalletAddress` (`0x2c76b973`) to the jetton master with `ownerAddress` set to the table address and `includeOwnerAddress` set to false. The message carries the rest of the TON of `InitTable`.
+3. The jetton master replies with `ResponseWalletAddress` (`0xd1735400`).
+4. The table accepts the reply only from the jetton master, and only while the table wallet is not known. When `jettonWalletAddress` is not null, the table stores it and sends the event `TableWalletSet`.
+
+After the table stores its table wallet, the table rejects each later `InitTable` and `ResponseWalletAddress`. No message of a player can set or change the table wallet.
+
+When the reply does not arrive, a new `InitTable` asks again. A client deposits only after `get_table_wallet()` returns an address.
+
+### Deposit
+
+Serves intent 1 and principles 2 and 6.
+
+A player deposits with these steps:
+
+1. The player sends `AskToTransfer` (`0x0f8a7ea5`) to the jetton wallet of the player. `transferRecipient` is the table address. `forwardTonAmount` is more than 0, so the table wallet sends a transfer notification. `sendExcessesTo` is the player address. `forwardPayload` is empty.
+2. The table wallet receives the jettons and sends the transfer notification to the table, with no bounce.
+3. The table handles the notification:
+   - When the sender is not the table wallet, the table rejects the message with `NotTableWallet`. No balance changes.
+   - When `transferInitiator` is null, the jettons are stray. The table sends the event `StrayJettons` and changes no balance and no total.
+   - Else the table adds `jettonAmount` to the balance of the transfer initiator and to `acceptedTotal`. It sends the events `DepositAccepted` and `BalanceChanged`. It returns the excess TON to the transfer initiator.
+
+The table reads no field of the forward payload. So no payload can credit a different player.
+
+The notification has no bounce. So a throw after the sender check would keep the jettons in the table wallet and credit nobody. After the sender check, the handler has no check that can fail. The forward TON amount must cover the gas of this handler (see *Open questions*).
+
+A transfer with a forward TON amount of 0 sends no notification. Its jettons are stray.
+
+### Withdraw transfer
+
+Serves intent 2 and `gameplay/money.md` intent 2.
+
+After the checks of `contracts/table.md` pass, the table does these steps in one message:
+
+1. It removes the amount from the balance of the player and adds it to `withdrawnTotal`.
+2. It takes the query id `nextQueryId` and adds 1 to `nextQueryId`.
+3. It stores a withdraw in flight under that query id: the player, the amount and the block time.
+4. It sends `AskToTransfer` to the table wallet with the bounce mode `BounceMode.Only256BitsOfBody`. The message carries the rest of the TON of the Withdraw.
+
+| `AskToTransfer` field | Value |
+|---|---|
+| `queryId` | the query id of step 2 |
+| `jettonAmount` | the amount of the Withdraw |
+| `transferRecipient` | the player |
+| `sendExcessesTo` | the player |
+| `customPayload` | null |
+| `forwardTonAmount` | 0 |
+| `forwardPayload` | empty |
+
+The minimum TON of a Withdraw covers the check `checkAmountIsEnoughToTransfer` of the table wallet. So the table wallet does not reject the transfer for too little TON. The table wallet also rejects a recipient outside the basechain. So the table rejects a Withdraw from such a sender with `WrongWorkchain`.
+
+### Failed withdraw
+
+Serves intent 2 and principle 2.
+
+When the table wallet rejects `AskToTransfer`, the message bounces to the table. The first 256 bits of the bounced body hold the opcode, `queryId` and `jettonAmount`.
+
+`onBouncedMessage` does these steps:
+
+1. It ignores a bounce from a sender that is not the table wallet.
+2. It ignores a bounce whose opcode is not `AskToTransfer`.
+3. It reads the withdraw in flight for `queryId`. When none exists, it changes nothing.
+4. Else it adds the amount back to the balance of the player and removes it from `withdrawnTotal`. It removes the withdraw in flight. It sends the events `WithdrawReturned` and `BalanceChanged`.
+
+The table removes a withdraw in flight when it is older than the bounce window. Each Withdraw removes up to 4 such records, the oldest first. The query ids increase, so the oldest record has the smallest key. The design assumes that each bounce arrives within the bounce window (see *Open questions*).
+
+The table wallet can accept `AskToTransfer`, and then the next step can fail at the wallet of the player. Then the table wallet adds the jettons back to its own balance and sends nothing to the table. These jettons become stray, and the player balance stays lower. The check `checkAmountIsEnoughToTransfer` of the table wallet also covers the TON of that next step. The README states this limit under `## Known risks` (principle 7).
+
+### Stray jettons
+
+Serves principle 2.
+
+Stray jettons stay in the table wallet. The table never adds them to a balance or to the pot. No message moves them. A sum of all balances and the pot can be lower than the jetton balance of the table wallet, but never higher.
+
 ## Acceptance criteria
+
+- [ ] A CI test checks each file in `contracts/jetton/` against `contracts/jetton.sha256`. A fixture with one changed byte fails the test. (intents 1 and 2)
+- [ ] After a deploy through the lobby, `get_table_wallet()` returns the address that `get_wallet_address` of the jetton master gives for the table address. (intent 1)
+- [ ] A `ResponseWalletAddress` from a sender that is not the jetton master fails and changes nothing. A second `ResponseWalletAddress` from the jetton master fails and changes nothing. (intent 1)
+- [ ] A `TransferNotificationForRecipient` from an address that is not the table wallet adds nothing to a balance or to `acceptedTotal`. This includes a notification from a wallet of the same jetton that a different owner holds. (intent 1)
+- [ ] A deposit of amount X with a forward TON amount above 0 adds X to the balance of the sender and to `acceptedTotal`. (intent 1)
+- [ ] A transfer to the table with a forward TON amount of 0 changes no balance and no total. The jetton balance of the table wallet increases. (intent 1)
+- [ ] A mint to the table address changes no balance and no total. The table sends `StrayJettons`. (intent 1)
+- [ ] A Withdraw sends `AskToTransfer` to the table wallet with the fields of *Withdraw transfer*. The jetton wallet of the player receives the amount. (intent 2)
+- [ ] A test delivers a bounced `AskToTransfer` from the table wallet with the query id of a withdraw in flight. The amount returns to the balance of the player, and `withdrawnTotal` decreases by the amount. (intent 2)
+- [ ] A bounced `AskToTransfer` from a sender that is not the table wallet changes nothing. A bounce with an unknown query id changes nothing. (intent 2)
+- [ ] After each step of a money test, the sum of all balances and the pot equals `acceptedTotal` less `withdrawnTotal`. A withdraw in flight counts as withdrawn. (intents 1 and 2)
 
 ## Open questions
 
-- How does the table check that a transfer notification comes from its own jetton wallet?
-- What is the refund path for a failed deposit (principle 6)?
-- How does the table get the address of its jetton wallet?
+- What is the bounce window, and can a bounce of `AskToTransfer` arrive after it? Tolk has `BounceMode.RichBounce`, which returns the whole body with the player address. When the network supports it, the table needs no withdraw in flight. Does TON testnet support it?
+- Which minimum forward TON amount must a deposit carry, so that the notification handler never runs out of gas? Where does the console or the README state it?
+- Can an Acton test deliver a bounced message from a chosen sender to the table? The acceptance criterion of the failed withdraw needs it.
+- Which fix for a production version does the README name for a failed second step of a Withdraw (principle 7)?
+- Must a deposit that arrives before the table knows its table wallet stay stray? The table cannot check its sender.

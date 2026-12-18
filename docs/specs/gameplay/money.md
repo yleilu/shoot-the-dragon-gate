@@ -54,6 +54,8 @@ A player with no seat sends Withdraw with an amount. The table checks that the a
 
 The table rejects a Withdraw from a seated player. The rejected Withdraw changes nothing (principle 6).
 
+When the jetton transfer of a Withdraw fails and bounces to the table, the table adds the amount back to the player balance. `contracts/jetton.md` owns this path.
+
 ### Money invariant
 
 Serves intents 1 and 2.
@@ -72,7 +74,3 @@ Jettons that reach the table wallet with no accepted deposit belong to no player
 - [ ] A Withdraw of more than the player balance fails and changes nothing. (intent 2)
 - [ ] After each message of each money test, the sum of all player balances and the pot equals the sum of all accepted deposits, less the sum of all withdrawn amounts. (intents 1 and 2)
 - [ ] A jetton transfer to the table wallet with no accepted deposit changes no player balance and does not change the pot. (intent 1)
-
-## Open questions
-
-- What does the table do when a jetton transfer of a Withdraw fails?

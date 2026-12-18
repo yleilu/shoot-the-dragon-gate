@@ -9,6 +9,7 @@ related:
   - "[[docs/specs/contracts/table]]"
   - "[[docs/specs/gameplay/cards]]"
   - "[[docs/specs/testing]]"
+  - "[[docs/specs/demo]]"
 ---
 
 # TestGameTable Contract
@@ -19,12 +20,101 @@ related:
 This spec sets the test build TestGameTable. TestGameTable adds the message `SetNextCards`, which sets a queue of next cards, on top of the code that it shares with GameTable.
 
 ### Intent
+1. *(proposed)* TestGameTable must differ from GameTable only by the message `SetNextCards` and the next-card queue.
+2. *(proposed)* While the next-card queue holds a card, each draw of TestGameTable must take the first card of the queue. TestGameTable must use `random()` only when the queue is empty.
+3. *(proposed)* TestGameTable must never deploy to TON testnet or mainnet. Only the contract tests and the simulated mode of the console deploy it.
 
 ## Design
 
+### Terms
+
+- **Next-card queue:** an ordered list of card values in the storage of TestGameTable. Each draw takes the first card of the list.
+- **Draw source:** the code that picks the card value of a draw. GameTable uses `random()`. TestGameTable uses the next-card queue first.
+
+### Shared code
+
+Serves intent 1 and principle 3.
+
+`TestGameTable.tolk` imports the same shared modules as `GameTable.tolk` (see `contracts/table.md`, *Files*). It differs only in these parts:
+
+| Part | GameTable | TestGameTable |
+|---|---|---|
+| Storage root | `TableStorage`: 3 references | `TestTableStorage`: the same 3 references and a fourth reference `nextCards` |
+| Message union | `TableMessage` | `TableMessage | SetNextCards` |
+| Draw source | `RandomSource` | `QueueSource` |
+| Error codes | `TableError` | `TableError` and the group 1700 |
+
+The getters, the events, the other messages, the checks and the fees are the same. TestGameTable has no getter that GameTable does not have.
+
+The shared modules take the draw source as a generic type parameter. `shoe.tolk` calls `source.draw(mutate shoe)`, and Tolk resolves the call for each contract at compile time. `RandomSource` is in `shoe.tolk`. `QueueSource` and `SetNextCards` are only in `test-cards.tolk`, which only `TestGameTable.tolk` imports. So no file that GameTable compiles refers to the queue (principle 3).
+
+### SetNextCards
+
+Serves intents 1 and 2, `gameplay/cards.md` intent 2 and `demo.md` intent 4.
+
+```tolk
+struct (0x…) SetNextCards {
+    cards: Cell<NextCards>
+}
+
+struct NextCards {
+    count: uint8
+    values: bits192        // up to 32 card values of 6 bits, first card first
+}
+```
+
+- Each sender can send `SetNextCards`. The table is a test build, so it needs no sender check.
+- `SetNextCards` replaces the whole queue. An empty list clears the queue.
+- TestGameTable rejects the message when one of these is true:
+  1. The list holds more than 32 cards (`1700 QueueTooLong`).
+  2. A card value is more than 51 (`1701 CardValue`).
+  3. The list holds a card value more times than the shoe holds it (`1702 NotInShoe`).
+- `SetNextCards` follows the fee rules of `contracts/table.md`.
+
+### Draw from the queue
+
+Serves intent 2 and `gameplay/cards.md` intent 1.
+
+1. When the queue holds a card, `QueueSource.draw` takes the first card value and removes it from the queue.
+2. It removes that card from the shoe: it subtracts 1 from the count of that value and from `cardsLeft`.
+3. When the queue is empty, it draws with `random()`, the same as `RandomSource`.
+
+The reshuffle rule stays the same. A reshuffle only fills the shoe, so a queued card is always in the shoe when the table draws it. The check of `NotInShoe` makes this true at the time of `SetNextCards`.
+
+A rule test sends `SetNextCards` with the two gate cards and the third card, in the order of the draws (`testing.md`).
+
+### Deploys
+
+Serves intent 3 and principle 3.
+
+- The deploy scripts in `contracts/scripts/` deploy GameLobby, which deploys only GameTable.
+- The contract tests deploy TestGameTable directly, with the deploy data of a table.
+- The console in simulated mode deploys TestGameTable on the `@ton/sandbox` chain (`demo.md`). The console in testnet mode uses only GameTable.
+- TestGameTable is not a production contract. CI computes no version hash for it (`versioning.md`).
+
+### Proof that GameTable has no test code
+
+Serves intent 1 and principle 3.
+
+These automated checks run in CI:
+
+1. A test sends a `SetNextCards` message to GameTable. The message fails with `0xFFFF` and changes nothing.
+2. A CI test reads the ABI of GameTable and of TestGameTable from the Acton build. The message set of TestGameTable less the message set of GameTable is exactly `SetNextCards`. The two getter sets are equal.
+3. A CI test searches `GameTable.tolk` and each file that it imports. No file holds the text `SetNextCards`, `NextCards` or `QueueSource`.
+
 ## Acceptance criteria
+
+- [ ] The ABI check of *Proof that GameTable has no test code*, step 2, passes. A fixture ABI of GameTable with one extra getter fails it. (intent 1)
+- [ ] The search check of step 3 passes. A fixture file that imports `test-cards.tolk` into GameTable fails it. (intent 1)
+- [ ] A `SetNextCards` message to GameTable fails with `0xFFFF`. Each getter returns the same values before and after it. (intent 1)
+- [ ] A test plays the same game on GameTable and on TestGameTable with an empty queue and the same seed. Each getter gives the same values after each step. (intent 1)
+- [ ] After `SetNextCards` with the cards 4, 9 and 6, the next round draws 4 and 9 as the gate cards and 6 as the third card. (intent 2)
+- [ ] After the queue is empty, the next draw uses `random()`. With a fixed seed, it gives the card that GameTable gives for that seed and shoe. (intent 2)
+- [ ] A draw from the queue lowers `cardsLeft` by 1. (intent 2)
+- [ ] `SetNextCards` with 33 cards, with a card value of 52, or with a card that the shoe does not hold fails and changes nothing. (intent 2)
+- [ ] A search of `contracts/scripts/` and of the testnet mode code of the console finds no deploy of TestGameTable. (intent 3)
 
 ## Open questions
 
-- How much code does each contract file repeat?
-- How does a test prove that GameTable rejects `SetNextCards` (principle 3)?
+- Does Tolk 1.5 resolve a method call on a generic type parameter for each instance at compile time? The draw source design needs it. A short spike can check it. When it does not, which other design keeps the queue out of each file that GameTable compiles?
+- Must the console in simulated mode read the queue? This spec gives TestGameTable no queue getter.

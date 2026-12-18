@@ -34,7 +34,7 @@ Serves intent 1.
 1. The opener sends an open message to the lobby. The message holds the parameters of the table and the TON for the deploy.
 2. The lobby checks the parameters. For example, the deck count must be 1 to 15 (`gameplay/cards.md` intent 1). The minimum players must be 2 or more, the maximum seats must be 10 or fewer, and the minimum players must be at most the maximum seats (`gameplay/table-flow.md` intent 7). This check is only an early check. GameTable itself also rejects these values when it starts, also after a direct deploy with no lobby (see `gameplay/cards.md` and `gameplay/table-flow.md`).
 3. When a check fails, the lobby deploys nothing and returns the funds to the opener (principle 6).
-4. When all checks pass, the lobby sends a deploy message with the state init of a new GameTable.
+4. When all checks pass, the lobby sends a deploy message with the state init of a new GameTable. The body of the deploy message is the `InitTable` message of GameTable (see `contracts/jetton.md`, *Wallet discovery*).
 
 ### Failed deploy
 

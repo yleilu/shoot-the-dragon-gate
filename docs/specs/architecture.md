@@ -44,6 +44,7 @@ This spec sets how the system splits the work between the contracts, the backend
 - **Logical time (`lt`):** the logical time of a TON transaction. It sets the order of the transactions of one account.
 - **Table object:** the Durable Object of the backend for one GameTable.
 - **Wallet object:** the Durable Object of the backend for the maintainer wallet.
+- **Upkeep interface:** the Timeout message and the getter and the event of GameTable that give the player on turn, the turn deadline and the round id (see `versioning.md`).
 - **In-flight marker:** a record in the storage of a table object for a Timeout that the backend sent and did not see on-chain yet.
 
 ### Components
@@ -83,7 +84,7 @@ The maintainer key cannot move a jetton of a player, change a balance or change 
 Serves intents 1, 2 and 4, and `gameplay/round.md` intent 6.
 
 1. A turn starts. GameTable stores the turn deadline and the round id (see `gameplay/round.md` and `contracts/table.md`).
-2. The backend reads the player on turn, the turn deadline and the round id of the table from an event or a getter of GameTable.
+2. The backend reads the player on turn, the turn deadline and the round id of the table from the upkeep event or the upkeep getter of GameTable.
 3. The table object sets its alarm to the turn deadline plus the alarm margin (see *Timeout scheduling*). When the alarm fires, the table object reads the block time. When the block time is at or after the turn deadline and the round did not change, the backend sends a Timeout from the maintainer address. The Timeout holds that round id. The maintainer address attaches the TON for the gas.
 4. GameTable checks that the sender is the maintainer. GameTable checks the round id of the Timeout against the current round id. GameTable checks the on-chain time against the turn deadline.
 5. When a check fails, the Timeout changes nothing (principle 6). For example, the player sent a Shoot first.
@@ -92,7 +93,7 @@ Serves intents 1, 2 and 4, and `gameplay/round.md` intent 6.
 
 GameTable pays no gas of a Timeout from its own TON balance. A Timeout with too little TON for its gas fails.
 
-The backend runs this flow for a table of each version, also for an out-of-date table. The format of the Timeout message never changes across versions (see `versioning.md`, *Timeout across versions*).
+The backend runs this flow for a table of each version, also for an out-of-date table. The flow uses only the upkeep interface. The upkeep interface never changes across versions, and a CI check holds it (see `versioning.md`, *Timeout across versions* and *CI check*).
 
 ### Backend stop
 

@@ -34,6 +34,7 @@ This spec sets how the contracts, the backend and the web client carry a version
 - **Backend API:** each request and each message that the backend accepts from the web client or sends to it.
 - **Release:** one set of builds and deploys that carries one version. A git tag marks each release.
 - **Out of date:** a table whose contract MAJOR.MINOR is not equal to the MAJOR.MINOR of the backend.
+- **Upkeep interface:** the part of the contract interface of GameTable that the backend uses to send a Timeout: the Timeout message, the upkeep getter and the upkeep event. The getter and the event give the player on turn, the turn deadline and the round id. `contracts/table.md` sets their names and fields.
 
 ### Scope
 
@@ -58,7 +59,8 @@ Serves intents 1 and 2.
 
 Serves intents 1 and 2.
 
-- PATCH increases one time for each release.
+- A release that keeps MAJOR.MINOR increases PATCH by 1.
+- A release that increases MAJOR or MINOR sets PATCH to 0.
 - A git tag marks each release. The tag name is `v` followed by the version, for example `v0.3.1`.
 
 ### Contract version
@@ -93,8 +95,9 @@ Serves intent 3.
 
 Serves intent 3 and principle 9.
 
-- The format of the Timeout message never changes across versions.
+- The upkeep interface never changes across versions. Its names, its opcodes, its fields and the order of its fields stay the same in each version.
 - The backend sends a Timeout to a table of each version, also to an out-of-date table. So an idle player never stops the game of an out-of-date table.
+- For an out-of-date table, the backend reads only the upkeep interface. It reads no other getter and no other event of that table.
 - The Timeout is the one exception to the compatibility check of intent 3.
 
 ### Checks of the web client
@@ -111,14 +114,14 @@ Serves intents 2, 3 and 4.
 
 - CI computes one hash of the ABI of each production contract, from the output of the Acton build.
 - CI computes one hash of the backend API schema.
-- CI computes one hash of the layout of the Timeout message, from the ABI of GameTable.
+- CI computes one hash of the layout of the upkeep interface, from the ABI of GameTable. The hash covers the Timeout message, the upkeep getter and the upkeep event.
 - `version.json` stores each hash together with the version.
 
 CI fails in each of these cases:
 
 1. A computed hash is not equal to the hash that `version.json` stores.
 2. A hash in `version.json` is not equal to the same hash in the previous commit, and neither MAJOR nor MINOR in `version.json` is greater than in the previous commit.
-3. The hash of the layout of the Timeout message in `version.json` is not equal to the same hash in the previous commit.
+3. The hash of the layout of the upkeep interface in `version.json` is not equal to the same hash in the previous commit.
 
 So a developer who changes an interface must increase MAJOR or MINOR and store the new hash in the same commit.
 
@@ -133,15 +136,17 @@ TestGameTable is not a production contract. CI computes no hash for it.
 - [ ] A test runs the CI check on a fixture in which an ABI hash changes and MINOR increases. The check passes. (intent 4)
 - [ ] A test runs the CI check on a fixture in which an ABI hash changes, MAJOR increases and MINOR goes back to 0. The check passes. (intent 4)
 - [ ] A test runs the CI check on a fixture in which the layout of the Timeout message changes and MINOR increases. The check fails. (intent 3)
+- [ ] A test runs the CI check on a fixture in which the layout of the upkeep getter changes and MINOR increases. The check fails. A fixture in which the layout of the upkeep event changes gives the same result. (intent 3)
 - [ ] A CI test on a release tag checks that the tag name is `v` followed by the version in `version.json`. (intent 1)
 - [ ] A CI test on a release tag checks that the PATCH of the new tag is greater than the PATCH of the previous tag when MAJOR.MINOR is equal. (intent 2)
+- [ ] A CI test on a release tag checks that the PATCH of the new tag is 0 when its MAJOR or its MINOR is greater than in the previous tag. (intent 2)
 - [ ] A test deploys GameTable through GameLobby. The getter of the table returns the version of the lobby. (intent 3)
 - [ ] A backend test gives the table object a table whose MINOR is lower than the MINOR of the backend. The backend reports the table as out of date and sends no table state to a browser. After the turn deadline, the backend sends a Timeout to that table. (intent 3)
 - [ ] A web client test gives the web client a backend version with a different MINOR. The web client reports the mismatch and sends no message to the table. (intent 3)
 
 ## Open questions
 
-- The backend reads the player on turn, the turn deadline and the round id of a table before it sends a Timeout. For an out-of-date table, a getter or an event can have a different format. Must the getters and the events that the Timeout flow reads also stay the same across versions?
-- Does PATCH go back to 0 when MAJOR or MINOR increases?
 - What is the file of the backend API schema, and which format does it use?
-- What are the getter names for the version? `contracts/table.md` keeps the getters of GameTable open.
+- What is the getter name for the version of GameLobby? `contracts/table.md` names the version getter of GameTable `get_version`.
+- Does the ABI that the Acton build writes describe the upkeep event and the return type of the upkeep getter? When it does not, from which source does CI compute the hash of the upkeep interface?
+- The backend reads the version getter to find an out-of-date table. The upkeep interface does not hold the version getter, so a later version can change its layout. Must the version getter also stay the same across versions?

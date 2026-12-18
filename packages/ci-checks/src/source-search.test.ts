@@ -18,6 +18,18 @@ describe('source search', () => {
     ]);
   });
 
+  test('test-table#1 test code behind an alias import from Acton.toml fails the search', () => {
+    const entry = `${fixtures}/contracts-alias/contracts/GameTable.tolk`;
+    expect(findTestCodeInGameTable(entry)).toEqual([`${fixtures}/contracts-alias/shared/test-cards.tolk`]);
+  });
+
+  test('test-table#1 an import that does not resolve throws', () => {
+    const missing = `${fixtures}/contracts-unresolved/contracts/GameTable.tolk`;
+    expect(() => findTestCodeInGameTable(missing)).toThrow('missing-file');
+    // The alias fixture has no unresolved import, so it does not throw.
+    expect(() => findTestCodeInGameTable(`${fixtures}/contracts-alias/contracts/GameTable.tolk`)).not.toThrow();
+  });
+
   test('test-table#3 no deploy script deploys TestGameTable', () => {
     expect(findTestTableDeploys([`${repoRoot}/contracts/scripts`])).toEqual([]);
   });

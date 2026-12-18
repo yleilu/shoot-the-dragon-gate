@@ -2,34 +2,79 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
-const TEST_CODE = /SetNextCards|NextCards|queuePick/;
+const TEST_CODE = /SetNextCards|NextCards|queuePick/i;
 const IMPORT_LINE = /^\s*import\s+"([^"]+)"/gm;
 const ALLOWED_FOLDERS = new Set(['contracts', 'apps', 'packages', 'docs']);
 
-// An alias import `@name/rest` maps to `<contracts folder>/name/rest.tolk`.
-// An alias that has no such folder (for example `@stdlib`) gives no file and is skipped.
-const resolveImport = (file: string, contractsDir: string, specifier: string): string => {
-  const target = specifier.startsWith('@')
-    ? join(contractsDir, specifier.slice(1))
-    : join(dirname(file), specifier);
-  return target.endsWith('.tolk') ? target : `${target}.tolk`;
+// Library code outside the contracts of the repo. The walk does not read these imports.
+const LIBRARY_ALIASES = new Set(['stdlib', 'acton']);
+
+// Reads the `[import-mappings]` table of Acton.toml. A missing file gives no mappings.
+const readMappings = (contractsDir: string): Map<string, string> => {
+  const path = join(contractsDir, 'Acton.toml');
+  const mappings = new Map<string, string>();
+  if (!existsSync(path)) {
+    return mappings;
+  }
+  const section = readFileSync(path, 'utf8').split(/^\[import-mappings\]\s*$/m)[1] ?? '';
+  for (const line of section.split('\n')) {
+    if (line.trimStart().startsWith('[')) {
+      break;
+    }
+    const match = /^\s*([\w-]+)\s*=\s*"([^"]*)"/.exec(line);
+    if (match) {
+      mappings.set(match[1] ?? '', match[2] ?? '');
+    }
+  }
+  return mappings;
+};
+
+// Returns the file of an import, or null for a library alias. Any other import must resolve.
+const resolveImport = (
+  file: string,
+  contractsDir: string,
+  mappings: Map<string, string>,
+  specifier: string
+): string | null => {
+  let target: string;
+  if (specifier.startsWith('@')) {
+    const [alias = '', ...rest] = specifier.slice(1).split('/');
+    const folder = mappings.get(alias);
+    if (LIBRARY_ALIASES.has(alias)) {
+      return null;
+    }
+    if (folder === undefined) {
+      throw new Error(`Import "${specifier}" in ${file}: the alias @${alias} is not in Acton.toml`);
+    }
+    target = join(contractsDir, folder, ...rest);
+  } else {
+    target = join(dirname(file), specifier);
+  }
+  const path = target.endsWith('.tolk') ? target : `${target}.tolk`;
+  if (!existsSync(path)) {
+    throw new Error(`Import "${specifier}" in ${file}: the file ${path} does not exist`);
+  }
+  return path;
 };
 
 /**
  * Finds the files that hold test code in a contract and in each file it imports.
  *
  * The search follows each `import` line, relative or alias. The contracts folder is the parent
- * of the folder that holds the entry file.
+ * of the folder that holds the entry file. It holds Acton.toml, whose `[import-mappings]` give the
+ * alias folders. The aliases `@stdlib` and `@acton` are library code and the search skips them.
+ * @throws When an import has an unknown alias or names a file that does not exist.
  *
  * @param contractFile - The entry file, for example `contracts/contracts/GameTable.tolk`.
  * @returns Each file that holds `SetNextCards`, `NextCards` or `queuePick`.
  */
 export const findTestCodeInGameTable = (contractFile: string): string[] => {
   const contractsDir = dirname(dirname(resolve(contractFile)));
+  const mappings = readMappings(contractsDir);
   const seen = new Set<string>();
   const found: string[] = [];
   const visit = (file: string): void => {
-    if (seen.has(file) || !existsSync(file)) {
+    if (seen.has(file)) {
       return;
     }
     seen.add(file);
@@ -38,7 +83,10 @@ export const findTestCodeInGameTable = (contractFile: string): string[] => {
       found.push(file);
     }
     for (const match of text.matchAll(IMPORT_LINE)) {
-      visit(resolveImport(file, contractsDir, match[1] ?? ''));
+      const next = resolveImport(file, contractsDir, mappings, match[1] ?? '');
+      if (next !== null) {
+        visit(next);
+      }
     }
   };
   visit(resolve(contractFile));

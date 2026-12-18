@@ -11,6 +11,10 @@ acton = "1.2.1"
 src = "tests/probes/ClockProbe.tolk"
 depends = []
 
+[contracts.SourceProbe]
+src = "tests/probes/SourceProbe.tolk"
+depends = []
+
 [test.fuzz]
 seed = 20261218
 

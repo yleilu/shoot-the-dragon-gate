@@ -5,6 +5,7 @@
   "packageManager": "bun@1.4.5",
   "scripts": {
     "intent-check": "bun run packages/ci-checks/src/intent-check.ts",
+    "source-check": "bun run packages/ci-checks/src/source-search.ts",
     "checks:test": "bun test packages/ci-checks"
   }
 }

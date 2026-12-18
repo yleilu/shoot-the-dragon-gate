@@ -2,6 +2,7 @@
 import "getters"
 import "handlers"
 import "shoe"
+import "table-config"
 import "table-messages"
 import "table-storage"
 
@@ -18,7 +19,7 @@ fun onInternalMessage(in: InMessage) {
         valueCoins: in.valueCoins,
         body: in.body,
     };
-    dispatchTableMessage(tableIn, mutate state, mutate sourceState, randomPick);
+    dispatchTableMessage(tableIn, mutate state, mutate sourceState, randomPick, tableInitialRoot);
     contract.setData(TableStorage.fromState(state).toCell());
 }
 

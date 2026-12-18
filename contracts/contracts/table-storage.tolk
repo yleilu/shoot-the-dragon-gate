@@ -1,4 +1,5 @@
 // Storage structs of the table. Shared by GameTable and TestGameTable.
+import "shoe"
 
 struct Shoe {
     cardsLeft: uint16
@@ -98,5 +99,31 @@ fun TableStorage.fromState(state: TableState): TableStorage {
         config: state.config.toCell(),
         ledger: state.ledger.toCell(),
         game: state.game.toCell(),
+    };
+}
+
+// The initial state of contracts/table.md, Storage layout: an empty ledger and a new game state.
+// Valid for a deck count of 1 to 15 (Shoe.full). The start check runs item 1 before item 7 builds
+// this state.
+fun TableState.initial(config: TableConfig): TableState {
+    return {
+        config: config,
+        ledger: {
+            tableWallet: null,
+            balances: createEmptyMap<address, coins>(),
+            pot: 0,
+            acceptedTotal: 0,
+            withdrawnTotal: 0,
+            nextQueryId: 0,
+            withdrawsInFlight: createEmptyMap<uint64, InFlightWithdraw>(),
+        },
+        game: {
+            seats: createEmptyMap<uint32, Seat>(),
+            nextSeatKey: 1,
+            cursor: 0,
+            roundId: 0,
+            turn: null,
+            shoe: Shoe.full(config.deckCount),
+        },
     };
 }

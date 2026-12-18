@@ -21,7 +21,7 @@ fun onInternalMessage(in: InMessage) {
         valueCoins: in.valueCoins,
         body: in.body,
     };
-    dispatchTestTableMessage(tableIn, mutate state, mutate sourceState);
+    dispatchTestTableMessage(tableIn, mutate state, mutate sourceState, testTableInitialRoot);
     val root = TableStorage.fromState(state);
     val storage: TestTableStorage = {
         config: root.config,

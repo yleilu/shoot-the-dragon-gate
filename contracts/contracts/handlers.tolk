@@ -239,8 +239,10 @@ fun dispatchTableMessage(
     mutate state: TableState,
     mutate sourceState: cell?,
     pick: DrawPick,
+    initialRoot: InitialRoot,
 ) {
-    state.config.check(); // also the first message of a deploy, with an empty body
+    // Also the first message of a deploy, with an empty body.
+    runStartCheck(state.config, initialRoot);
     if (in.body.isEmpty()) {
         return; // a TON top-up for the storage fee
     }

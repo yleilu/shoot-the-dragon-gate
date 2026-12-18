@@ -8,14 +8,19 @@ import "table-messages"
 // tests in tests/table-fees.test.tolk check each bound.
 
 // covers the worst path (tests/table-fees.test.tolk): 274594 gas, measured with Acton 1.2.1
+// before start check item 7. Task 19 measures again.
 const MIN_TON_JOIN: coins = ton("0.06")
 // covers the worst path (tests/table-fees.test.tolk): 284690 gas, measured with Acton 1.2.1
+// before start check item 7. Task 19 measures again.
 const MIN_TON_LEAVE: coins = ton("0.06")
 // covers the worst path (tests/table-fees.test.tolk): 348142 gas, measured with Acton 1.2.1
+// before start check item 7. Task 19 measures again.
 const MIN_TON_SHOOT: coins = ton("0.07")
 // covers the worst path (tests/table-fees.test.tolk): 293693 gas, measured with Acton 1.2.1
+// before start check item 7. Task 19 measures again.
 const MIN_TON_PASS: coins = ton("0.06")
 // covers the worst path (tests/table-fees.test.tolk): 278633 gas, measured with Acton 1.2.1
+// before start check item 7. Task 19 measures again.
 const MIN_TON_TIMEOUT: coins = ton("0.06")
 // provisional, not measured: Task 19 measures the worst path
 const MIN_TON_INIT_TABLE: coins = ton("0.05")

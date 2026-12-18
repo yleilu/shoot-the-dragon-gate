@@ -262,3 +262,84 @@ get fun `test table#1 get_config returns the lobby address and the table index o
     expect(gameOrigin.lobby == testLobby().address).toBeTrue();
     expect(gameOrigin.tableIndex).toEqual(9);
 }
+
+// Deploys `state` with the queue `nextCards` on TestGameTable directly, with no InitTable.
+// The deploy must fail with 1004 NotInitialState and change nothing.
+fun expectTestStateRejected(state: TableState, nextCards: cell) {
+    testing.setRandomSeed(TEST_SEED);
+    val root = TableStorage.fromState(state);
+    val table = TestGameTable.fromStorage({
+        config: root.config,
+        ledger: root.ledger,
+        game: root.game,
+        nextCards: nextCards,
+    });
+    expectDeployRejected(
+        table.deploy(maintainer().address, { value: grams("1") }),
+        table.address,
+        1004,
+    );
+}
+
+// Deploys `state` on both builds directly. Both deploys must fail with 1004 and change nothing.
+fun expectStateRejected(state: TableState) {
+    expectTestStateRejected(state, createEmptyCell());
+    val game = GameTable.fromStorage(TableStorage.fromState(state));
+    expectDeployRejected(
+        game.deploy(maintainer().address, { value: grams("1") }),
+        game.address,
+        1004,
+    );
+}
+
+get fun `test table#1 money#1 a direct deploy whose ledger holds a balance fails with 1004 and changes nothing`() {
+    var state = TableOptions {}.deployState();
+    state.ledger.balances.set(player(1).address, TEST_BLIND);
+    state.ledger.acceptedTotal = TEST_BLIND;
+    expectStateRejected(state);
+    expectDeployStarts({});
+}
+
+get fun `test table#1 money#1 a direct deploy with a pot above 0 fails with 1004 and changes nothing`() {
+    var state = TableOptions {}.deployState();
+    state.ledger.pot = TEST_BLIND;
+    state.ledger.acceptedTotal = TEST_BLIND;
+    expectStateRejected(state);
+    expectDeployStarts({});
+}
+
+get fun `test table#1 money#1 a direct deploy with an acceptedTotal above 0 fails with 1004 and changes nothing`() {
+    var state = TableOptions {}.deployState();
+    state.ledger.acceptedTotal = TEST_BLIND;
+    expectStateRejected(state);
+    expectDeployStarts({});
+}
+
+get fun `test table#1 a direct deploy with a seat in the game state fails with 1004`() {
+    var state = TableOptions {}.deployState();
+    state
+        .game
+        .seats
+        .set(
+            1,
+            {
+                player: player(1).address,
+                paid: false,
+                pendingSkip: false,
+                timeoutCount: 0,
+            },
+        );
+    state.game.nextSeatKey = 2;
+    expectStateRejected(state);
+    expectDeployStarts({});
+}
+
+get fun `test table#1 a direct TestGameTable deploy with a card in the queue fails with 1004`() {
+    expectTestStateRejected(TableOptions {}.deployState(), nextCardsOf([5]));
+    expectDeployStarts({});
+}
+
+get fun `test table#1 a direct deploy with the initial state starts`() {
+    expectDeployStarts({});
+    expectDeployStarts({ deckCount: 15, minPlayers: 10, maxSeats: 10, tableIndex: 3 });
+}

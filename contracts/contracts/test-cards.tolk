@@ -16,6 +16,7 @@ enum TestTableError {
 
 // 1.5 times the fees of the worst path, rounded up to 0.01 TON (see fees.tolk).
 // covers the worst path (tests/table-fees.test.tolk): 39113 gas, measured with Acton 1.2.1
+// before start check item 7. Task 19 measures again.
 const MIN_TON_SET_NEXT_CARDS: coins = ton("0.01")
 
 const MAX_NEXT_CARDS = 32
@@ -40,6 +41,19 @@ struct TestTableStorage {
     ledger: Cell<Ledger>
     game: Cell<GameState>
     nextCards: cell
+}
+
+// The deploy data of TestGameTable: the three references of TableStorage and an empty queue
+// (contracts/test-table.md, Deploys).
+fun testTableInitialRoot(config: TableConfig): cell {
+    val root = TableStorage.fromState(TableState.initial(config));
+    val storage: TestTableStorage = {
+        config: root.config,
+        ledger: root.ledger,
+        game: root.game,
+        nextCards: createEmptyCell(),
+    };
+    return storage.toCell();
 }
 
 // The 32 card values of the queue as one integer, first card in the highest 6 bits.
@@ -69,8 +83,13 @@ fun queuePick(shoe: Shoe, state: cell?): (int, cell?) {
 
 // Checks in the order of test-table.md, SetNextCards: the start check, 1700, 1701, 1702, then
 // the TON. Then replaces the queue. An empty list stores an empty cell.
-fun handleSetNextCards(in: TableInMessage, state: TableState, mutate nextCards: cell?) {
-    state.config.check();
+fun handleSetNextCards(
+    in: TableInMessage,
+    state: TableState,
+    mutate nextCards: cell?,
+    initialRoot: InitialRoot,
+) {
+    runStartCheck(state.config, initialRoot);
     val msg = SetNextCards.fromSlice(in.body);
     val queue = msg.cards.load();
     assert (queue.count <= MAX_NEXT_CARDS) throw TestTableError.QueueTooLong as int;
@@ -95,18 +114,19 @@ fun handleSetNextCards(in: TableInMessage, state: TableState, mutate nextCards: 
     returnExcess(in.senderAddress, in.valueCoins);
 }
 
-// Handles SetNextCards here. Each other message goes to the shared dispatch with queuePick and
-// the queue as the source state.
+// Handles SetNextCards here. Each other message goes to the shared dispatch with queuePick, the
+// queue as the source state and `initialRoot`.
 fun dispatchTestTableMessage(
     in: TableInMessage,
     mutate state: TableState,
     mutate nextCards: cell?,
+    initialRoot: InitialRoot,
 ) {
     val (opcode, opcodeBits) = reflect.serializationPrefixOf<SetNextCards>();
     val body = in.body;
     if (body.remainingBitsCount() >= opcodeBits && body.preloadUint(opcodeBits) == opcode) {
-        handleSetNextCards(in, state, mutate nextCards);
+        handleSetNextCards(in, state, mutate nextCards, initialRoot);
         return;
     }
-    dispatchTableMessage(in, mutate state, mutate nextCards, queuePick);
+    dispatchTableMessage(in, mutate state, mutate nextCards, queuePick, initialRoot);
 }

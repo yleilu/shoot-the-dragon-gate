@@ -90,47 +90,30 @@ fun sendDeployWithInit(stateInit: ContractState): SendResultList {
 // The deploy data of a table: the config of the options and the initial state of
 // contracts/table.md, Storage layout. The ledger is empty: the balances come from deposits.
 fun TableOptions.deployState(self): TableState {
-    val deckCount = self.deckCount;
-    return {
-        config: {
-            version: {
-                major: 0,
-                minor: 1,
-                patch: 0,
-            },
-            origin: TableOrigin {
-                lobby: testLobby().address,
-                tableIndex: self.tableIndex,
-            }.toCell(),
-            jettonMaster: jettonMinter().address,
-            maintainer: maintainer().address,
-            blind: self.blind,
-            turnTime: self.turnTime,
-            deckCount: deckCount,
-            minPlayers: self.minPlayers,
-            maxSeats: self.maxSeats,
+    var state = TableState.initial({
+        version: {
+            major: 0,
+            minor: 1,
+            patch: 0,
         },
-        ledger: {
-            tableWallet: null,
-            balances: createEmptyMap<address, coins>(),
-            pot: 0,
-            acceptedTotal: 0,
-            withdrawnTotal: 0,
-            nextQueryId: 0,
-            withdrawsInFlight: createEmptyMap<uint64, InFlightWithdraw>(),
-        },
-        game: {
-            seats: createEmptyMap<uint32, Seat>(),
-            nextSeatKey: 1,
-            cursor: 0,
-            roundId: 0,
-            turn: null,
-            // A deck count outside 1 to 15 gets an empty shoe, so the start check can reject it.
-            shoe: deckCount >= 1 && deckCount <= 15
-                ? Shoe.full(deckCount)
-                : { cardsLeft: 0, counts: 0 },
-        },
-    };
+        origin: TableOrigin {
+            lobby: testLobby().address,
+            tableIndex: self.tableIndex,
+        }.toCell(),
+        jettonMaster: jettonMinter().address,
+        maintainer: maintainer().address,
+        blind: self.blind,
+        turnTime: self.turnTime,
+        deckCount: self.deckCount,
+        minPlayers: self.minPlayers,
+        maxSeats: self.maxSeats,
+    });
+    // A deck count outside 1 to 15 gets an empty shoe, because the counts of Shoe.full overflow
+    // uint208 at 16 decks. So the deploy data serializes, and start check item 1 rejects it.
+    if (self.deckCount < 1 || self.deckCount > 15) {
+        state.game.shoe = { cardsLeft: 0, counts: 0 };
+    }
+    return state;
 }
 
 // The table of the options, not deployed yet. A start-check test sends the deploy itself.

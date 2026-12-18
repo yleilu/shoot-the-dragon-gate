@@ -2,7 +2,9 @@ import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@acton/types/transaction"
+import "@contracts/fees"
 import "@contracts/shoe"
+import "@contracts/table-messages"
 import "@contracts/table-storage"
 import "@contracts/test-cards"
 import "@wrappers/GameTable.gen"
@@ -118,4 +120,47 @@ get fun `test test-table#2 queuePick with an empty queue gives the randomPick ca
     val (value, state) = queuePick(shoe, createEmptyCell());
     expect(value).toEqual(expected);
     expect(state!.hash()).toEqual(createEmptyCell().hash());
+}
+
+get fun `test test-table#2 after SetNextCards 4 9 6 the round draws 4 and 9 as gates and 6 as the third card`() {
+    val table = deployTestTable({});
+    queueCards(table, [4, 9, 6]);
+    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    val join = table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    val started = expectEvent<RoundStarted>(join, table.address);
+    expect(started.roundId).toEqual(1);
+    expect(started.gate1).toEqual(4);
+    expect(started.gate2).toEqual(9);
+    val result = table.sendShoot(
+        player(1).address,
+        TEST_BLIND,
+        null,
+        { value: MIN_TON_SHOOT, bounce: true },
+    );
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    val ended = eventsOf<RoundEnded>(result, table.address).get(0);
+    expect(ended.roundId).toEqual(1);
+    expect(ended.thirdCard!).toEqual(6);
+}
+
+get fun `test test-table#2 a draw from the queue lowers cardsLeft by 1`() {
+    val table = deployTestTable({});
+    // The gates of p1, the third card, the gates of p2: five draws from the queue.
+    queueCards(
+        table,
+        [4, 9, 6, 28, 35],
+    );
+    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    expect(table.getShoe().cardsLeft).toEqual(52 - 2);
+    expect(
+        table.sendShoot(
+            player(1).address,
+            TEST_BLIND,
+            null,
+            { value: MIN_TON_SHOOT, bounce: true },
+        ),
+    ).toHaveSuccessfulTx({ to: table.address });
+    expect(table.getShoe().cardsLeft).toEqual(52 - 5);
+    expect(queueOf(table).hash()).toEqual(createEmptyCell().hash());
 }

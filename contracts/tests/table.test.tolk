@@ -253,3 +253,32 @@ get fun `test table#2 two adjacent re-deals in one Join send one UpkeepState for
     expect(events.get(2).roundId).toEqual(3);
     expect(events.get(2).playerOnTurn! == p1).toBeTrue();
 }
+
+// A Shoot of one blind. The gate ranks differ, so the choice is not needed.
+fun shootBody(): cell {
+    return Shoot {
+        bet: TEST_BLIND,
+        choice: null,
+    }.toCell();
+}
+
+// p1 is on turn with the gates 3 and 9, so the Shoot of p1 passes all checks before the TON check.
+// The queue also holds the third card and the gates of p2.
+fun tableWithTurn(): TestGameTable {
+    val table = deployTestTable({ minPlayers: 2 });
+    queueCards(
+        table,
+        [3, 9, 18, 28, 35],
+    );
+    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    return table;
+}
+
+get fun `test table#3 a Shoot with 1 nanoton less than its minimum fails with 1100 and changes nothing`() {
+    expectTonFloor(tableWithTurn(), player(1).address, shootBody(), MIN_TON_SHOOT);
+}
+
+get fun `test table#3 an accepted Shoot returns the excess to the payer with ReturnExcessesBack`() {
+    expectExcessReturned(tableWithTurn(), player(1).address, shootBody(), MIN_TON_SHOOT);
+}

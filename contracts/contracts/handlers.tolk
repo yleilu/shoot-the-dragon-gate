@@ -1,6 +1,8 @@
 // One function for each message, and the dispatch.
 import "events"
 import "fees"
+import "ledger"
+import "rules"
 import "seats"
 import "shoe"
 import "table-config"
@@ -43,15 +45,58 @@ fun handleLeave(
     returnExcess(in.senderAddress, in.valueCoins);
 }
 
+// Checks in the order of table.md, Message checks. Then the effects of a Shoot.
 fun handleShoot(
     in: TableInMessage,
     mutate state: TableState,
     mutate sourceState: cell?,
     pick: DrawPick,
 ) {
-    // WIP not final: docs/specs/contracts/table.md Message checks, tracked in M1 — placeholder, the task of this message replaces it
-    throw 0xFFFF;
-    // WIP end: docs/specs/contracts/table.md Message checks
+    assert (state.game.turn != null) throw TableError.NoTurn as int;
+    val turn = state.game.turn;
+    var seat = state.game.seats.mustGet(turn.seatKey);
+    assert (seat.player == in.senderAddress) throw TableError.NotOnTurn as int;
+    assert (blockchain.now() < turn.deadline) throw TableError.TurnExpired as int;
+    val msg = Shoot.fromSlice(in.body);
+    assert (msg.bet >= state.config.blind) throw TableError.BetBelowBlind as int;
+    assert (msg.bet <= state.ledger.pot) throw TableError.BetAbovePot as int;
+    val balance = state.ledger.balanceOf(seat.player);
+    val worstLoss = worstLossFactor(turn.gate1, turn.gate2) * msg.bet;
+    assert (balance >= worstLoss) throw TableError.BalanceTooLow as int;
+    val equalRanks = rankOf(turn.gate1) == rankOf(turn.gate2);
+    assert (!equalRanks || msg.choice != null) throw TableError.ChoiceMissing as int;
+    requireTon(in, MIN_TON_SHOOT);
+
+    val third = state.game.shoe.draw(mutate sourceState, pick);
+    val result = shootResult(turn.gate1, turn.gate2, third, msg.choice, msg.bet);
+    // payFromPot gets only an amount above 0, so it never stores a balance of 0.
+    if (result.toPot >= 0) {
+        state.ledger.payToPot(seat.player, result.toPot);
+    } else {
+        state.ledger.payFromPot(seat.player, -result.toPot);
+    }
+    emitBalanceChanged(
+        seat.player,
+        state.ledger.balanceOf(seat.player),
+        BalanceChangedReason.Result,
+    );
+    emitPotChanged(state.ledger.pot);
+    seat.timeoutCount = 0;
+    state.game.seats.set(turn.seatKey, seat);
+    state.game.turn = null;
+    emitRoundEnded(
+        state.game.roundId,
+        seat.player,
+        result.outcome,
+        third,
+        msg.choice,
+        msg.bet,
+        abs(result.toPot),
+    );
+    runPotCheck(state.game, state.ledger.pot, state.config.blind);
+    emitUpkeepState(state.game.upkeepState());
+    advanceTurn(mutate state, mutate sourceState, pick);
+    returnExcess(in.senderAddress, in.valueCoins);
 }
 
 fun handlePass(

@@ -28,7 +28,7 @@ This spec sets how the GameLobby contract opens GameTable contracts.
 - **Funds:** the TON value of the message of the opener, less the fees that the lobby and the deploy spent.
 - **Table index:** a whole number that the lobby gives to each table that it opens. The lobby keeps a counter `nextTableIndex` in its storage. The counter starts at 0.
 - **Open minimum:** the least TON that an open message must carry. A constant of the lobby sets it. The constant covers the deploy of a table and its first messages.
-- **Pending open:** a record that the lobby keeps from the open of a table until a bounce uses it or it expires. It holds the opener, the `queryId` of the open message and the time of the open. The lobby stores it in the map `pendingOpens`, under the table address.
+- **Pending open:** a record that the lobby keeps from the open of a table until a bounce uses it or it expires. It holds the opener, the `queryId` of the open message, the table index and the time of the open. The lobby stores it in the map `pendingOpens`, under the table address.
 - **Open order:** a map `openOrder: map<uint64, address>` in the lobby storage. Its key is the table index. Its value is the table address of a pending open. A pending open has one entry in `pendingOpens` and one entry in `openOrder`.
 - **Open bounce window:** 86400 seconds. A pending open that is older than this window expires.
 
@@ -61,14 +61,18 @@ Serves intent 1.
 
 A bounced deploy message comes from the table address. So the lobby links the bounce to its opener with the pending open:
 
-1. At the open, the lobby stores a pending open in `pendingOpens` under the table address. The pending open holds the opener, the `queryId` and the time of the open. In the same transaction, the lobby stores the table address in `openOrder` under the table index.
+1. At the open, the lobby stores a pending open in `pendingOpens` under the table address. The pending open holds the opener, the `queryId`, the table index and the time of the open. In the same transaction, the lobby stores the table address in `openOrder` under the table index.
 2. When a bounce arrives, the lobby finds the pending open that has the address of the sender of the bounce as its key.
-3. When it finds one, the lobby removes it from `pendingOpens` and from `openOrder`. Then it sends a `TableDeployBounced { queryId }` message to the opener. The message carries the bounced TON, so the opener gets the funds back. The lobby keeps no TON of a failed deploy, except the fees.
+3. When it finds one, the lobby removes it from `pendingOpens`. It removes the entry of `openOrder` that has the table index of the pending open as its key. Then it sends a `TableDeployBounced { queryId }` message to the opener. The message carries the bounced TON, so the opener gets the funds back. The lobby keeps no TON of a failed deploy, except the fees.
 4. When it finds none, the lobby changes nothing.
+
+A bounce knows only the table address. So the lobby reads the pending open by the table address, and it finds the `openOrder` entry by the table index in the pending open.
 
 The lobby finds the opener by the address and not by the time of the bounce. So the opener of the bounced table gets the funds, also when another open ran before the bounce arrived.
 
 A pending open that is older than the open bounce window expires. Each open message that passes all checks walks `openOrder` from the smallest table index. It removes up to 4 expired pending opens, each from both maps, before it stores a new one. The walk stops at the first pending open that is inside the open bounce window. This keeps the storage of the lobby small, and it keeps the work of one message limited. A bounce that arrives after the lobby removed the pending open changes nothing.
+
+When an `openOrder` entry names a table address that has no pending open, the walk removes that `openOrder` entry and continues. The walk never fails on such an entry, because a failed walk would block every later open.
 
 The lobby walks `openOrder` and not `pendingOpens`. The key order of `pendingOpens` is the order of the table addresses, and an address order is not a time order. A walk in that order cannot find the oldest pending opens. An attacker could keep 4 fresh pending opens first in key order, so that expired pending opens stay and the map grows without limit. Table indexes rise with time, so the order of `openOrder` is the time order.
 

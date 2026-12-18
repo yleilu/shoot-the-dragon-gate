@@ -5,7 +5,7 @@ tags:
   - milestone
   - shoot-the-dragon-gate
 type: milestone
-status: planned
+status: done
 ---
 
 # M1 — Contract core
@@ -23,10 +23,10 @@ GameTable and TestGameTable play the game rules on the Acton emulator. CI proves
 
 ## Exit criteria
 
-- [ ] The list of the intent check script holds `gameplay/cards.md`, `gameplay/round.md`, `gameplay/table-flow.md` and `contracts/test-table.md`, and the check passes. So each intent of these four specs has a test. The test of `cards#2` covers only the `random()` draw.
-- [ ] The CI run reports the share of killed mutants of each game contract. A share below 90% does not make the CI run fail.
-- [ ] `acton test`, run in `contracts/`, passes.
-- [ ] The CI run on the last push of this milestone passes.
+- [x] The list of the intent check script holds `gameplay/cards.md`, `gameplay/round.md`, `gameplay/table-flow.md` and `contracts/test-table.md`, and the check passes. So each intent of these four specs has a test. The test of `cards#2` covers only the `random()` draw.
+- [x] The CI run reports the share of killed mutants of each game contract. A share below 90% does not make the CI run fail.
+- [x] `acton test`, run in `contracts/`, passes.
+- [x] The CI run on the last push of this milestone passes.
 
 ## Out of scope
 

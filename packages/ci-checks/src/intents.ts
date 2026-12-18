@@ -7,7 +7,7 @@ export interface SpecIntents {
 }
 
 /**
- * Reads the numbered items of the `### Intent` block of a spec.
+ * Reads the numbered items of the `### Intent` block of a spec. A line inside a code fence never ends the block and never counts.
  *
  * @param specPath - Path of the spec file.
  * @throws When the spec has no `### Intent` heading, or the block has no numbered item.
@@ -21,13 +21,28 @@ export const readIntents = (specPath: string): SpecIntents => {
     throw new Error(`Spec ${specPath} has no \`### Intent\` heading`);
   }
 
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((line) => /^#{1,6}\s/.test(line));
-  const block = end === -1 ? rest : rest.slice(0, end);
-  const ids = block
-    .map((line) => /^(\d+)\.\s/.exec(line))
-    .filter((match): match is RegExpExecArray => match !== null)
-    .map((match) => `${spec}#${match[1]}`);
+  const ids: string[] = [];
+  let fence: string | undefined;
+  for (const line of lines.slice(start + 1)) {
+    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence !== undefined) {
+      if (marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length) {
+        fence = undefined;
+      }
+      continue;
+    }
+    if (marker !== undefined) {
+      fence = marker;
+      continue;
+    }
+    if (/^#{1,6}\s/.test(line)) {
+      break;
+    }
+    const match = /^(\d+)\.\s/.exec(line);
+    if (match !== null) {
+      ids.push(`${spec}#${match[1]}`);
+    }
+  }
 
   if (ids.length === 0) {
     throw new Error(`Spec ${specPath} has no numbered item in its Intent block`);

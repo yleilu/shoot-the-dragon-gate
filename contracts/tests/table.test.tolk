@@ -290,3 +290,20 @@ get fun `test table#3 a Pass with 1 nanoton less than its minimum fails with 110
 get fun `test table#3 an accepted Pass returns the excess to the payer with ReturnExcessesBack`() {
     expectExcessReturned(tableWithTurn(), player(1).address, Pass {}.toCell(), MIN_TON_PASS);
 }
+
+// The turn of p1 is expired, so a Timeout of the maintainer passes all checks before the TON check.
+fun tableWithExpiredTurn(): TestGameTable {
+    val table = tableWithTurn();
+    testing.setNow(table.getUpkeepState().turnDeadline);
+    return table;
+}
+
+get fun `test table#3 a Timeout with 1 nanoton less than its minimum fails with 1100 and changes nothing`() {
+    val body = Timeout { roundId: 1 }.toCell();
+    expectTonFloor(tableWithExpiredTurn(), maintainer().address, body, MIN_TON_TIMEOUT);
+}
+
+get fun `test table#3 an accepted Timeout returns the excess to the maintainer with ReturnExcessesBack`() {
+    val body = Timeout { roundId: 1 }.toCell();
+    expectExcessReturned(tableWithExpiredTurn(), maintainer().address, body, MIN_TON_TIMEOUT);
+}

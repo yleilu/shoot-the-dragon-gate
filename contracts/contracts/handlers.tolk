@@ -132,15 +132,32 @@ fun handlePass(
     returnExcess(in.senderAddress, in.valueCoins);
 }
 
+// Checks in the order of table.md, Message checks. A Timeout moves no money. It acts on the
+// player on turn, and its excess goes to the maintainer.
 fun handleTimeout(
     in: TableInMessage,
     mutate state: TableState,
     mutate sourceState: cell?,
     pick: DrawPick,
 ) {
-    // WIP not final: docs/specs/contracts/table.md Message checks, tracked in M1 — placeholder, the task of this message replaces it
-    throw 0xFFFF;
-    // WIP end: docs/specs/contracts/table.md Message checks
+    assert (in.senderAddress == state.config.maintainer) throw TableError.NotMaintainer as int;
+    val msg = Timeout.fromSlice(in.body);
+    val turn = state.game.turn;
+    assert (turn != null && msg.roundId == state.game.roundId) throw TableError.WrongRoundId as int;
+    assert (blockchain.now() >= turn.deadline) throw TableError.TurnNotExpired as int;
+    requireTon(in, MIN_TON_TIMEOUT);
+
+    var seat = state.game.seats.mustGet(turn.seatKey);
+    seat.timeoutCount += 1;
+    // WIP not final: docs/specs/gameplay/round.md intent 6, tracked in M1 — no seat removal at the second Timeout in a row yet
+    state.game.seats.set(turn.seatKey, seat);
+    // WIP end: docs/specs/gameplay/round.md intent 6
+    state.game.turn = null;
+    emitRoundEnded(state.game.roundId, seat.player, Outcome.Timeout);
+    state.game.runPotCheck(state.ledger.pot, state.config.blind);
+    emitUpkeepState(state.game.upkeepState());
+    advanceTurn(mutate state, mutate sourceState, pick);
+    returnExcess(in.senderAddress, in.valueCoins);
 }
 
 // Runs the start check, then calls the handler of the message. An unknown opcode throws 0xFFFF.

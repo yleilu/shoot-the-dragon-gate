@@ -998,3 +998,165 @@ get fun `test table-flow#6 a short-turn removal that drops the seats below the m
     expect(round.roundId).toEqual(roundId);
     expect(table.getUpkeepState().playerOnTurn == null).toBeTrue();
 }
+
+// p1 is on turn with the gates 3 and 9. The queue also holds the gates 28 and 35 of p2.
+fun timeoutTable(turnTime: int): TestGameTable {
+    val table = deployTestTable({ minPlayers: 2, turnTime: turnTime });
+    queueCards(
+        table,
+        [3, 9, 28, 35],
+    );
+    joinPlayers(table, 2);
+    return table;
+}
+
+fun sendTimeoutFrom(table: TestGameTable, from: address, roundId: int): SendResultList {
+    return table.sendTimeout(from, roundId, { value: MIN_TON_TIMEOUT, bounce: true });
+}
+
+// The Timeout fails with `exitCode`, and no getter value changes.
+fun expectTimeoutRejected(table: TestGameTable, from: address, roundId: int, exitCode: int) {
+    val before = table.snapshot();
+    expect(sendTimeoutFrom(table, from, roundId)).toHaveFailedTx({
+        to: table.address,
+        exitCode: exitCode,
+    });
+    expect(table.snapshot()).toEqual(before);
+}
+
+// The maintainer sends a Timeout for the current round. The Timeout must succeed.
+fun timeoutOnTurn(table: TestGameTable): SendResultList {
+    val result = sendTimeoutFrom(table, maintainer().address, table.getUpkeepState().roundId);
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    return result;
+}
+
+get fun `test round#6 a Timeout one second before the deadline fails with 1303 and changes nothing`() {
+    val table = timeoutTable(60);
+    val upkeep = table.getUpkeepState();
+    testing.setNow(upkeep.turnDeadline - 1);
+    expectTimeoutRejected(table, maintainer().address, upkeep.roundId, 1303);
+    // Positive: at the deadline, the same Timeout succeeds.
+    testing.setNow(upkeep.turnDeadline);
+    timeoutOnTurn(table);
+}
+
+get fun `test round#6 a Timeout at the deadline succeeds and moves no money`() {
+    val table = timeoutTable(61);
+    val p1 = player(1).address;
+    val p2 = player(2).address;
+    val upkeep = table.getUpkeepState();
+    val p1Balance = table.getBalance(p1);
+    val p2Balance = table.getBalance(p2);
+    val pot = table.getLedger().pot;
+    testing.setNow(upkeep.turnDeadline);
+    val result = timeoutOnTurn(table);
+    // No money moves for p1. Only the blind of p2 moves at the start of the turn of p2.
+    expect(table.getBalance(p1)).toEqual(p1Balance);
+    expect(table.getBalance(p2)).toEqual(p2Balance - TEST_BLIND);
+    expect(table.getLedger().pot).toEqual(pot + TEST_BLIND);
+    val seats = table.getSeats();
+    expect(seats).toHaveLength(2);
+    expect(seats.mustGet(1).player == p1).toBeTrue();
+    expect(seats.mustGet(1).timeoutCount).toEqual(1);
+    // One UpkeepState after the step that clears the turn, one after the round that starts.
+    expect(eventIdsOf(result, table.address)).toEqual(
+        [
+            reflect.serializationPrefixOf<RoundEnded>().0,
+            reflect.serializationPrefixOf<UpkeepState>().0,
+            reflect.serializationPrefixOf<BalanceChanged>().0,
+            reflect.serializationPrefixOf<PotChanged>().0,
+            reflect.serializationPrefixOf<RoundStarted>().0,
+            reflect.serializationPrefixOf<UpkeepState>().0,
+        ],
+    );
+    val ended = expectEvent<RoundEnded>(result, table.address);
+    expect(ended.roundId).toEqual(upkeep.roundId);
+    expect(ended.player == p1).toBeTrue();
+    expect(ended.outcome == Outcome.Timeout).toBeTrue();
+    expect(ended.thirdCard == null).toBeTrue();
+    expect(ended.bet).toEqual(0);
+    expect(ended.amount).toEqual(0);
+    val events = eventsOf<UpkeepState>(result, table.address);
+    expect(events.get(0).roundId).toEqual(upkeep.roundId);
+    expect(events.get(0).playerOnTurn == null).toBeTrue();
+    expect(events.get(0).turnDeadline).toEqual(0);
+    expect(events.get(1)).toEqual(table.getUpkeepState());
+    val after = table.getUpkeepState();
+    expect(after.roundId).toEqual(upkeep.roundId + 1);
+    expect(after.playerOnTurn! == p2).toBeTrue();
+    expect(after.turnDeadline).toEqual(upkeep.turnDeadline + 61);
+}
+
+get fun `test round#6 a Timeout from a sender that is not the maintainer fails with 1305`() {
+    val table = timeoutTable(62);
+    val upkeep = table.getUpkeepState();
+    // Before the deadline, and after it. The player on turn and a different player both fail.
+    expectTimeoutRejected(table, player(2).address, upkeep.roundId, 1305);
+    testing.setNow(upkeep.turnDeadline);
+    expectTimeoutRejected(table, player(2).address, upkeep.roundId, 1305);
+    expectTimeoutRejected(table, player(1).address, upkeep.roundId, 1305);
+    // Positive: the maintainer passes the same check.
+    timeoutOnTurn(table);
+}
+
+get fun `test round#6 a Timeout with a round id that is not the current one fails with 1304`() {
+    val table = timeoutTable(63);
+    val upkeep = table.getUpkeepState();
+    testing.setNow(upkeep.turnDeadline);
+    expectTimeoutRejected(table, maintainer().address, upkeep.roundId - 1, 1304);
+    expectTimeoutRejected(table, maintainer().address, upkeep.roundId + 1, 1304);
+    // Positive: the current round id passes the same check.
+    timeoutOnTurn(table);
+}
+
+get fun `test round#6 a second Timeout with the same round id fails and changes nothing`() {
+    val table = timeoutTable(64);
+    val upkeep = table.getUpkeepState();
+    testing.setNow(upkeep.turnDeadline);
+    timeoutOnTurn(table);
+    // A second copy of the same Timeout, also after the deadline of the next turn.
+    expectTimeoutRejected(table, maintainer().address, upkeep.roundId, 1304);
+    testing.setNow(table.getUpkeepState().turnDeadline);
+    expectTimeoutRejected(table, maintainer().address, upkeep.roundId, 1304);
+    // Positive: a Timeout with the new round id ends the turn of p2.
+    timeoutOnTurn(table);
+    expect(table.getSeats().mustGet(2).timeoutCount).toEqual(1);
+}
+
+get fun `test round#6 a Timeout when no turn waits fails with 1304`() {
+    val table = deployTestTable({ minPlayers: 2, turnTime: 65 });
+    queueCards(
+        table,
+        [3, 9, 28, 35],
+    );
+    joinPlayers(table, 1);
+    // No turn waits, and the round id is 0. The Timeout with round id 0 fails.
+    expect(table.getRound().turn == null).toBeTrue();
+    expectTimeoutRejected(table, maintainer().address, 0, 1304);
+    // Positive: when a turn waits, a Timeout for it succeeds at its deadline.
+    expect(
+        table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true }),
+    ).toHaveSuccessfulTx({ to: table.address });
+    testing.setNow(table.getUpkeepState().turnDeadline);
+    timeoutOnTurn(table);
+}
+
+get fun `test round#6 after the deadline a Shoot and a Pass from the player on turn fail with 1302`() {
+    val table = timeoutTable(66);
+    val p1 = player(1).address;
+    testing.setNow(table.getUpkeepState().turnDeadline);
+    val before = table.snapshot();
+    expect(
+        table.sendShoot(p1, TEST_BLIND, null, { value: MIN_TON_SHOOT, bounce: true }),
+    ).toHaveFailedTx({ to: table.address, exitCode: 1302 });
+    expect(table.snapshot()).toEqual(before);
+    expect(table.sendPass(p1, { value: MIN_TON_PASS, bounce: true })).toHaveFailedTx({
+        to: table.address,
+        exitCode: 1302,
+    });
+    expect(table.snapshot()).toEqual(before);
+    // Positive: the maintainer ends the turn, and p2 passes before its own deadline.
+    timeoutOnTurn(table);
+    passOnTurn(table);
+}

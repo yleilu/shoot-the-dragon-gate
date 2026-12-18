@@ -34,7 +34,7 @@ This spec sets how the contracts, the backend and the web client carry a version
 - **Backend API:** each request and each message that the backend accepts from the web client or sends to it.
 - **Release:** one set of builds and deploys that carries one version. A git tag marks each release.
 - **Out of date:** a table whose contract MAJOR.MINOR is not equal to the MAJOR.MINOR of the backend.
-- **Upkeep interface:** the part of the contract interface of GameTable that the backend uses to send a Timeout: the Timeout message, the upkeep getter and the upkeep event. The getter and the event give the player on turn, the turn deadline and the round id. `contracts/table.md` sets their names and fields.
+- **Upkeep interface:** the part of the contract interface of GameTable that the backend uses to send a Timeout and to find an out-of-date table: the Timeout message, the upkeep getter, the upkeep event and the version getter `get_version`. The upkeep getter and the upkeep event give the player on turn, the turn deadline and the round id. The version getter gives MAJOR, MINOR and PATCH. `contracts/table.md` sets their names and fields.
 
 ### Scope
 
@@ -69,7 +69,7 @@ Serves intent 3.
 
 1. The deploy of GameLobby sets the version in the data of the lobby. The deploy script reads the version from `version.json`.
 2. When GameLobby deploys a GameTable, it writes its own version into the data of the new table.
-3. GameLobby and GameTable each have a getter that returns MAJOR, MINOR and PATCH as three integers.
+3. GameLobby and GameTable each have a getter that returns MAJOR, MINOR and PATCH as three integers. The getter of GameTable, `get_version`, is part of the upkeep interface, so its layout never changes (see *Timeout across versions*).
 
 So a table always carries the version of the lobby that deployed it. A client reads the version of each table through its getter.
 
@@ -114,7 +114,7 @@ Serves intents 2, 3 and 4.
 
 - CI computes one hash of the ABI of each production contract, from the output of the Acton build.
 - CI computes one hash of the backend API schema.
-- CI computes one hash of the layout of the upkeep interface, from the ABI of GameTable. The hash covers the Timeout message, the upkeep getter and the upkeep event.
+- CI computes one hash of the layout of the upkeep interface, from the ABI of GameTable. The hash covers the Timeout message, the upkeep getter, the upkeep event and the version getter.
 - `version.json` stores each hash together with the version.
 
 CI fails in each of these cases:
@@ -137,6 +137,7 @@ TestGameTable is not a production contract. CI computes no hash for it.
 - [ ] A test runs the CI check on a fixture in which an ABI hash changes, MAJOR increases and MINOR goes back to 0. The check passes. (intent 4)
 - [ ] A test runs the CI check on a fixture in which the layout of the Timeout message changes and MINOR increases. The check fails. (intent 3)
 - [ ] A test runs the CI check on a fixture in which the layout of the upkeep getter changes and MINOR increases. The check fails. A fixture in which the layout of the upkeep event changes gives the same result. (intent 3)
+- [ ] A test runs the CI check on a fixture in which the name or the return type of `get_version` of GameTable changes and MINOR increases. The check fails. (intent 3)
 - [ ] A CI test on a release tag checks that the tag name is `v` followed by the version in `version.json`. (intent 1)
 - [ ] A CI test on a release tag checks that the PATCH of the new tag is greater than the PATCH of the previous tag when MAJOR.MINOR is equal. (intent 2)
 - [ ] A CI test on a release tag checks that the PATCH of the new tag is 0 when its MAJOR or its MINOR is greater than in the previous tag. (intent 2)
@@ -149,4 +150,3 @@ TestGameTable is not a production contract. CI computes no hash for it.
 - What is the file of the backend API schema, and which format does it use?
 - What is the getter name for the version of GameLobby? `contracts/table.md` names the version getter of GameTable `get_version`.
 - Does the ABI that the Acton build writes describe the upkeep event and the return type of the upkeep getter? When it does not, from which source does CI compute the hash of the upkeep interface?
-- The backend reads the version getter to find an out-of-date table. The upkeep interface does not hold the version getter, so a later version can change its layout. Must the version getter also stay the same across versions?

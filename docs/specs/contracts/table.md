@@ -25,9 +25,9 @@ related:
 This spec sets the code-level design of the GameTable contract in Tolk 1.5 with Acton 1.2.1. The gameplay specs set the rules that GameTable enforces. This spec sets the storage, the messages, the getters, the events, the error codes, the fees and the files that enforce them.
 
 ### Intent
-1. *(proposed)* GameTable must enforce each intent of `gameplay/cards.md`, `gameplay/round.md`, `gameplay/table-flow.md` and `gameplay/money.md`.
-2. *(proposed)* GameTable must report each change of a seat, a player balance, the pot, the round and the upkeep state in an event.
-3. *(proposed)* Each message must carry the TON for its own gas. GameTable must never pay that gas from its own TON balance, and must return the excess TON to the payer of the message.
+1. GameTable must enforce each intent of `gameplay/cards.md`, `gameplay/round.md`, `gameplay/table-flow.md` and `gameplay/money.md`.
+2. GameTable must report each change of a seat, a player balance, the pot, the round and the upkeep state in an event.
+3. Each message must carry the TON for its own gas. GameTable must never pay that gas from its own TON balance, and must return the excess TON to the payer of the message.
 
 ## Design
 
@@ -300,7 +300,7 @@ So a late Timeout or a second copy of a Timeout fails and changes nothing. It co
 
 Serves intent 2, `architecture.md` intent 4 and `versioning.md` intent 3.
 
-These three parts form the upkeep interface. Their names, opcodes, fields and field order never change across versions (`versioning.md`, *Timeout across versions*).
+These four parts form the upkeep interface: the Timeout message, the upkeep event, the upkeep getter and the version getter. Their names, opcodes, fields, return types and field order never change across versions (`versioning.md`, *Timeout across versions*).
 
 ```tolk
 struct (0x…) Timeout {
@@ -314,7 +314,11 @@ struct (0x…) UpkeepState {      // the event body, and the return type of the 
 }
 
 get fun get_upkeep_state(): UpkeepState
+
+get fun get_version(): (int, int, int)   // MAJOR, MINOR, PATCH
 ```
+
+The backend reads `get_version()` to find an out-of-date table (`versioning.md`, *Checks of the backend*). So the version getter is frozen too.
 
 GameTable sends the `UpkeepState` event each time one of its three values changes. So the backend can follow the turn deadline from the events alone.
 
@@ -325,7 +329,7 @@ Serves intent 2 and `architecture.md` intent 4.
 | Getter | Returns |
 |---|---|
 | `get_upkeep_state()` | `UpkeepState` (frozen, see *Upkeep interface*). |
-| `get_version()` | MAJOR, MINOR and PATCH as three integers (`versioning.md`). |
+| `get_version()` | MAJOR, MINOR and PATCH as three integers (frozen, see *Upkeep interface* and `versioning.md`). |
 | `get_config()` | `TableConfig`. |
 | `get_table_wallet()` | The table wallet address, or null. |
 | `get_ledger()` | The pot, `acceptedTotal` and `withdrawnTotal`. |
@@ -407,6 +411,7 @@ Serves intent 3, `architecture.md` intent 2 and principle 6.
 - A message with less TON than its minimum fails with `NotEnoughTon` and changes nothing.
 - After the effects, the table reserves its TON balance from before the message. It sends the rest to the payer with the body `ReturnExcessesBack` of the jetton (`0xd53276db`). It sends this message with the mode that ignores errors, so a failed excess never fails the action.
 - A Timeout returns its excess to the maintainer. A Withdraw sends its TON with the jetton transfer, and the player wallet returns the excess (see `contracts/jetton.md`).
+- The minimum TON of a Withdraw also covers both steps of its jetton transfer: the table wallet step and the receiver wallet step (see `contracts/jetton.md`, *Withdraw TON*).
 - A message with an empty body adds its TON to the table balance. This TON pays the storage fee of the table.
 - GameTable pays no gas of a message from its own TON balance.
 

@@ -44,7 +44,7 @@ This spec sets how the system splits the work between the contracts, the backend
 - **Logical time (`lt`):** the logical time of a TON transaction. It sets the order of the transactions of one account.
 - **Table object:** the Durable Object of the backend for one GameTable.
 - **Wallet object:** the Durable Object of the backend for the maintainer wallet.
-- **Upkeep interface:** the Timeout message and the getter and the event of GameTable that give the player on turn, the turn deadline and the round id (see `versioning.md`).
+- **Upkeep interface:** the Timeout message, the getter and the event of GameTable that give the player on turn, the turn deadline and the round id, and the version getter `get_version` (see `versioning.md`).
 - **In-flight marker:** a record in the storage of a table object for a Timeout that the backend sent and did not see on-chain yet.
 
 ### Components

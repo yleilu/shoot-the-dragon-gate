@@ -22,7 +22,7 @@ related:
 This spec sets the web test console. With the console, one person plays a whole game and shows it in an interview.
 
 ### Intent
-1. The demo must be a web test console in which one person controls several player wallets and the maintainer from one page.
+1. The demo must be a web test console in which one person controls several player wallets from one page. The page never controls the maintainer.
 2. The console must first run the contracts on a simulated chain inside the browser (`@ton/sandbox`), with no network and no backend.
 3. The same console must later run against TON testnet and the backend, with only the chain connection changed.
 4. In the simulated-chain mode, the console can set the next cards (through TestGameTable) and move the chain time forward, so that each rule can be shown on demand.
@@ -40,6 +40,7 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **Testnet mode:** the console with the chain connection to TON testnet and the backend.
 - **Custodial test wallet:** a wallet whose key the console holds. The console signs each message of that wallet.
 - **Bench player:** a player wallet of the console that has no seat at the table.
+- **Simulated maintainer:** a part of the chain connection of simulated mode that acts as the backend does. It holds the maintainer wallet of the simulated chain and sends each Timeout. The page cannot reach it.
 
 ### Code location
 
@@ -56,6 +57,7 @@ Serves intents 2 and 3.
 - Each part of the console sends messages and reads state only through the chain connection.
 - The chain connection has two versions: one for simulated mode and one for testnet mode. A change of mode changes only the chain connection.
 - The simulated mode version creates a `@ton/sandbox` chain in the browser. It deploys the jetton, GameLobby and TestGameTable on that chain. It uses no network and no backend.
+- The simulated mode version holds the simulated maintainer (see *Simulated maintainer*).
 - The testnet mode version sends messages to TON testnet and reads the state as `architecture.md` sets for a client. It uses production GameTable contracts only (principle 3).
 
 ### Page layout
@@ -67,7 +69,7 @@ The console has one page for each table. The page shows these areas:
 1. **Round area:** the gate cards, the third card and the result of the current round.
 2. **Seated players:** one row for each seated player, in the seat order.
 3. **Bench players:** one row for each bench player.
-4. **Maintainer panel:** a panel that stays at the bottom of the page while the page scrolls. See *Maintainer panel*.
+4. **Status bar:** a bar that stays at the bottom of the page while the page scrolls. See *Timeout status*.
 
 Each player row has these parts:
 
@@ -77,16 +79,32 @@ Each player row has these parts:
 
 The table checks each action, also Deposit and Withdraw (principle 1). The console decides no result.
 
-### Maintainer panel
+### Timeout status
 
 Serves intents 1, 2 and 3.
 
-- **Simulated mode:** the panel sends Timeout from the maintainer wallet of the console.
-- **Testnet mode:** the backend holds the maintainer key and sends each Timeout (`architecture.md`). The panel sends nothing. It shows only the Timeout state of the current turn, for example "Timeout due at <time>", "sent" or "confirmed".
+The page never controls the maintainer. The page has no control that sends a Timeout, in each mode.
 
-In testnet mode, the panel reads the turn deadline from the contracts. It reads the send state from the backend.
+- **Simulated mode:** the simulated maintainer sends each Timeout (see *Simulated maintainer*).
+- **Testnet mode:** the backend holds the maintainer key and sends each Timeout (`architecture.md`).
 
-The chain connection of each mode sets this difference. The simulated mode version gives the panel a Timeout send. The testnet mode version gives the panel the Timeout state and no send. The panel code is the same in both modes (intent 3).
+The status bar shows only the Timeout state of the current turn, for example "Timeout due at <time>", "sent" or "confirmed". It reads the turn deadline from the contracts. It reads the send state from the chain connection. In testnet mode, the chain connection reads the send state from the backend. In simulated mode, it reads the send state from the simulated maintainer.
+
+The chain connection gives the status bar the Timeout state and no send, in each mode. So the status bar code is the same in both modes (intent 3).
+
+### Simulated maintainer
+
+Serves intents 1, 2 and 4.
+
+The simulated maintainer is in the chain connection of simulated mode. It acts as the backend does (`architecture.md`, *Timeout flow*):
+
+1. After each transaction on the simulated chain and after each move of the chain time, it reads the upkeep state of the table through the upkeep interface (`contracts/table.md`).
+2. When a turn waits and the chain time is at or after the turn deadline, it sends a Timeout from the maintainer wallet of the simulated chain. The Timeout holds the current round id.
+3. The table checks this Timeout as it checks each Timeout (`gameplay/round.md` intent 6).
+
+The page has no control of the simulated maintainer. The chain connection gives the page no send of a Timeout and no access to the maintainer wallet.
+
+So a timeout shows on demand only through the chain time control (intent 4): the tester moves the chain time past the turn deadline, and the simulated maintainer sends the Timeout.
 
 ### Test controls
 
@@ -103,7 +121,9 @@ In testnet mode, the console shows neither control.
 
 Serves intent 1.
 
-- Each player wallet of the console is a custodial test wallet. In simulated mode, the maintainer wallet of the console is a custodial test wallet too. In testnet mode, the console holds no maintainer key.
+- Each player wallet of the console is a custodial test wallet.
+- In simulated mode, the maintainer wallet is a wallet of the simulated chain. Only the simulated maintainer uses it. The page has no access to it.
+- In testnet mode, the console holds no maintainer key.
 - A testnet key of the console never holds real funds.
 
 ### Hosting
@@ -120,18 +140,19 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 
 ## Acceptance criteria
 
-- [ ] One page of the console shows at least two player rows and the maintainer panel. Each row has Join, Leave, Shoot and Pass, and its balance popovers have Deposit and Withdraw. (intent 1)
+- [ ] One page of the console shows at least two player rows and the status bar. Each row has Join, Leave, Shoot and Pass, and its balance popovers have Deposit and Withdraw. (intent 1)
+- [ ] In each mode, the page has no control that sends a Timeout or another message of the maintainer. A search of the page components of `apps/web` finds no build of a Timeout message. The search finds it only in the simulated maintainer of the chain connection. (intent 1)
 - [ ] `apps/web/package.json` declares Vite, React, TypeScript, Tailwind CSS 4 and Jotai. `apps/web/components.json` exists for shadcn/ui. `bun install` and the build of `apps/web` succeed at the root. (MM1)
 - [ ] With the network blocked, the console in simulated mode plays a full game: two players deposit, join, shoot and pass, and one player leaves and withdraws. (intent 2)
 - [ ] A search of `apps/web` finds the `@ton/sandbox` import and each testnet import only in the chain connection module. (intent 3)
 - [ ] In simulated mode, the console sets the next cards. The next round shows those cards. (intent 4)
-- [ ] In simulated mode, the console moves the chain time past the turn deadline. A Timeout from the maintainer panel then succeeds. (intent 4)
+- [ ] In simulated mode, the console moves the chain time past the turn deadline. The simulated maintainer then sends a Timeout with the current round id, and the Timeout succeeds. The status bar shows the Timeout state "confirmed", and the turn moves to the next player. (intent 4)
 - [ ] In testnet mode, the console shows no next-cards control and no chain-time control. (intent 4)
-- [ ] In testnet mode, the maintainer panel has no control that sends a Timeout. It shows the Timeout state of the current turn. (intent 3)
+- [ ] In testnet mode, the status bar shows the Timeout state of the current turn from the turn deadline and the send state of the backend. (intent 3)
 
 ## Open questions
 
 - `@ton/sandbox` and the Acton emulator can differ in small behavior. How does the repo check that the console runs the same contract code that the Acton tests pass?
 - How does the console store the custodial test keys?
 - Which acceptance checks can run with no human step (principle 8)? The spec must list each UI check that needs a human as an exception with the reason, or name an automated browser test.
-- Which backend message gives the maintainer panel the send state of a Timeout ("sent")? The backend API does not set it yet.
+- Which backend message gives the status bar the send state of a Timeout ("sent")? The backend API does not set it yet.

@@ -20,9 +20,9 @@ related:
 This spec sets the test build TestGameTable. TestGameTable adds the message `SetNextCards`, which sets a queue of next cards, on top of the code that it shares with GameTable.
 
 ### Intent
-1. *(proposed)* TestGameTable must differ from GameTable only by the message `SetNextCards` and the next-card queue.
-2. *(proposed)* While the next-card queue holds a card, each draw of TestGameTable must take the first card of the queue. TestGameTable must use `random()` only when the queue is empty.
-3. *(proposed)* TestGameTable must never deploy to TON testnet or mainnet. Only the contract tests and the simulated mode of the console deploy it.
+1. TestGameTable must differ from GameTable only by the message `SetNextCards` and the next-card queue.
+2. While the next-card queue holds a card, each draw of TestGameTable must take the first card of the queue. TestGameTable must use `random()` only when the queue is empty.
+3. TestGameTable must never deploy to TON testnet or mainnet. Only the contract tests and the simulated mode of the console deploy it.
 
 ## Design
 

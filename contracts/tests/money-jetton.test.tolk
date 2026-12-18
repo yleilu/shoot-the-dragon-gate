@@ -60,6 +60,7 @@ get fun `test jetton#1 a transfer with a forward TON amount of 0 changes no bala
     val table = deployTestTable({ fundedPlayers: 0 });
     val minter = jettonMinter();
     mintTo(minter, player(1).address, DEPOSIT);
+    expectLedgerBalanced(table);
     val before = table.snapshot();
     val walletBefore = jettonBalanceOf(table.address);
     val result = sendJettons(
@@ -118,6 +119,7 @@ get fun `test jetton#1 a notification before the table wallet is known fails wit
     val table = deployTableWithNoWallet();
     val minter = jettonMinter();
     mintTo(minter, player(1).address, 2 * DEPOSIT);
+    expectLedgerBalanced(table);
     val opening = table.getBalance(player(1).address);
     val before = table.snapshot();
     val early = deposit(table, minter, player(1), DEPOSIT);
@@ -133,16 +135,39 @@ get fun `test jetton#1 a notification before the table wallet is known fails wit
         { value: grams("1"), bounce: true },
     );
     expect(reply).toHaveSuccessfulTx({ to: table.address });
+    expectLedgerBalanced(table);
     val later = deposit(table, minter, player(1), DEPOSIT);
     expect(later).toHaveSuccessfulTx<TransferNotificationForRecipient>({ to: table.address });
     expectLedgerBalanced(table);
     expect(table.getBalance(player(1).address)).toEqual(opening + DEPOSIT);
 }
 
+get fun `test jetton#1 a deposit to a table whose TON balance is below the storage fee due credits the player`() {
+    val table = deployTestTable({ fundedPlayers: 0 });
+    val minter = jettonMinter();
+    mintTo(minter, player(1).address, DEPOSIT);
+    expectLedgerBalanced(table);
+    // Move the time forward until the storage fee due is above the TON balance of the table.
+    val tonBalance = testing.getAccountBalance(table.address);
+    var seconds = 86400;
+    while (testing.getAccountStorageFee(table.address, seconds)! <= tonBalance) {
+        seconds *= 2;
+    }
+    // The forward TON of the notification still pays the fee, so the account stays active.
+    expect(testing.getAccountStorageFee(table.address, seconds)! < DEPOSIT_FORWARD_TON).toBeTrue();
+    testing.setNow(testing.getNow() + seconds);
+    val result = deposit(table, minter, player(1), DEPOSIT);
+    expect(result).toHaveSuccessfulTx<TransferNotificationForRecipient>({ to: table.address });
+    expect(storageFeeOf(result, table.address) > tonBalance).toBeTrue();
+    expectLedgerBalanced(table);
+    expect(table.getBalance(player(1).address)).toEqual(DEPOSIT);
+}
+
 get fun `test table#2 an accepted deposit sends DepositAccepted and BalanceChanged`() {
     val table = deployTestTable({});
     val minter = jettonMinter();
     mintTo(minter, player(1).address, DEPOSIT);
+    expectLedgerBalanced(table);
     val before = table.getBalance(player(1).address);
     val result = deposit(table, minter, player(1), DEPOSIT);
     expectLedgerBalanced(table);

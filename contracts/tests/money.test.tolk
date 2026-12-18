@@ -76,6 +76,7 @@ get fun `test money#1 a jetton transfer to the table wallet with no accepted dep
     val table = deployTestTable({});
     val minter = jettonMinter();
     mintTo(minter, player(1).address, DEPOSIT);
+    expectLedgerBalanced(table);
     val before = table.snapshot();
     // A transfer with a forward TON amount of 0 sends no notification.
     sendJettons(

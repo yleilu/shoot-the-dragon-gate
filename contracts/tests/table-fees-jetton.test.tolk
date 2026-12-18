@@ -67,3 +67,11 @@ get fun `test table#3 an accepted ResponseWalletAddress returns the excess to th
     val balanceAfter = testing.getAccountBalance(table.address);
     expect(balanceAfter + storageFeeOf(result, table.address) >= balanceBefore).toBeTrue();
 }
+
+get fun `test table#3 the excess reserve is the TON balance from before the message, and 0 when a storage fee took more`() {
+    expect(excessReserve(ton("1.5"), ton("0.5"))).toEqual(ton("1"));
+    expect(excessReserve(ton("0.5"), ton("0.5"))).toEqual(0);
+    // A storage fee above the old balance leaves less than the received TON. A reserve below 0
+    // would throw in RAWRESERVE.
+    expect(excessReserve(ton("0.4"), ton("0.5"))).toEqual(0);
+}

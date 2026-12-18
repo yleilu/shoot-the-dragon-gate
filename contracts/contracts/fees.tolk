@@ -25,11 +25,20 @@ fun requireTon(in: TableInMessage, minimum: coins) {
     assert (in.valueCoins >= minimum) throw TableError.NotEnoughTon as int;
 }
 
+// The TON balance from before the message: the balance at the start of the compute phase less
+// `received`. A storage fee can make this value less than 0, so it is never below 0.
+fun excessReserve(originalBalance: coins, received: coins): coins {
+    return max(originalBalance - received, 0);
+}
+
 // Reserves the balance from before the message. Sends the rest to `payer` with
 // ReturnExcessesBack. `received` is the TON of the message. The mode ignores errors, so a failed
 // excess never fails the action.
 fun returnExcess(payer: address, received: coins) {
-    reserveToncoinsOnBalance(contract.getOriginalBalance() - received, RESERVE_MODE_AT_MOST);
+    reserveToncoinsOnBalance(
+        excessReserve(contract.getOriginalBalance(), received),
+        RESERVE_MODE_AT_MOST,
+    );
     val excess = createMessage({
         bounce: BounceMode.NoBounce,
         dest: payer,
@@ -43,7 +52,10 @@ fun returnExcess(payer: address, received: coins) {
 // RequestWalletAddress for the table address (contracts/jetton.md, Wallet discovery, step 2). The
 // jetton master pays its reply from this TON. A failed send fails the InitTable.
 fun requestTableWallet(jettonMaster: address, received: coins) {
-    reserveToncoinsOnBalance(contract.getOriginalBalance() - received, RESERVE_MODE_AT_MOST);
+    reserveToncoinsOnBalance(
+        excessReserve(contract.getOriginalBalance(), received),
+        RESERVE_MODE_AT_MOST,
+    );
     val request = createMessage({
         bounce: BounceMode.NoBounce,
         dest: jettonMaster,

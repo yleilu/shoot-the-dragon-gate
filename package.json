@@ -9,6 +9,10 @@
     "abi-check": "bun run packages/ci-checks/src/abi-diff.ts",
     "coverage-check": "bun run packages/ci-checks/src/coverage.ts",
     "mutation-report": "bun run packages/ci-checks/src/mutation.ts",
-    "checks:test": "bun test packages/ci-checks"
+    "checks:test": "bun test packages/ci-checks",
+    "typecheck": "tsc --noEmit -p packages/ci-checks"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
   }
 }

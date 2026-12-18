@@ -597,3 +597,143 @@ get fun `test round#7 equal kings with high succeed`() {
         3 * TEST_BLIND,
     );
 }
+
+// Shoot limits. A table with p1 and p2 joined and the queue `cards`. The options set the address:
+// two tables with the same options are the same table.
+fun joinedTable(opts: TableOptions, cards: array<int>, players: int = 2): TestGameTable {
+    val table = deployTestTable(opts);
+    queueCards(table, cards);
+    var i = 1;
+    while (i <= players) {
+        table.sendJoin(player(i).address, { value: MIN_TON_JOIN, bounce: true });
+        i += 1;
+    }
+    return table;
+}
+
+// A Shoot that the table rejects with `exitCode`. The getters hold the same values after it.
+fun expectShootRejected(table: TestGameTable, from: address, bet: int, exitCode: int) {
+    val before = table.snapshot();
+    val result = table.sendShoot(from, bet, null, { value: MIN_TON_SHOOT, bounce: true });
+    expect(result).toHaveFailedTx({ to: table.address, exitCode: exitCode });
+    expect(table.snapshot()).toEqual(before);
+}
+
+fun expectShootAccepted(table: TestGameTable, from: address, bet: int) {
+    val result = table.sendShoot(from, bet, null, { value: MIN_TON_SHOOT, bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+}
+
+// p1 has the gates 3 and 9 (ranks differ). The third card 18 wins.
+const WIN_CARDS = [3, 9, 18, 28, 35]
+
+get fun `test round#4 a bet below one blind fails with 1400`() {
+    val table = joinedTable({ turnTime: 140 }, WIN_CARDS);
+    expectShootRejected(table, player(1).address, TEST_BLIND - 1, 1400);
+    // Positive: a bet of one blind passes the same check.
+    expectShootAccepted(table, player(1).address, TEST_BLIND);
+}
+
+get fun `test round#4 a bet above the pot fails with 1401`() {
+    val table = joinedTable({ turnTime: 141 }, WIN_CARDS);
+    // The pot holds the blind of p1 only.
+    expect(table.getLedger().pot).toEqual(TEST_BLIND);
+    expectShootRejected(table, player(1).address, TEST_BLIND + 1, 1401);
+    // Positive: a bet of exactly the pot passes the same check.
+    expectShootAccepted(table, player(1).address, TEST_BLIND);
+}
+
+get fun `test round#4 a balance below two bets fails with 1402 when the gate ranks differ`() {
+    // p1 pays the blind first, so the balance is 150 and the worst loss of a bet of 100 is 200.
+    val low = joinedTable({ turnTime: 142, balance: 250 }, WIN_CARDS);
+    expect(low.getBalance(player(1).address)).toEqual(150);
+    expectShootRejected(low, player(1).address, TEST_BLIND, 1402);
+    // Positive: with the balance 200 after the blind, the same bet passes.
+    val enough = joinedTable({ turnTime: 143, balance: 300 }, WIN_CARDS);
+    expect(enough.getBalance(player(1).address)).toEqual(2 * TEST_BLIND);
+    expectShootAccepted(enough, player(1).address, TEST_BLIND);
+}
+
+get fun `test round#4 a balance below three bets fails with 1402 when the gate ranks are equal`() {
+    // The gates 6 and 19 have the rank 6. The worst loss of a bet of 100 is 300.
+    val cards = [6, 19, 8, 28, 35];
+    val low = joinedTable({ turnTime: 144, balance: 350 }, cards);
+    expect(low.getBalance(player(1).address)).toEqual(250);
+    val before = low.snapshot();
+    val result = low.sendShoot(
+        player(1).address,
+        TEST_BLIND,
+        Choice.High,
+        { value: MIN_TON_SHOOT, bounce: true },
+    );
+    expect(result).toHaveFailedTx({ to: low.address, exitCode: 1402 });
+    expect(low.snapshot()).toEqual(before);
+    // Positive: with the balance 300 after the blind, the same Shoot passes.
+    val enough = joinedTable({ turnTime: 145, balance: 400 }, cards);
+    expect(enough.getBalance(player(1).address)).toEqual(3 * TEST_BLIND);
+    val ok = enough.sendShoot(
+        player(1).address,
+        TEST_BLIND,
+        Choice.High,
+        { value: MIN_TON_SHOOT, bounce: true },
+    );
+    expect(ok).toHaveSuccessfulTx({ to: enough.address });
+}
+
+// Round 1: p1 loses one bet on the gates 3 and 9 with the third card 14 (rank 1). The pot is then
+// 3 blinds, and p2 is on turn with the gates 28 and 35. The queue ends with `third` for p2.
+fun tableOfRound2(turnTime: int, third: int): TestGameTable {
+    val table = joinedTable(
+        { turnTime: turnTime },
+        [
+            3,
+            9,
+            14,
+            28,
+            35,
+            third,
+        ],
+    );
+    expectShootAccepted(table, player(1).address, TEST_BLIND);
+    expect(table.getLedger().pot).toEqual(3 * TEST_BLIND);
+    expect(table.getRound().turn!.player == player(2).address).toBeTrue();
+    return table;
+}
+
+get fun `test round#4 a bet of exactly one blind succeeds`() {
+    // The pot is 3 blinds, so the bet is the blind and below the pot.
+    val table = tableOfRound2(146, 18);
+    expectShootAccepted(table, player(2).address, TEST_BLIND);
+    // The third card 18 wins one bet: p2 paid the blind and wins 100.
+    expect(table.getBalance(player(2).address)).toEqual(10 * TEST_BLIND);
+    expect(table.getLedger().pot).toEqual(2 * TEST_BLIND);
+}
+
+get fun `test round#4 a bet of exactly the pot succeeds`() {
+    val table = tableOfRound2(147, 18);
+    // The balance of p2 is 900 and covers the worst loss of 2 × 300.
+    expect(table.getBalance(player(2).address)).toEqual(9 * TEST_BLIND);
+    expectShootAccepted(table, player(2).address, 3 * TEST_BLIND);
+    // The win of 300 empties the pot.
+    expect(table.getLedger().pot).toEqual(0);
+    expect(table.getBalance(player(2).address)).toEqual(12 * TEST_BLIND);
+}
+
+get fun `test round#4 a Shoot from a player who is not on turn fails with 1301`() {
+    val table = joinedTable({ turnTime: 148 }, WIN_CARDS);
+    expectShootRejected(table, player(2).address, TEST_BLIND, 1301);
+    // A player with no seat is not on turn either.
+    expectShootRejected(table, player(3).address, TEST_BLIND, 1301);
+    // Positive: the player on turn passes the same check.
+    expectShootAccepted(table, player(1).address, TEST_BLIND);
+}
+
+get fun `test round#4 a Shoot when no turn waits fails with 1300`() {
+    // One player of the two minimum players: no round starts, so no turn waits.
+    val table = joinedTable({ turnTime: 149 }, WIN_CARDS, 1);
+    expect(table.getRound().turn == null).toBeTrue();
+    expectShootRejected(table, player(1).address, TEST_BLIND, 1300);
+    // Positive: with the second player, the turn waits and the same Shoot passes.
+    table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    expectShootAccepted(table, player(1).address, TEST_BLIND);
+}

@@ -1,0 +1,31 @@
+name: CI
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      # actions/checkout v6.1.0
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      # ton-blockchain/setup-acton v1.2.0
+      - uses: ton-blockchain/setup-acton@0f9f436843d740466cae2d7411ff59072dde942e
+        with:
+          version: 1.2.1
+          working-directory: contracts
+      - name: Check the Acton version
+        run: |
+          version="$(acton --version)"
+          echo "$version"
+          case "$version" in
+            "acton 1.2.1"|"acton 1.2.1 "*) ;;
+            *) echo "Expected acton 1.2.1, got: $version" >&2; exit 1 ;;
+          esac
+      - run: acton build
+      - run: acton test

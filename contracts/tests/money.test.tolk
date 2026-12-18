@@ -96,3 +96,89 @@ get fun `test money#1 a jetton transfer to the table wallet with no accepted dep
     expectLedgerBalanced(table);
     expect(jettonBalanceOf(table.address)).toEqual(2 * DEPOSIT);
 }
+
+get fun `test money#2 a Withdraw from a seated player fails with 1500 and changes nothing`() {
+    val table = deployTestTable({});
+    val join = table.sendAny(
+        player(1).address,
+        Join {}.toCell(),
+        { value: grams("1"), bounce: true },
+    );
+    expect(join).toHaveSuccessfulTx({ to: table.address });
+    expectLedgerBalanced(table);
+    val balance = table.getBalance(player(1).address);
+    val before = table.snapshot();
+    val seated = sendWithdraw(table, player(1).address, balance);
+    expect(seated).toHaveFailedTx({ to: table.address, exitCode: 1500 });
+    expect(table.snapshot()).toEqual(before);
+    expectLedgerBalanced(table);
+    // After a Leave, the same Withdraw succeeds, so the check is active.
+    val leave = table.sendAny(
+        player(1).address,
+        Leave {}.toCell(),
+        { value: grams("1"), bounce: true },
+    );
+    expect(leave).toHaveSuccessfulTx({ to: table.address });
+    expectLedgerBalanced(table);
+    expect(
+        sendWithdraw(table, player(1).address, balance),
+    ).toHaveSuccessfulTx({ to: table.address });
+    expectLedgerBalanced(table);
+    expect(table.getBalance(player(1).address)).toEqual(0);
+}
+
+get fun `test money#2 after a Leave a Withdraw of the full balance sends it to the jetton wallet of the player and the balance becomes 0`() {
+    val table = deployTestTable({});
+    val join = table.sendAny(
+        player(1).address,
+        Join {}.toCell(),
+        { value: grams("1"), bounce: true },
+    );
+    expect(join).toHaveSuccessfulTx({ to: table.address });
+    expectLedgerBalanced(table);
+    val leave = table.sendAny(
+        player(1).address,
+        Leave {}.toCell(),
+        { value: grams("1"), bounce: true },
+    );
+    expect(leave).toHaveSuccessfulTx({ to: table.address });
+    expectLedgerBalanced(table);
+    val balance = table.getBalance(player(1).address);
+    val walletBefore = jettonBalanceOf(player(1).address);
+    val result = sendWithdraw(table, player(1).address, balance);
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    expect(result).toHaveSuccessfulTx<InternalTransferStep>({ to: walletOf(player(1).address) });
+    expectLedgerBalanced(table);
+    expect(table.getBalance(player(1).address)).toEqual(0);
+    expect(table.getBalances().exists(player(1).address)).toBeFalse();
+    expect(jettonBalanceOf(player(1).address)).toEqual(walletBefore + balance);
+}
+
+get fun `test money#2 a Withdraw of more than the balance fails with 1501 and changes nothing`() {
+    val table = deployTestTable({});
+    val balance = table.getBalance(player(1).address);
+    val before = table.snapshot();
+    val above = sendWithdraw(table, player(1).address, balance + 1);
+    expect(above).toHaveFailedTx({ to: table.address, exitCode: 1501 });
+    expect(table.snapshot()).toEqual(before);
+    expectLedgerBalanced(table);
+    // A Withdraw of exactly the balance succeeds, so the check is active.
+    expect(
+        sendWithdraw(table, player(1).address, balance),
+    ).toHaveSuccessfulTx({ to: table.address });
+    expectLedgerBalanced(table);
+}
+
+get fun `test money#2 a second Withdraw after a full Withdraw fails with 1501`() {
+    val table = deployTestTable({});
+    val balance = table.getBalance(player(1).address);
+    expect(
+        sendWithdraw(table, player(1).address, balance),
+    ).toHaveSuccessfulTx({ to: table.address });
+    expectLedgerBalanced(table);
+    val before = table.snapshot();
+    val second = sendWithdraw(table, player(1).address, balance);
+    expect(second).toHaveFailedTx({ to: table.address, exitCode: 1501 });
+    expect(table.snapshot()).toEqual(before);
+    expectLedgerBalanced(table);
+}

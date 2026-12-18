@@ -103,18 +103,6 @@ get fun `test table#1 a message with an unknown opcode fails with 0xFFFF and cha
     expect(table.snapshot()).toEqual(before);
 }
 
-// WIP not final: docs/specs/contracts/table.md Message checks, tracked in M2 — placeholder test: Task 14 replaces it with the withdraw tests
-get fun `test table#1 a Withdraw fails with 0xFFFF and changes nothing while no handler exists`() {
-    val table = deployTestTable({});
-    val before = table.snapshot();
-    val body: cell = Withdraw { amount: TEST_BLIND }.toCell();
-    val result = table.sendAny(player(1).address, body, { value: grams("1"), bounce: true });
-    expect(result).toHaveFailedTx({ to: table.address, exitCode: 0xFFFF });
-    expect(table.snapshot()).toEqual(before);
-}
-
-// WIP end: docs/specs/contracts/table.md Message checks
-
 get fun `test table#1 a message with an empty body succeeds`() {
     val table = deployTestTable({});
     val before = table.snapshot();

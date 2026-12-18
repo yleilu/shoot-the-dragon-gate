@@ -24,6 +24,9 @@ const MIN_TON_PASS: coins = ton("0.06")
 const MIN_TON_TIMEOUT: coins = ton("0.06")
 // provisional, not measured: Task 19 measures the worst path
 const MIN_TON_INIT_TABLE: coins = ton("0.05")
+// Also covers both steps of the jetton transfer (contracts/jetton.md, Withdraw TON).
+// provisional, not measured: Task 19 measures both jetton steps
+const MIN_TON_WITHDRAW: coins = ton("0.1")
 
 // Throws 1100 NotEnoughTon when the message carries less than `minimum`.
 fun requireTon(in: TableInMessage, minimum: coins) {
@@ -72,4 +75,35 @@ fun requestTableWallet(jettonMaster: address, received: coins) {
         },
     });
     request.send(SEND_MODE_CARRY_ALL_BALANCE);
+}
+
+// Reserves the balance from before the message. Sends the rest to the table wallet with the
+// AskToTransfer of contracts/jetton.md, Withdraw transfer, step 4. The player wallet returns the
+// excess. A failed send fails the Withdraw.
+fun sendWithdrawTransfer(
+    tableWallet: address,
+    queryId: uint64,
+    player: address,
+    amount: coins,
+    received: coins,
+) {
+    reserveToncoinsOnBalance(
+        excessReserve(contract.getOriginalBalance(), received),
+        RESERVE_MODE_AT_MOST,
+    );
+    val transfer = createMessage({
+        bounce: BounceMode.Only256BitsOfBody,
+        dest: tableWallet,
+        value: 0,
+        body: AskToTransfer {
+            queryId: queryId,
+            jettonAmount: amount,
+            transferRecipient: player,
+            sendExcessesTo: player,
+            customPayload: null,
+            forwardTonAmount: 0,
+            forwardPayload: beginCell().storeBool(false).endCell().beginParse(), // inline, empty
+        },
+    });
+    transfer.send(SEND_MODE_CARRY_ALL_BALANCE);
 }

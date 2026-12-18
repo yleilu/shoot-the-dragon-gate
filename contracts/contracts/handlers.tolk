@@ -67,17 +67,30 @@ fun handleTransferNotification(
     returnExcess(player, in.valueCoins);
 }
 
-// WIP not final: docs/specs/contracts/table.md Message checks, tracked in M2 — placeholder: no withdraw yet, Task 14 replaces it
+// Checks in the order of table.md, Message checks. Then the steps of contracts/jetton.md,
+// Withdraw transfer. The TON goes on with the jetton transfer, so no excess returns here.
 fun handleWithdraw(
     in: TableInMessage,
     mutate state: TableState,
     mutate sourceState: cell?,
     pick: DrawPick,
 ) {
-    throw 0xFFFF;
-}
+    val player = in.senderAddress;
+    assert (state.game.seatKeyOf(player) == null) throw TableError.SeatedWithdraw as int;
+    val msg = Withdraw.fromSlice(in.body);
+    assert (msg.amount <= state.ledger.balanceOf(player)) throw TableError.AboveBalance as int;
+    val tableWallet = state.ledger.tableWallet;
+    assert (tableWallet != null) throw TableError.WalletUnknown as int;
+    assert (player.getWorkchain() == BASECHAIN) throw TableError.WrongWorkchain as int;
+    requireTon(in, MIN_TON_WITHDRAW);
 
-// WIP end: docs/specs/contracts/table.md Message checks
+    val now = blockchain.now();
+    state.ledger.dropStaleWithdraws(now);
+    val queryId = state.ledger.startWithdraw(player, msg.amount, now);
+    emitWithdrawSent(player, msg.amount, queryId);
+    emitBalanceChanged(player, state.ledger.balanceOf(player), BalanceChangedReason.Withdraw);
+    sendWithdrawTransfer(tableWallet, queryId, player, msg.amount, in.valueCoins);
+}
 
 // Checks in the order of table.md, Message checks. A Join seats only the sender.
 fun handleJoin(

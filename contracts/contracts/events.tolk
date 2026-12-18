@@ -149,3 +149,15 @@ fun emitStrayJettons(amount: coins) {
     });
     event.send(SEND_MODE_REGULAR);
 }
+
+fun emitWithdrawSent(player: address, amount: coins, queryId: uint64) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: WithdrawSent {
+            player: player,
+            amount: amount,
+            queryId: queryId,
+        },
+    });
+    event.send(SEND_MODE_REGULAR);
+}

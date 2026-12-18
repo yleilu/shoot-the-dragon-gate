@@ -129,6 +129,13 @@ struct (0x722cb1a0) DepositAccepted {
     amount: coins
 }
 
+// Sent when a Withdraw sends its jetton transfer. `queryId` is the key of its withdraw in flight.
+struct (0x9c080ee7) WithdrawSent {
+    player: address
+    amount: coins
+    queryId: uint64
+}
+
 // Sent when a notification from the table wallet has no transfer initiator.
 struct (0x55c40ab3) StrayJettons {
     amount: coins

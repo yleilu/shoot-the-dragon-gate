@@ -3,7 +3,9 @@ import "@acton/emulation/network"
 import "@acton/emulation/scripts"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
+import "@contracts/fees"
 import "@contracts/getters"
+import "@contracts/table-messages"
 import "@wrappers/GameTable.gen"
 import "@wrappers/JettonMinter.gen"
 import "@wrappers/TestGameTable.gen"
@@ -108,4 +110,16 @@ fun expectLedgerBalanced<T>(table: T) {
         r = balances.iterateNext(r);
     }
     expect(sum + ledger.pot).toEqual(ledger.acceptedTotal - ledger.withdrawnTotal);
+}
+
+// `from` sends a Withdraw of `amount` to `table` with `value` TON. `table` is a TestGameTable or a
+// GameTable.
+fun sendWithdraw<T>(
+    table: T,
+    from: address,
+    amount: int,
+    value: coins = MIN_TON_WITHDRAW,
+): SendResultList {
+    val body: cell = Withdraw { amount: amount }.toCell();
+    return table.sendAny(from, body, { value: value, bounce: true });
 }

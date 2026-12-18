@@ -450,3 +450,150 @@ get fun `test round#2 with gate ranks that differ the RoundEnded choice is null`
     );
     expect(expectEvent<RoundEnded>(result, table.address).choice == null).toBeTrue();
 }
+
+// Shoots on the equal gates of rank 6 with `choice` and the third card `third`. `salt` makes a
+// different table address for each call in one test. Expects the outcome of the result table.
+fun expectEqualGateShot(
+    salt: int,
+    choice: Choice,
+    third: int,
+    outcome: Outcome,
+    amount: int,
+    p1Balance: int,
+    pot: int,
+) {
+    val (table, result) = shootOnGates({ turnTime: 100 + salt }, 6, 19, third, choice);
+    expectShotEnded(
+        table,
+        result,
+        third,
+        outcome,
+        amount,
+        p1Balance,
+        pot,
+    );
+    expect(expectEvent<RoundEnded>(result, table.address).choice! == choice).toBeTrue();
+}
+
+get fun `test round#3 equal gates 6 with high and a third card of rank 8 win one bet`() {
+    expectEqualGateShot(
+        0,
+        Choice.High,
+        8,
+        Outcome.Win,
+        TEST_BLIND,
+        10 * TEST_BLIND,
+        TEST_BLIND,
+    );
+    expectEqualGateShot(
+        1,
+        Choice.High,
+        2,
+        Outcome.Lose,
+        TEST_BLIND,
+        8 * TEST_BLIND,
+        3 * TEST_BLIND,
+    );
+    expectEqualGateShot(
+        2,
+        Choice.Low,
+        2,
+        Outcome.Win,
+        TEST_BLIND,
+        10 * TEST_BLIND,
+        TEST_BLIND,
+    );
+    expectEqualGateShot(
+        3,
+        Choice.Low,
+        8,
+        Outcome.Lose,
+        TEST_BLIND,
+        8 * TEST_BLIND,
+        3 * TEST_BLIND,
+    );
+}
+
+get fun `test round#3 equal gates 6 and a third card of rank 6 lose three bets for each choice`() {
+    // Rank 6 of suit 2 is the card 32.
+    expectEqualGateShot(
+        4,
+        Choice.High,
+        32,
+        Outcome.SameRank,
+        3 * TEST_BLIND,
+        6 * TEST_BLIND,
+        5 * TEST_BLIND,
+    );
+    expectEqualGateShot(
+        5,
+        Choice.Low,
+        32,
+        Outcome.SameRank,
+        3 * TEST_BLIND,
+        6 * TEST_BLIND,
+        5 * TEST_BLIND,
+    );
+}
+
+get fun `test round#3 a Shoot on equal gates with no choice fails with 1403 and changes nothing`() {
+    val table = deployTestTable({ turnTime: 110 });
+    queueCards(table, [6, 19, 8, 28, 35]);
+    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    val before = table.snapshot();
+    val result = table.sendShoot(
+        player(1).address,
+        TEST_BLIND,
+        null,
+        { value: MIN_TON_SHOOT, bounce: true },
+    );
+    expect(result).toHaveFailedTx({ to: table.address, exitCode: 1403 });
+    expect(table.snapshot()).toEqual(before);
+    // Positive: the same Shoot with a choice succeeds.
+    val ok = table.sendShoot(
+        player(1).address,
+        TEST_BLIND,
+        Choice.High,
+        { value: MIN_TON_SHOOT, bounce: true },
+    );
+    expect(ok).toHaveSuccessfulTx({ to: table.address });
+}
+
+get fun `test round#7 equal aces with low succeed`() {
+    // The aces 0 and 13. Low cannot win: a third card of rank 5 loses 1×, rank 0 loses 3×.
+    val (table, result) = shootOnGates({ turnTime: 120 }, 0, 13, 5, Choice.Low);
+    expectShotEnded(
+        table,
+        result,
+        5,
+        Outcome.Lose,
+        TEST_BLIND,
+        8 * TEST_BLIND,
+        3 * TEST_BLIND,
+    );
+    val (table2, result2) = shootOnGates({ turnTime: 121 }, 0, 13, 26, Choice.Low);
+    expectShotEnded(
+        table2,
+        result2,
+        26,
+        Outcome.SameRank,
+        3 * TEST_BLIND,
+        6 * TEST_BLIND,
+        5 * TEST_BLIND,
+    );
+}
+
+get fun `test round#7 equal kings with high succeed`() {
+    // The kings 12 and 25. High cannot win: a third card of rank 5 loses 1×.
+    val (table, result) = shootOnGates({ turnTime: 130 }, 12, 25, 5, Choice.High);
+    expectShotEnded(
+        table,
+        result,
+        5,
+        Outcome.Lose,
+        TEST_BLIND,
+        8 * TEST_BLIND,
+        3 * TEST_BLIND,
+    );
+}

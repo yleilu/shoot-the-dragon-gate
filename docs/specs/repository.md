@@ -37,11 +37,11 @@ shoot-the-dragon-gate/
     contracts/        GameLobby, GameTable, TestGameTable, shared modules
     jetton/           official jetton v2.1 (MIT), copied unchanged
     tests/            *.test.tolk
-    scripts/          demo.tolk and deploy scripts
+    scripts/          deploy scripts
     wrappers/         Tolk wrappers that Acton generates
   apps/
     backend/          Cloudflare Worker + Durable Objects (later)
-    web/              web demo (later)
+    web/              web client and demo console (later, see docs/specs/demo.md)
   packages/
     contracts-ts/     TS wrappers that Acton generates, shared by backend and web (later)
   docs/
@@ -98,5 +98,4 @@ A failed check makes the CI run fail. `docs/specs/testing.md` sets the threshold
 
 - Which Bun version does the repo pin, and where?
 - Does the root `package.json` exist before `apps/` exists? An earlier proposal added JS only when a JS app starts.
-- Which commands run coverage and mutation testing with Acton 1.2.1?
 - Does the repo keep the `AGENTS.md` that `acton new` creates?

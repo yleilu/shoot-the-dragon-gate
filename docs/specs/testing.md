@@ -8,6 +8,10 @@ type: spec
 related:
   - "[[docs/principles]]"
   - "[[docs/specs/repository]]"
+  - "[[docs/specs/contracts/test-table]]"
+  - "[[docs/specs/gameplay/round]]"
+  - "[[docs/specs/gameplay/table-flow]]"
+  - "[[docs/specs/gameplay/money]]"
 ---
 
 # Testing
@@ -18,15 +22,102 @@ related:
 This spec sets how the tests prove each intent (principle 4) with no human step (principle 8).
 
 ### Intent
+1. The tests must cover four layers: a rule table (each win and loss case), the table flow (seats, turns, pots, leave), the money flow (deposit, withdraw, refund) and invariants.
+2. The name of each test must hold the id of the intent that it tests, in the form `<spec>#<n>`, for example `round#3`. CI must fail when an intent of a spec has no test.
+3. A rule test must set the cards through the `SetNextCards` message of TestGameTable. A test of GameTable must set the random seed. In CI, each fuzz test must use a fixed seed.
+4. The invariant fuzz tests must play many random games and check principle 2 (money is conserved) after each step.
+5. For the game contracts (not the copied jetton), CI must fail when line coverage is below 100%, branch coverage is below 90%, or the share of killed mutants at the critical and major levels is below 90%.
 
 ## Design
 
+### Terms
+
+- **Game contracts:** the contracts in `contracts/contracts/`: GameLobby, GameTable, TestGameTable and their shared modules. The copied jetton in `contracts/jetton/` is not a game contract.
+- **Intent id:** the text `<spec>#<n>`. `<spec>` is the file name of the spec with no folder and no `.md`, for example `round` for `docs/specs/gameplay/round.md`. `<n>` is the number of the intent.
+- **Rule test:** a test of the rule table layer.
+- **Fuzz test:** a test that Acton runs many times with random inputs (`@test.fuzz`).
+
+### Test layers
+
+Serves intent 1.
+
+The contract tests are in `contracts/tests/`. Each layer has its own test file:
+
+| Layer | File | Holds |
+|---|---|---|
+| Rule table | `rules.test.tolk` | One test for each win case and each loss case of `gameplay/round.md`: adjacent gates, a third card between the gates, outside the gates, on a post, and each high or low case of equal gates. |
+| Table flow | `flow.test.tolk` | Seats, turns, pots and Leave of `gameplay/table-flow.md`, and the Timeout of `gameplay/round.md`. |
+| Money flow | `money.test.tolk` | Deposit, Withdraw and the refund path of `gameplay/money.md` and `contracts/jetton.md`. |
+| Invariants | `invariants.test.tolk` | The fuzz tests of *Invariant fuzz tests*. |
+
+A test of a different spec, for example `contracts/lobby.md`, goes in a file named after that spec.
+
+### Intent ids in test names
+
+Serves intent 2 and principle 4.
+
+- The name of each test holds at least one intent id. A test of two intents holds both ids.
+- A check script reads the intents of each spec in `docs/specs/`. It then reads the test names of each test file in the repo: the contract tests, the backend tests and the web client tests.
+- The check script fails when an intent of a spec has no test name that holds its intent id.
+- The check script fails when two specs have the same `<spec>` name.
+- CI runs the check script on each push. A failed check makes the CI run fail.
+
+### Cards and seeds
+
+Serves intent 3 and principle 5.
+
+- A rule test runs on TestGameTable. Before the round, the test sends `SetNextCards` with the gate cards and the third card (see `contracts/test-table.md`).
+- A test of GameTable calls `testing.setRandomSeed(seed)` before it acts. This call fixes the seed of the emulator.
+- `contracts/Acton.toml` sets one fixed seed for each fuzz test in `[test.fuzz] seed`. So `acton test` uses the same seed locally and in CI. `acton test --fuzz-seed <seed>` can set a different seed for a local run.
+
+### Invariant fuzz tests
+
+Serves intent 4 and principle 2.
+
+1. A fuzz test deploys a table and plays a random game. Each step is one random action: a jetton deposit, a Join, a Shoot, a Pass, a Leave or a Withdraw of a random player, or a Timeout of the maintainer.
+2. After each step, the test reads the player balances and the pot through the getters of the table.
+3. The test checks that the sum of all player balances and the pot equals the accepted deposits less the withdrawn amount.
+4. A step that the table rejects must also leave this sum unchanged (principle 6).
+
+### Coverage
+
+Serves intent 5.
+
+- CI runs `acton test --coverage --coverage-format text` in `contracts/`.
+- CI reads the line coverage and the branch coverage of the game contracts from the text report. It ignores the files in `contracts/jetton/`.
+- CI fails when the line coverage is below 100% or the branch coverage is below 90%.
+
+### Mutation testing
+
+Serves intent 5.
+
+- CI runs `acton test --mutate --mutate-contract <Name> --mutation-levels critical,major` in `contracts/` one time for each game contract.
+- The mutator also reports surviving mutants in shared code that the named contract does not call. These mutants are noise. CI excludes them from the result of that contract.
+- CI fails when the share of killed mutants of a game contract is below 90%.
+
+### Exceptions to full automation
+
+Serves principle 8.
+
+None. Each check of this spec runs in CI with no human step.
+
 ## Acceptance criteria
+
+- [ ] `contracts/tests/` holds `rules.test.tolk`, `flow.test.tolk`, `money.test.tolk` and `invariants.test.tolk`. A CI test checks this. (intent 1)
+- [ ] `rules.test.tolk` holds at least one test for each win case and each loss case of `gameplay/round.md` intents 1, 2 and 3. (intent 1)
+- [ ] The check script fails on a fixture spec with an intent that no test name cites. It passes when a test name holds that intent id. (intent 2)
+- [ ] The check script, run on the repo in CI, passes. (intent 2)
+- [ ] A CI test searches `rules.test.tolk`. Each test in it sends `SetNextCards`. (intent 3)
+- [ ] A CI test searches the contract tests. Each test that deploys GameTable calls `testing.setRandomSeed`. (intent 3)
+- [ ] `contracts/Acton.toml` holds `[test.fuzz] seed`. Two runs of `acton test` give the same result. (intent 3)
+- [ ] A mutant that changes the amount of one balance move fails at least one invariant fuzz test. (intent 4)
+- [ ] The coverage check fails on a fixture text report with 99% line coverage of a game contract. It passes with 100% line coverage and 90% branch coverage. (intent 5)
+- [ ] The coverage check ignores a fixture text report line of a file in `contracts/jetton/`. (intent 5)
+- [ ] The mutation check fails on a fixture result with 89% killed mutants. It passes with 90%. (intent 5)
 
 ## Open questions
 
-- What do the four test layers hold: rules table, flow, money and invariants?
-- How do the tests control the seed with `testing.setRandomSeed`?
-- How do fuzz tests check the money invariant (principle 2)?
-- What are the thresholds for coverage and for mutation tests?
-- Which CI runs the tests?
+- Can an Acton test set the emulator time? The Timeout tests need it (principle 5).
+- How does the check script read the intents of a spec?
+- Can the name of a Tolk test hold the character `#`?
+- How does CI find the shared code that a contract does not call, so that it excludes those surviving mutants?

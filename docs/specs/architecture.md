@@ -12,6 +12,7 @@ related:
   - "[[docs/specs/gameplay/round]]"
   - "[[docs/specs/gameplay/table-flow]]"
   - "[[docs/specs/gameplay/money]]"
+  - "[[docs/specs/versioning]]"
 ---
 
 # Architecture
@@ -54,7 +55,7 @@ Serves intents 1, 2 and 4.
 | GameLobby | Deploys GameTable contracts (see `contracts/lobby.md`). | Holds a player jetton. |
 | GameTable | Keeps the seats, the balances, the pot and the turn. Runs every check of every message. Decides every game result and every balance change. Checks the time and keeps the timeout count of each Timeout. | Trusts a value that a message gives for a result, a balance or a seat list. |
 | Table jetton | Moves jettons between wallets for a deposit and a withdraw (see `contracts/jetton.md`). | Moves money inside a table. |
-| Backend | Reads the state of each table. Sends a Timeout from the maintainer address when the turn time of a table expires. Pays the gas of each Timeout. Sends the state of a table to the browsers. | Decides a game result or a balance. Sends a message for a player. |
+| Backend | Reads the state of each table. Sends a Timeout from the maintainer address when the turn time of a table expires, also for an out-of-date table (see `versioning.md`). Pays the gas of each Timeout. Sends the state of a table to the browsers. For an out-of-date table, it stops each service other than the Timeout. | Decides a game result or a balance. Sends a message for a player. |
 | Later web page | Reads the state of each table. Lets a player sign and send the messages of that player. | Decides a game result or a balance. |
 
 The contracts own each rule. The backend and the web page own no rule.
@@ -90,6 +91,8 @@ Serves intents 1, 2 and 4, and `gameplay/round.md` intent 6.
 7. The turn moves to the next player. GameTable stores the new turn deadline, and the flow starts again at step 2.
 
 GameTable pays no gas of a Timeout from its own TON balance. A Timeout with too little TON for its gas fails.
+
+The backend runs this flow for a table of each version, also for an out-of-date table. The format of the Timeout message never changes across versions (see `versioning.md`, *Timeout across versions*).
 
 ### Backend stop
 

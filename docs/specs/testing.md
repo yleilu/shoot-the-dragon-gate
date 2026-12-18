@@ -57,8 +57,9 @@ A test of a different spec, for example `contracts/lobby.md`, goes in a file nam
 Serves intent 2 and principle 4.
 
 - The name of each test holds at least one intent id. A test of two intents holds both ids.
-- A check script reads the intents of each spec in `docs/specs/`. It then reads the test names of each test file in the repo: the contract tests, the backend tests and the web client tests.
-- The check script fails when an intent of a spec has no test name that holds its intent id.
+- A check script reads a list of specs from its config file. The list holds each spec in `docs/specs/`.
+- The check script reads the intents of each spec in the list. It then reads the test names of each test file in the repo: the contract tests, the backend tests and the web client tests.
+- The check script fails when an intent of a spec in the list has no test name that holds its intent id.
 - The check script fails when two specs have the same `<spec>` name.
 - CI runs the check script on each push. A failed check makes the CI run fail.
 
@@ -93,6 +94,7 @@ Serves intent 5.
 
 - CI runs `acton test --mutate --mutate-contract <Name> --mutation-levels critical,major` in `contracts/` one time for each game contract.
 - The mutator also reports surviving mutants in shared code that the named contract does not call. These mutants are noise. CI excludes them from the result of that contract.
+- CI reports the share of killed mutants of each game contract in the log of the CI run.
 - CI fails when the share of killed mutants of a game contract is below 90%.
 
 ### Exceptions to full automation
@@ -106,6 +108,8 @@ None. Each check of this spec runs in CI with no human step.
 - [ ] `contracts/tests/` holds `rules.test.tolk`, `flow.test.tolk`, `money.test.tolk` and `invariants.test.tolk`. A CI test checks this. (intent 1)
 - [ ] `rules.test.tolk` holds at least one test for each win case and each loss case of `gameplay/round.md` intents 1, 2 and 3. (intent 1)
 - [ ] The check script fails on a fixture spec with an intent that no test name cites. It passes when a test name holds that intent id. (intent 2)
+- [ ] The check script ignores a fixture spec that is not in its list. (intent 2)
+- [ ] The list of the check script holds each spec in `docs/specs/`. (intent 2)
 - [ ] The check script, run on the repo in CI, passes. (intent 2)
 - [ ] A CI test searches `rules.test.tolk`. Each test in it sends `SetNextCards`. (intent 3)
 - [ ] A CI test searches the contract tests. Each test that deploys GameTable calls `testing.setRandomSeed`. (intent 3)
@@ -114,6 +118,7 @@ None. Each check of this spec runs in CI with no human step.
 - [ ] The coverage check fails on a fixture text report with 99% line coverage of a game contract. It passes with 100% line coverage and 90% branch coverage. (intent 5)
 - [ ] The coverage check ignores a fixture text report line of a file in `contracts/jetton/`. (intent 5)
 - [ ] The mutation check fails on a fixture result with 89% killed mutants. It passes with 90%. (intent 5)
+- [ ] The log of the CI run shows the share of killed mutants of each game contract. (intent 5)
 
 ## Open questions
 

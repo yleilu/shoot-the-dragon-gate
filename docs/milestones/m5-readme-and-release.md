@@ -21,7 +21,8 @@ The README states each known risk, and the release `v0.1.0` passes CI.
 
 ## Exit criteria
 
-- [ ] The README text checks of `architecture.md`, `gameplay/cards.md` and `contracts/jetton.md` pass in CI.
+- [ ] The README text checks of `architecture.md`, `gameplay/cards.md` and `contracts/jetton.md` pass in CI. The test of `cards#2` checks the README statement that a validator can predict the cards.
+- [ ] The list of the intent check script holds each spec in `docs/specs/`, and the check passes.
 - [ ] The CI run on the tag `v0.1.0` passes, with the release tag checks of `versioning.md`.
 
 ## Out of scope

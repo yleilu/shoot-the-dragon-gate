@@ -282,3 +282,11 @@ get fun `test table#3 a Shoot with 1 nanoton less than its minimum fails with 11
 get fun `test table#3 an accepted Shoot returns the excess to the payer with ReturnExcessesBack`() {
     expectExcessReturned(tableWithTurn(), player(1).address, shootBody(), MIN_TON_SHOOT);
 }
+
+get fun `test table#3 a Pass with 1 nanoton less than its minimum fails with 1100 and changes nothing`() {
+    expectTonFloor(tableWithTurn(), player(1).address, Pass {}.toCell(), MIN_TON_PASS);
+}
+
+get fun `test table#3 an accepted Pass returns the excess to the payer with ReturnExcessesBack`() {
+    expectExcessReturned(tableWithTurn(), player(1).address, Pass {}.toCell(), MIN_TON_PASS);
+}

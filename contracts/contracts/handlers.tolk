@@ -99,15 +99,28 @@ fun handleShoot(
     returnExcess(in.senderAddress, in.valueCoins);
 }
 
+// Checks in the order of table.md, Message checks. A Pass moves no money.
 fun handlePass(
     in: TableInMessage,
     mutate state: TableState,
     mutate sourceState: cell?,
     pick: DrawPick,
 ) {
-    // WIP not final: docs/specs/contracts/table.md Message checks, tracked in M1 — placeholder, the task of this message replaces it
-    throw 0xFFFF;
-    // WIP end: docs/specs/contracts/table.md Message checks
+    assert (state.game.turn != null) throw TableError.NoTurn as int;
+    val turn = state.game.turn;
+    var seat = state.game.seats.mustGet(turn.seatKey);
+    assert (seat.player == in.senderAddress) throw TableError.NotOnTurn as int;
+    assert (blockchain.now() < turn.deadline) throw TableError.TurnExpired as int;
+    requireTon(in, MIN_TON_PASS);
+
+    seat.timeoutCount = 0;
+    state.game.seats.set(turn.seatKey, seat);
+    state.game.turn = null;
+    emitRoundEnded(state.game.roundId, seat.player, Outcome.Pass);
+    runPotCheck(state.game, state.ledger.pot, state.config.blind);
+    emitUpkeepState(state.game.upkeepState());
+    advanceTurn(mutate state, mutate sourceState, pick);
+    returnExcess(in.senderAddress, in.valueCoins);
 }
 
 fun handleTimeout(

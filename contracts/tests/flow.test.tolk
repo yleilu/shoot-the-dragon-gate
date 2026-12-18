@@ -323,3 +323,33 @@ get fun `test round#6 the turn deadline is the block time plus the turn time`() 
     expect(table.getRound().turn!.deadline).toEqual(t0 + 10 + 60);
     expect(table.getUpkeepState().turnDeadline).toEqual(t0 + 10 + 60);
 }
+
+get fun `test table-flow#2 a Pass sends RoundEnded, then UpkeepState, then the blind of the next player`() {
+    val table = deployTestTable({ minPlayers: 2, turnTime: 153 });
+    queueCards(table, [3, 9, 28, 35]);
+    joinPlayers(table, 2);
+    val result = table.sendPass(player(1).address, { value: MIN_TON_PASS, bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    // One UpkeepState after the step that clears the turn, one after the round that starts.
+    expect(eventIdsOf(result, table.address)).toEqual(
+        [
+            reflect.serializationPrefixOf<RoundEnded>().0,
+            reflect.serializationPrefixOf<UpkeepState>().0,
+            reflect.serializationPrefixOf<BalanceChanged>().0,
+            reflect.serializationPrefixOf<PotChanged>().0,
+            reflect.serializationPrefixOf<RoundStarted>().0,
+            reflect.serializationPrefixOf<UpkeepState>().0,
+        ],
+    );
+    val events = eventsOf<UpkeepState>(result, table.address);
+    expect(events.get(0).roundId).toEqual(1);
+    expect(events.get(0).playerOnTurn == null).toBeTrue();
+    expect(events.get(0).turnDeadline).toEqual(0);
+    expect(events.get(1)).toEqual(table.getUpkeepState());
+    expect(events.get(1).roundId).toEqual(2);
+    expect(events.get(1).playerOnTurn! == player(2).address).toBeTrue();
+    // The seat of p1 stays paid for this pot, and p2 now pays.
+    val seats = table.getSeats();
+    expect(seats.mustGet(1).paid).toBeTrue();
+    expect(seats.mustGet(2).paid).toBeTrue();
+}

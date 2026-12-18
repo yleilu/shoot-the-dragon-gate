@@ -737,3 +737,60 @@ get fun `test round#4 a Shoot when no turn waits fails with 1300`() {
     table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
     expectShootAccepted(table, player(1).address, TEST_BLIND);
 }
+
+// Pass. p1 has the gates 3 and 9 (ranks differ) and p2 has the gates 28 and 35. The options set
+// the address: two tables with the same options are the same table.
+const PASS_CARDS = [3, 9, 28, 35]
+
+fun expectPassRejected(table: TestGameTable, from: address, exitCode: int) {
+    val before = table.snapshot();
+    val result = table.sendPass(from, { value: MIN_TON_PASS, bounce: true });
+    expect(result).toHaveFailedTx({ to: table.address, exitCode: exitCode });
+    expect(table.snapshot()).toEqual(before);
+}
+
+get fun `test round#5 a Pass moves no money and passes the turn`() {
+    val table = joinedTable({ turnTime: 150 }, PASS_CARDS);
+    val p1 = player(1).address;
+    val p1Balance = table.getBalance(p1);
+    val p2Balance = table.getBalance(player(2).address);
+    val pot = table.getLedger().pot;
+    val result = table.sendPass(p1, { value: MIN_TON_PASS, bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    // The blind that p1 paid at the turn start stays in the pot: it is the only cost.
+    expect(pot).toEqual(TEST_BLIND);
+    expect(table.getBalance(p1)).toEqual(p1Balance);
+    expect(table.getBalance(player(2).address)).toEqual(p2Balance - TEST_BLIND);
+    expect(table.getLedger().pot).toEqual(pot + TEST_BLIND);
+    val ended = expectEvent<RoundEnded>(result, table.address);
+    expect(ended.roundId).toEqual(1);
+    expect(ended.player == p1).toBeTrue();
+    expect(ended.outcome == Outcome.Pass).toBeTrue();
+    expect(ended.thirdCard == null).toBeTrue();
+    expect(ended.choice == null).toBeTrue();
+    expect(ended.bet).toEqual(0);
+    expect(ended.amount).toEqual(0);
+    val round = table.getRound();
+    expect(round.roundId).toEqual(2);
+    expect(round.turn!.player == player(2).address).toBeTrue();
+}
+
+get fun `test round#5 a Pass from a player who is not on turn fails with 1301 and changes nothing`() {
+    val table = joinedTable({ turnTime: 151 }, PASS_CARDS);
+    expectPassRejected(table, player(2).address, 1301);
+    // A player with no seat is not on turn either.
+    expectPassRejected(table, player(3).address, 1301);
+    // Positive: the player on turn passes the same check.
+    expect(
+        table.sendPass(player(1).address, { value: MIN_TON_PASS, bounce: true }),
+    ).toHaveSuccessfulTx({ to: table.address });
+}
+
+get fun `test round#5 a Pass from the maintainer fails and changes nothing`() {
+    val table = joinedTable({ turnTime: 152 }, PASS_CARDS);
+    expectPassRejected(table, maintainer().address, 1301);
+    // Positive: the player on turn can pass.
+    expect(
+        table.sendPass(player(1).address, { value: MIN_TON_PASS, bounce: true }),
+    ).toHaveSuccessfulTx({ to: table.address });
+}

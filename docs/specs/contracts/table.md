@@ -87,10 +87,14 @@ struct Version {
     patch: uint16
 }
 
-struct TableConfig {
-    version: Version
+struct TableOrigin {
     lobby: address         // the lobby that opened the table
     tableIndex: uint64     // the table index that the lobby gave to the table
+}
+
+struct TableConfig {
+    version: Version
+    origin: Cell<TableOrigin>
     jettonMaster: address
     maintainer: address
     blind: coins
@@ -146,7 +150,7 @@ struct GameState {
 ```
 
 - The lobby writes the config and the initial state in the deploy data (see `contracts/lobby.md`). So the table gets the maintainer address from the deploy data.
-- The config holds the lobby address and the table index (see `contracts/lobby.md`, *Table address*). The lobby gives each table a different table index. So two tables with the same parameters have different deploy data and different addresses.
+- The config holds the lobby address and the table index in its `origin` cell (see `contracts/lobby.md`, *Table address*). A cell holds at most 1023 bits. The three addresses, the blind and the other config fields can exceed that limit in one cell, so the lobby fields sit in a referenced cell. The lobby gives each table a different table index. So two tables with the same parameters have different deploy data and different addresses.
 - The **initial state** is an empty ledger and a new game state. The empty ledger has no table wallet, no balance, a pot of 0, both totals at 0, `nextQueryId` 0 and no withdraw in flight. The new game state has no seat, `nextSeatKey` 1, cursor 0, round id 0, no turn and a full shoe for the deck count of the config.
 - The balance of a player with no entry in `balances` is 0. A handler removes an entry when the balance becomes 0.
 - The seat order is the order of the keys of `seats`. A Join adds the key `nextSeatKey`, so the new seat is at the end of the seat order.
@@ -173,7 +177,7 @@ The deploy data of a direct deploy can hold any value. So no flag in the storage
 
 Check 7 rejects a direct deploy whose ledger is not empty. So money enters a table only through an accepted deposit (principle 2). The check works as follows:
 
-- The address of a contract is the hash of its code and its deploy data. The config and the code never change after the deploy. The config holds the lobby address and the table index, so the address depends on them.
+- The address of a contract is the hash of its code and its deploy data. The config and the code never change after the deploy. The `origin` cell of the config holds the lobby address and the table index, and the deploy data holds that cell, so the address depends on them.
 - The table builds the deploy data from its current config and the initial state. It computes the address from that deploy data and its own code. It compares that address with its own address.
 - A table that the lobby deployed has the initial state in its deploy data. So the two addresses are equal for each later message, also after deposits and rounds.
 - A deploy with a ledger that is not empty has different deploy data, so it has a different address. Its first message fails, and the deploy changes nothing.
@@ -349,7 +353,7 @@ Serves intent 2 and `architecture.md` intent 4.
 |---|---|
 | `get_upkeep_state()` | `UpkeepState` (frozen, see *Upkeep interface*). |
 | `get_version()` | MAJOR, MINOR and PATCH as three integers (frozen, see *Upkeep interface* and `versioning.md`). |
-| `get_config()` | `TableConfig`. |
+| `get_config()` | `TableConfig`. Its field `origin` is a cell that holds a `TableOrigin`. |
 | `get_table_wallet()` | The table wallet address, or null. |
 | `get_ledger()` | The pot, `acceptedTotal` and `withdrawnTotal`. |
 | `get_balances()` | The map of all player balances. |

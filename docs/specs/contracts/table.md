@@ -161,20 +161,21 @@ Each handler runs the start check first, before each other check. The start chec
 3. The maximum seats value is more than 10.
 4. The minimum players value is more than the maximum seats.
 5. The blind is 0. The blind must be greater than 0, so that a bet of 0 is never legal.
-6. The address of the table is not the address of a deploy with the same config and the initial state.
+6. The turn time is more than 3600 seconds. A turn time near the `uint32` limit overflows the turn deadline (the block time plus the turn time), so each message that starts a turn fails and the table stays stuck.
+7. The address of the table is not the address of a deploy with the same config and the initial state.
 
-The first message of a deploy runs this check too. So a deploy with a bad value fails and changes nothing, also a direct deploy with no lobby. Checks 1 to 5 are a few integer comparisons, so they add little gas to each message. Check 6 builds and hashes a few cells on each message. The minimum TON of each message covers that gas (see *Gas and fees*).
+The first message of a deploy runs this check too. So a deploy with a bad value fails and changes nothing, also a direct deploy with no lobby. Checks 1 to 6 are a few integer comparisons, so they add little gas to each message. Check 7 builds and hashes a few cells on each message. The minimum TON of each message covers that gas (see *Gas and fees*).
 
 The deploy data of a direct deploy can hold any value. So no flag in the storage can mark the config as checked, and no flag can mark the ledger as empty at the deploy.
 
-Check 6 rejects a direct deploy whose ledger is not empty. So money enters a table only through an accepted deposit (principle 2). The check works as follows:
+Check 7 rejects a direct deploy whose ledger is not empty. So money enters a table only through an accepted deposit (principle 2). The check works as follows:
 
 - The address of a contract is the hash of its code and its deploy data. The config and the code never change after the deploy.
 - The table builds the deploy data from its current config and the initial state. It computes the address from that deploy data and its own code. It compares that address with its own address.
 - A table that the lobby deployed has the initial state in its deploy data. So the two addresses are equal for each later message, also after deposits and rounds.
 - A deploy with a ledger that is not empty has different deploy data, so it has a different address. Its first message fails, and the deploy changes nothing.
 
-Check 6 also rejects a deploy whose game state is not the new game state. For TestGameTable, check 6 builds the deploy data with an empty next-card queue (see `contracts/test-table.md`, *Deploys*).
+Check 7 also rejects a deploy whose game state is not the new game state. For TestGameTable, check 7 builds the deploy data with an empty next-card queue (see `contracts/test-table.md`, *Deploys*).
 
 ### Messages
 
@@ -394,6 +395,7 @@ Serves intent 1.
 | Start | 1003 | `MinAboveMax` |
 | Start | 1004 | `NotInitialState` |
 | Start | 1005 | `BlindZero` |
+| Start | 1006 | `TurnTimeTooLong` |
 | Fees | 1100 | `NotEnoughTon` |
 | Seats | 1200 | `AlreadySeated` |
 | Seats | 1201 | `NotSeated` |
@@ -438,6 +440,7 @@ Serves intent 3, `architecture.md` intent 2 and principle 6.
 - [ ] A test triggers each error code of *Error codes*, from 1000 to 1602. Each failed message changes no field of the storage, and the test reads the exit code. (intent 1)
 - [ ] A message with an unknown opcode fails with code `0xFFFF` and changes nothing. (intent 1)
 - [ ] A deploy with a blind of 0 fails with `1005 BlindZero` on its first message and changes nothing. A deploy with a blind of 1 passes this check. A bet of 0 is never legal. (intent 1, `gameplay/round.md` intent 4)
+- [ ] A deploy with a turn time of 3600 passes this check. A deploy with a turn time of 3601 fails with `1006 TurnTimeTooLong` on its first message and changes nothing. (intent 1)
 - [ ] A direct deploy whose ledger holds a balance, a pot or a total above 0 fails with `1004 NotInitialState` and changes nothing. A direct deploy with the initial state succeeds. (intent 1, principle 2)
 - [ ] The opcode of each message of *Messages* other than the jetton messages, and the event id of each event of *Events*, is the CRC-32 of its struct name. (intent 1)
 - [ ] After each step of the invariant fuzz test, a fold of all events since the deploy gives the same seats, balances, pot, round id and upkeep state as the getters. (intent 2)

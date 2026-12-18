@@ -1,0 +1,315 @@
+import "@stdlib/reflection"
+import "@acton/fmt"
+// The deploy factory and the shared helpers of the contract tests.
+import "@acton/emulation/network"
+import "@acton/emulation/testing"
+import "@acton/testing/expect"
+import "@acton/tlb/maybe"
+import "@acton/types/big_array"
+import "@acton/types/message"
+import "@acton/types/transaction"
+import "@contracts/getters"
+import "@contracts/shoe"
+import "@contracts/table-messages"
+import "@contracts/table-storage"
+import "@contracts/test-cards"
+import "@wrappers/GameTable.gen"
+import "@wrappers/TestGameTable.gen"
+import "@jetton/contracts/messages"
+
+const TEST_SEED = 20261218
+const TEST_BLIND = 100
+
+struct TableOptions {
+    deckCount: int = 1
+    minPlayers: int = 2
+    maxSeats: int = 10
+    blind: int = TEST_BLIND
+    turnTime: int = 60
+    fundedPlayers: int = 10 // players p1..pN get `balance`
+    balance: int = 10 * TEST_BLIND
+    richPlayer: int = 0     // player p`richPlayer` gets `richBalance` in place of `balance`
+    richBalance: int = 0
+}
+
+fun player(i: int): Treasury {
+    return testing.treasury(format("p{}", i));
+}
+
+fun maintainer(): Treasury {
+    return testing.treasury("maintainer");
+}
+
+fun jettonMaster(): Treasury {
+    return testing.treasury("jetton master");
+}
+
+// The deploy data of a table: the config of the options and the initial state.
+fun TableOptions.deployState(self): TableState {
+    val deckCount = self.deckCount;
+    var balances = createEmptyMap<address, coins>();
+    var acceptedTotal = 0;
+    // WIP not final: docs/specs/contracts/test-table.md Deploys "The deploy data holds the initial state", tracked in M2 — the factory deploys with opening balances, M2 moves the tests to real deposits
+    var i = 1;
+    while (i <= self.fundedPlayers) {
+        val balance = i == self.richPlayer ? self.richBalance : self.balance;
+        balances.set(player(i).address, balance);
+        acceptedTotal += balance;
+        i += 1;
+    }
+    // WIP end: docs/specs/contracts/test-table.md Deploys "The deploy data holds the initial state"
+    return {
+        config: {
+            version: {
+                major: 0,
+                minor: 1,
+                patch: 0,
+            },
+            jettonMaster: jettonMaster().address,
+            maintainer: maintainer().address,
+            blind: self.blind,
+            turnTime: self.turnTime,
+            deckCount: deckCount,
+            minPlayers: self.minPlayers,
+            maxSeats: self.maxSeats,
+        },
+        ledger: {
+            tableWallet: null,
+            balances: balances,
+            pot: 0,
+            acceptedTotal: acceptedTotal,
+            withdrawnTotal: 0,
+            nextQueryId: 0,
+            withdrawsInFlight: createEmptyMap<uint64, InFlightWithdraw>(),
+        },
+        game: {
+            seats: createEmptyMap<uint32, Seat>(),
+            nextSeatKey: 1,
+            cursor: 0,
+            roundId: 0,
+            turn: null,
+            // A deck count outside 1 to 15 gets an empty shoe, so the start check can reject it.
+            shoe: deckCount >= 1 && deckCount <= 15
+                ? Shoe.full(deckCount)
+                : { cardsLeft: 0, counts: 0 },
+        },
+    };
+}
+
+// The table of the options, not deployed yet. A start-check test sends the deploy itself.
+fun newTestTable(opts: TableOptions): TestGameTable {
+    testing.setRandomSeed(TEST_SEED);
+    val root = TableStorage.fromState(opts.deployState());
+    return TestGameTable.fromStorage({
+        config: root.config,
+        ledger: root.ledger,
+        game: root.game,
+        nextCards: createEmptyCell(),
+    });
+}
+
+fun newGameTable(opts: TableOptions, seed: int): GameTable {
+    testing.setRandomSeed(seed);
+    return GameTable.fromStorage(TableStorage.fromState(opts.deployState()));
+}
+
+fun deployTestTable(opts: TableOptions): TestGameTable {
+    val table = newTestTable(opts);
+    table.deploy(maintainer().address, { value: grams("1") });
+    return table;
+}
+
+fun deployGameTable(opts: TableOptions, seed: int): GameTable {
+    val table = newGameTable(opts, seed);
+    table.deploy(maintainer().address, { value: grams("1") });
+    return table;
+}
+
+// Expects that the deploy `result` failed with `exitCode`. The emulator keeps the account active
+// after a failed deploy. So a second message must fail with the same code: the bad config
+// never starts.
+fun expectDeployRejected(result: SendResultList, table: address, exitCode: int) {
+    expect(result).toHaveFailedTx({ to: table, exitCode: exitCode });
+    val topUp = createMessage({ bounce: true, value: grams("1"), dest: table });
+    expect(net.send(player(1).address, topUp)).toHaveFailedTx({ to: table, exitCode: exitCode });
+}
+
+// The body of the event T that `from` sent, inline or in a reference. Fails when no such event exists.
+fun expectEvent<T>(result: SendResultList, from: address): T {
+    val found = result.findExternalOutMessage<T>({ from: from });
+    expect(found).toBeNotNull();
+    return found!.loadBody();
+}
+
+// The values of all getters. A rejection test compares the values before and after the message.
+struct TableSnapshot {
+    upkeep: UpkeepState
+    version: (int, int, int)
+    config: TableConfig
+    tableWallet: address?
+    ledger: LedgerView
+    balances: map<address, coins>
+    seats: map<uint32, Seat>
+    round: RoundView
+    shoe: ShoeView
+    withdrawsInFlight: map<uint64, InFlightWithdraw>
+}
+
+fun TestGameTable.snapshot(self): TableSnapshot {
+    return {
+        upkeep: self.getUpkeepState(),
+        version: self.getVersion(),
+        config: self.getConfig(),
+        tableWallet: self.getTableWallet(),
+        ledger: self.getLedger(),
+        balances: self.getBalances(),
+        seats: self.getSeats(),
+        round: self.getRound(),
+        shoe: self.getShoe(),
+        withdrawsInFlight: self.getWithdrawsInFlight(),
+    };
+}
+
+// The storage fee that the transaction of `account` in `result` paid. 0 when it paid none.
+fun storageFeeOf(result: SendResultList, account: address): coins {
+    val tx = result.findTransaction({ to: account });
+    expect(tx).toBeNotNull();
+    val description = tx!.description.load();
+    if (description is TlbTransOrd) {
+        val storage = description.storagePh;
+        if (storage is TlbJust<TlbTrStoragePhase>) {
+            return storage.value.storageFeesCollected;
+        }
+    }
+    return 0;
+}
+
+// table#3, the minimum TON. Each handler test calls this helper with the body of its message.
+// The message with 1 nanoton less than `minimum` fails with 1100 and changes nothing. Then the
+// same message with exactly `minimum` succeeds, so the check is active and not a constant failure.
+fun expectTonFloor(table: TestGameTable, from: address, body: cell, minimum: int) {
+    val before = table.snapshot();
+    val low = table.sendAny(from, body, { value: minimum - 1, bounce: true });
+    expect(low).toHaveFailedTx({ to: table.address, exitCode: 1100 });
+    expect(table.snapshot()).toEqual(before);
+    val exact = table.sendAny(from, body, { value: minimum, bounce: true });
+    expect(exact).toHaveSuccessfulTx({ to: table.address });
+}
+
+// table#3, the excess return. The accepted message returns its excess to `from` with
+// ReturnExcessesBack. The table balance is not less than before, less the storage fee.
+fun expectExcessReturned(table: TestGameTable, from: address, body: cell, minimum: int) {
+    val balanceBefore = testing.getAccountBalance(table.address);
+    val result = table.sendAny(from, body, { value: minimum + grams("1"), bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    expect(result).toHaveSuccessfulTx<ReturnExcessesBack>({ from: table.address, to: from });
+    val balanceAfter = testing.getAccountBalance(table.address);
+    expect(balanceAfter + storageFeeOf(result, table.address) >= balanceBefore).toBeTrue();
+}
+
+fun GameTable.snapshot(self): TableSnapshot {
+    return {
+        upkeep: self.getUpkeepState(),
+        version: self.getVersion(),
+        config: self.getConfig(),
+        tableWallet: self.getTableWallet(),
+        ledger: self.getLedger(),
+        balances: self.getBalances(),
+        seats: self.getSeats(),
+        round: self.getRound(),
+        shoe: self.getShoe(),
+        withdrawsInFlight: self.getWithdrawsInFlight(),
+    };
+}
+
+// The NextCards cell of a list of card values, first card first.
+fun nextCardsOf(values: array<int>): cell {
+    var bits = beginCell();
+    var index = 0;
+    while (index < values.size()) {
+        bits.storeUint(values.get(index), 6);
+        index += 1;
+    }
+    while (index < MAX_NEXT_CARDS) {
+        bits.storeUint(0, 6);
+        index += 1;
+    }
+    return NextCards {
+        count: values.size(),
+        values: bits.endCell().beginParse() as bits192,
+    }.toCell() as cell;
+}
+
+// Sets the next-card queue of `table` to `values`, in the order of the draws.
+fun queueCards(table: TestGameTable, values: array<int>) {
+    val body = SetNextCards { cards: nextCardsOf(values) as Cell<NextCards> }.toCell();
+    expect(
+        table.sendAny(maintainer().address, body, { value: grams("1"), bounce: true }),
+    ).toHaveSuccessfulTx({ to: table.address });
+}
+
+// The event ids of the events that `from` sent, in the order of the transactions and of the
+// sends in each transaction.
+fun eventIdsOf(result: SendResultList, from: address): array<int> {
+    var ids: array<int> = [];
+    var txIndex = 0;
+    while (txIndex < result.size()) {
+        val externals = result.at(txIndex).externals;
+        var index = 0;
+        while (index < externals.size()) {
+            val event = (externals.get(index) as Cell<
+                TlbMessage<RemainingBitsAndRefs, TlbExternalOutMessageInfo>,
+            >).load();
+            if (event.info.src == from) {
+                ids.push(event.loadBody().preloadUint(32));
+            }
+            index += 1;
+        }
+        txIndex += 1;
+    }
+    return ids;
+}
+
+// The bodies of all events T that `from` sent, in the order of `eventIdsOf`.
+fun eventsOf<T>(result: SendResultList, from: address): array<T> {
+    val prefix = reflect.serializationPrefixOf<T>().0;
+    var events: array<T> = [];
+    var txIndex = 0;
+    while (txIndex < result.size()) {
+        val externals = result.at(txIndex).externals;
+        var index = 0;
+        while (index < externals.size()) {
+            val event = (externals.get(index) as Cell<
+                TlbMessage<RemainingBitsAndRefs, TlbExternalOutMessageInfo>,
+            >).load();
+            val body = event.loadBody();
+            if (event.info.src == from && body.preloadUint(32) == prefix) {
+                events.push(T.fromSlice(body));
+            }
+            index += 1;
+        }
+        txIndex += 1;
+    }
+    return events;
+}
+
+// The gate cards of each RoundStarted event that `from` sent in `result`, in the order of the draws.
+fun gatesOf(result: SendResultList, from: address): array<int> {
+    val started = eventsOf<RoundStarted>(result, from);
+    var gates: array<int> = [];
+    var index = 0;
+    while (index < started.size()) {
+        gates.push(started.get(index).gate1);
+        gates.push(started.get(index).gate2);
+        index += 1;
+    }
+    return gates;
+}
+
+fun appendAll(mutate to: array<int>, values: array<int>) {
+    var index = 0;
+    while (index < values.size()) {
+        to.push(values.get(index));
+        index += 1;
+    }
+}

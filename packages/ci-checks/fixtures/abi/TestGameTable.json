@@ -1,0 +1,1235 @@
+{
+  "abi_schema_version": "1.0",
+  "contract_name": "TestGameTable",
+  "unique_types": [
+    {
+      "kind": "void"
+    },
+    {
+      "kind": "int"
+    },
+    {
+      "kind": "slice"
+    },
+    {
+      "kind": "cell"
+    },
+    {
+      "kind": "builder"
+    },
+    {
+      "kind": "bool"
+    },
+    {
+      "kind": "coins"
+    },
+    {
+      "kind": "address"
+    },
+    {
+      "kind": "intN",
+      "n": 32
+    },
+    {
+      "kind": "uintN",
+      "n": 32
+    },
+    {
+      "kind": "intN",
+      "n": 64
+    },
+    {
+      "kind": "uintN",
+      "n": 64
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "Join"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "Leave"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "Shoot"
+    },
+    {
+      "kind": "EnumRef",
+      "enum_name": "Choice"
+    },
+    {
+      "kind": "uintN",
+      "n": 1
+    },
+    {
+      "kind": "nullable",
+      "inner_ty_idx": 15
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "Pass"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "Timeout"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "SetNextCards"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "NextCards"
+    },
+    {
+      "kind": "uintN",
+      "n": 8
+    },
+    {
+      "kind": "bitsN",
+      "n": 192
+    },
+    {
+      "kind": "cellOf",
+      "inner_ty_idx": 21
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "TestTableStorage"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "TableConfig"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "Version"
+    },
+    {
+      "kind": "uintN",
+      "n": 16
+    },
+    {
+      "kind": "cellOf",
+      "inner_ty_idx": 26
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "Ledger"
+    },
+    {
+      "kind": "addressOpt"
+    },
+    {
+      "kind": "mapKV",
+      "key_ty_idx": 7,
+      "value_ty_idx": 6
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "InFlightWithdraw"
+    },
+    {
+      "kind": "mapKV",
+      "key_ty_idx": 11,
+      "value_ty_idx": 33
+    },
+    {
+      "kind": "cellOf",
+      "inner_ty_idx": 30
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "GameState"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "Seat"
+    },
+    {
+      "kind": "uintN",
+      "n": 2
+    },
+    {
+      "kind": "mapKV",
+      "key_ty_idx": 9,
+      "value_ty_idx": 37
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "Turn"
+    },
+    {
+      "kind": "nullable",
+      "inner_ty_idx": 40,
+      "stack_type_id": 130,
+      "stack_width": 5
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "Shoe"
+    },
+    {
+      "kind": "uintN",
+      "n": 208
+    },
+    {
+      "kind": "cellOf",
+      "inner_ty_idx": 36
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "SeatAdded"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "SeatRemoved"
+    },
+    {
+      "kind": "EnumRef",
+      "enum_name": "SeatRemovedReason"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "TurnSkipped"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "UpkeepState"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "RoundStarted"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "BalanceChanged"
+    },
+    {
+      "kind": "EnumRef",
+      "enum_name": "BalanceChangedReason"
+    },
+    {
+      "kind": "uintN",
+      "n": 3
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "PotChanged"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "PotEnded"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "RoundEnded"
+    },
+    {
+      "kind": "EnumRef",
+      "enum_name": "Outcome"
+    },
+    {
+      "kind": "nullable",
+      "inner_ty_idx": 22
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "ReturnExcessesBack"
+    },
+    {
+      "kind": "tensor",
+      "items_ty_idx": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "LedgerView"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "RoundView"
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "TurnView"
+    },
+    {
+      "kind": "nullable",
+      "inner_ty_idx": 63,
+      "stack_type_id": 135,
+      "stack_width": 6
+    },
+    {
+      "kind": "StructRef",
+      "struct_name": "ShoeView"
+    }
+  ],
+  "struct_instantiations": [],
+  "alias_instantiations": [],
+  "declarations": [
+    {
+      "kind": "struct",
+      "name": "LedgerView",
+      "ty_idx": 61,
+      "fields": [
+        {
+          "name": "pot",
+          "ty_idx": 6
+        },
+        {
+          "name": "acceptedTotal",
+          "ty_idx": 6
+        },
+        {
+          "name": "withdrawnTotal",
+          "ty_idx": 6
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "TurnView",
+      "ty_idx": 63,
+      "fields": [
+        {
+          "name": "seatKey",
+          "ty_idx": 9
+        },
+        {
+          "name": "player",
+          "ty_idx": 7
+        },
+        {
+          "name": "gate1",
+          "ty_idx": 22
+        },
+        {
+          "name": "gate2",
+          "ty_idx": 22
+        },
+        {
+          "name": "deadline",
+          "ty_idx": 9
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "RoundView",
+      "ty_idx": 62,
+      "fields": [
+        {
+          "name": "roundId",
+          "ty_idx": 11
+        },
+        {
+          "name": "turn",
+          "ty_idx": 64
+        },
+        {
+          "name": "cursor",
+          "ty_idx": 9
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "ShoeView",
+      "ty_idx": 65,
+      "fields": [
+        {
+          "name": "cardsLeft",
+          "ty_idx": 28
+        },
+        {
+          "name": "fullSize",
+          "ty_idx": 28
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "Join",
+      "ty_idx": 12,
+      "prefix": {
+        "prefix_num": 2287171561,
+        "prefix_len": 32
+      },
+      "fields": []
+    },
+    {
+      "kind": "struct",
+      "name": "Leave",
+      "ty_idx": 13,
+      "prefix": {
+        "prefix_num": 1517400020,
+        "prefix_len": 32
+      },
+      "fields": []
+    },
+    {
+      "kind": "struct",
+      "name": "Shoot",
+      "ty_idx": 14,
+      "prefix": {
+        "prefix_num": 2978337722,
+        "prefix_len": 32
+      },
+      "fields": [
+        {
+          "name": "bet",
+          "ty_idx": 6
+        },
+        {
+          "name": "choice",
+          "ty_idx": 17
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "Pass",
+      "ty_idx": 18,
+      "prefix": {
+        "prefix_num": 1849850650,
+        "prefix_len": 32
+      },
+      "fields": []
+    },
+    {
+      "kind": "struct",
+      "name": "Timeout",
+      "ty_idx": 19,
+      "prefix": {
+        "prefix_num": 1325157390,
+        "prefix_len": 32
+      },
+      "fields": [
+        {
+          "name": "roundId",
+          "ty_idx": 11
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "UpkeepState",
+      "ty_idx": 49,
+      "prefix": {
+        "prefix_num": 2764476629,
+        "prefix_len": 32
+      },
+      "fields": [
+        {
+          "name": "roundId",
+          "ty_idx": 11
+        },
+        {
+          "name": "playerOnTurn",
+          "ty_idx": 31
+        },
+        {
+          "name": "turnDeadline",
+          "ty_idx": 9
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "SeatAdded",
+      "ty_idx": 45,
+      "prefix": {
+        "prefix_num": 1156810678,
+        "prefix_len": 32
+      },
+      "fields": [
+        {
+          "name": "player",
+          "ty_idx": 7
+        },
+        {
+          "name": "seatKey",
+          "ty_idx": 9
+        }
+      ]
+    },
+    {
+      "kind": "enum",
+      "name": "SeatRemovedReason",
+      "ty_idx": 47,
+      "encoded_as_ty_idx": 38,
+      "members": [
+        {
+          "name": "Leave",
+          "value": "0"
+        },
+        {
+          "name": "ShortTurn",
+          "value": "1"
+        },
+        {
+          "name": "Timeout",
+          "value": "2"
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "SeatRemoved",
+      "ty_idx": 46,
+      "prefix": {
+        "prefix_num": 850056175,
+        "prefix_len": 32
+      },
+      "fields": [
+        {
+          "name": "player",
+          "ty_idx": 7
+        },
+        {
+          "name": "reason",
+          "ty_idx": 47
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "TurnSkipped",
+      "ty_idx": 48,
+      "prefix": {
+        "prefix_num": 553903020,
+        "prefix_len": 32
+      },
+      "fields": [
+        {
+          "name": "player",
+          "ty_idx": 7
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "RoundStarted",
+      "ty_idx": 50,
+      "prefix": {
+        "prefix_num": 1587456657,
+        "prefix_len": 32
+      },
+      "fields": [
+        {
+          "name": "roundId",
+          "ty_idx": 11
+        },
+        {
+          "name": "player",
+          "ty_idx": 7
+        },
+        {
+          "name": "gate1",
+          "ty_idx": 22
+        },
+        {
+          "name": "gate2",
+          "ty_idx": 22
+        }
+      ]
+    },
+    {
+      "kind": "enum",
+      "name": "BalanceChangedReason",
+      "ty_idx": 52,
+      "encoded_as_ty_idx": 53,
+      "members": [
+        {
+          "name": "Deposit",
+          "value": "0"
+        },
+        {
+          "name": "Blind",
+          "value": "1"
+        },
+        {
+          "name": "Result",
+          "value": "2"
+        },
+        {
+          "name": "Withdraw",
+          "value": "3"
+        },
+        {
+          "name": "WithdrawReturned",
+          "value": "4"
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "BalanceChanged",
+      "ty_idx": 51,
+      "prefix": {
+        "prefix_num": 3722632532,
+        "prefix_len": 32
+      },
+      "fields": [
+        {
+          "name": "player",
+          "ty_idx": 7
+        },
+        {
+          "name": "balance",
+          "ty_idx": 6
+        },
+        {
+          "name": "reason",
+          "ty_idx": 52
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "PotChanged",
+      "ty_idx": 54,
+      "prefix": {
+        "prefix_num": 8184889,
+        "prefix_len": 32
+      },
+      "fields": [
+        {
+          "name": "pot",
+          "ty_idx": 6
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "PotEnded",
+      "ty_idx": 55,
+      "prefix": {
+        "prefix_num": 2334675234,
+        "prefix_len": 32
+      },
+      "fields": [
+        {
+          "name": "pot",
+          "ty_idx": 6
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "RoundEnded",
+      "ty_idx": 56,
+      "prefix": {
+        "prefix_num": 663526176,
+        "prefix_len": 32
+      },
+      "fields": [
+        {
+          "name": "roundId",
+          "ty_idx": 11
+        },
+        {
+          "name": "player",
+          "ty_idx": 7
+        },
+        {
+          "name": "outcome",
+          "ty_idx": 57
+        },
+        {
+          "name": "thirdCard",
+          "ty_idx": 58
+        },
+        {
+          "name": "choice",
+          "ty_idx": 17
+        },
+        {
+          "name": "bet",
+          "ty_idx": 6
+        },
+        {
+          "name": "amount",
+          "ty_idx": 6
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "Shoe",
+      "ty_idx": 42,
+      "fields": [
+        {
+          "name": "cardsLeft",
+          "ty_idx": 28
+        },
+        {
+          "name": "counts",
+          "ty_idx": 43
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "InFlightWithdraw",
+      "ty_idx": 33,
+      "fields": [
+        {
+          "name": "player",
+          "ty_idx": 7
+        },
+        {
+          "name": "amount",
+          "ty_idx": 6
+        },
+        {
+          "name": "sentAt",
+          "ty_idx": 9
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "Ledger",
+      "ty_idx": 30,
+      "fields": [
+        {
+          "name": "tableWallet",
+          "ty_idx": 31
+        },
+        {
+          "name": "balances",
+          "ty_idx": 32
+        },
+        {
+          "name": "pot",
+          "ty_idx": 6
+        },
+        {
+          "name": "acceptedTotal",
+          "ty_idx": 6
+        },
+        {
+          "name": "withdrawnTotal",
+          "ty_idx": 6
+        },
+        {
+          "name": "nextQueryId",
+          "ty_idx": 11
+        },
+        {
+          "name": "withdrawsInFlight",
+          "ty_idx": 34
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "Seat",
+      "ty_idx": 37,
+      "fields": [
+        {
+          "name": "player",
+          "ty_idx": 7
+        },
+        {
+          "name": "paid",
+          "ty_idx": 5
+        },
+        {
+          "name": "pendingSkip",
+          "ty_idx": 5
+        },
+        {
+          "name": "timeoutCount",
+          "ty_idx": 38
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "Turn",
+      "ty_idx": 40,
+      "fields": [
+        {
+          "name": "seatKey",
+          "ty_idx": 9
+        },
+        {
+          "name": "gate1",
+          "ty_idx": 22
+        },
+        {
+          "name": "gate2",
+          "ty_idx": 22
+        },
+        {
+          "name": "deadline",
+          "ty_idx": 9
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "GameState",
+      "ty_idx": 36,
+      "fields": [
+        {
+          "name": "seats",
+          "ty_idx": 39
+        },
+        {
+          "name": "nextSeatKey",
+          "ty_idx": 9
+        },
+        {
+          "name": "cursor",
+          "ty_idx": 9
+        },
+        {
+          "name": "roundId",
+          "ty_idx": 11
+        },
+        {
+          "name": "turn",
+          "ty_idx": 41
+        },
+        {
+          "name": "shoe",
+          "ty_idx": 42
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "Version",
+      "ty_idx": 27,
+      "fields": [
+        {
+          "name": "major",
+          "ty_idx": 28
+        },
+        {
+          "name": "minor",
+          "ty_idx": 28
+        },
+        {
+          "name": "patch",
+          "ty_idx": 28
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "TableConfig",
+      "ty_idx": 26,
+      "fields": [
+        {
+          "name": "version",
+          "ty_idx": 27
+        },
+        {
+          "name": "jettonMaster",
+          "ty_idx": 7
+        },
+        {
+          "name": "maintainer",
+          "ty_idx": 7
+        },
+        {
+          "name": "blind",
+          "ty_idx": 6
+        },
+        {
+          "name": "turnTime",
+          "ty_idx": 9
+        },
+        {
+          "name": "deckCount",
+          "ty_idx": 22
+        },
+        {
+          "name": "minPlayers",
+          "ty_idx": 22
+        },
+        {
+          "name": "maxSeats",
+          "ty_idx": 22
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "NextCards",
+      "ty_idx": 21,
+      "fields": [
+        {
+          "name": "count",
+          "ty_idx": 22
+        },
+        {
+          "name": "values",
+          "ty_idx": 23
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "SetNextCards",
+      "ty_idx": 20,
+      "prefix": {
+        "prefix_num": 744453694,
+        "prefix_len": 32
+      },
+      "fields": [
+        {
+          "name": "cards",
+          "ty_idx": 24
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "TestTableStorage",
+      "ty_idx": 25,
+      "fields": [
+        {
+          "name": "config",
+          "ty_idx": 29
+        },
+        {
+          "name": "ledger",
+          "ty_idx": 35
+        },
+        {
+          "name": "game",
+          "ty_idx": 44
+        },
+        {
+          "name": "nextCards",
+          "ty_idx": 3
+        }
+      ]
+    },
+    {
+      "kind": "enum",
+      "name": "Choice",
+      "ty_idx": 15,
+      "encoded_as_ty_idx": 16,
+      "members": [
+        {
+          "name": "Low",
+          "value": "0"
+        },
+        {
+          "name": "High",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "kind": "enum",
+      "name": "Outcome",
+      "ty_idx": 57,
+      "encoded_as_ty_idx": 53,
+      "members": [
+        {
+          "name": "Adjacent",
+          "value": "0"
+        },
+        {
+          "name": "Win",
+          "value": "1"
+        },
+        {
+          "name": "Lose",
+          "value": "2"
+        },
+        {
+          "name": "Post",
+          "value": "3"
+        },
+        {
+          "name": "SameRank",
+          "value": "4"
+        },
+        {
+          "name": "Pass",
+          "value": "5"
+        },
+        {
+          "name": "Timeout",
+          "value": "6"
+        },
+        {
+          "name": "Leave",
+          "value": "7"
+        }
+      ]
+    },
+    {
+      "kind": "struct",
+      "name": "ReturnExcessesBack",
+      "ty_idx": 59,
+      "prefix": {
+        "prefix_num": 3576854235,
+        "prefix_len": 32
+      },
+      "fields": [
+        {
+          "name": "queryId",
+          "ty_idx": 11
+        }
+      ]
+    }
+  ],
+  "incoming_messages": [
+    {
+      "body_ty_idx": 12
+    },
+    {
+      "body_ty_idx": 13
+    },
+    {
+      "body_ty_idx": 14
+    },
+    {
+      "body_ty_idx": 18
+    },
+    {
+      "body_ty_idx": 19
+    },
+    {
+      "body_ty_idx": 20
+    }
+  ],
+  "incoming_external": [],
+  "outgoing_messages": [
+    {
+      "body_ty_idx": 59
+    }
+  ],
+  "emitted_events": [
+    {
+      "body_ty_idx": 45
+    },
+    {
+      "body_ty_idx": 46
+    },
+    {
+      "body_ty_idx": 48
+    },
+    {
+      "body_ty_idx": 49
+    },
+    {
+      "body_ty_idx": 50
+    },
+    {
+      "body_ty_idx": 51
+    },
+    {
+      "body_ty_idx": 54
+    },
+    {
+      "body_ty_idx": 55
+    },
+    {
+      "body_ty_idx": 56
+    }
+  ],
+  "storage": {
+    "storage_ty_idx": 25
+  },
+  "get_methods": [
+    {
+      "tvm_method_id": 128504,
+      "name": "get_upkeep_state",
+      "parameters": [],
+      "return_ty_idx": 49
+    },
+    {
+      "tvm_method_id": 82320,
+      "name": "get_version",
+      "parameters": [],
+      "return_ty_idx": 60
+    },
+    {
+      "tvm_method_id": 103798,
+      "name": "get_config",
+      "parameters": [],
+      "return_ty_idx": 26
+    },
+    {
+      "tvm_method_id": 126656,
+      "name": "get_table_wallet",
+      "parameters": [],
+      "return_ty_idx": 31
+    },
+    {
+      "tvm_method_id": 85689,
+      "name": "get_ledger",
+      "parameters": [],
+      "return_ty_idx": 61
+    },
+    {
+      "tvm_method_id": 87878,
+      "name": "get_balances",
+      "parameters": [],
+      "return_ty_idx": 32
+    },
+    {
+      "tvm_method_id": 130343,
+      "name": "get_balance",
+      "parameters": [
+        {
+          "name": "player",
+          "ty_idx": 7
+        }
+      ],
+      "return_ty_idx": 6
+    },
+    {
+      "tvm_method_id": 85065,
+      "name": "get_seats",
+      "parameters": [],
+      "return_ty_idx": 39
+    },
+    {
+      "tvm_method_id": 106366,
+      "name": "get_round",
+      "parameters": [],
+      "return_ty_idx": 62
+    },
+    {
+      "tvm_method_id": 98207,
+      "name": "get_shoe",
+      "parameters": [],
+      "return_ty_idx": 65
+    },
+    {
+      "tvm_method_id": 123834,
+      "name": "get_withdraws_in_flight",
+      "parameters": [],
+      "return_ty_idx": 34
+    }
+  ],
+  "thrown_errors": [
+    {
+      "kind": "enum_member",
+      "name": "TableError.DeckCount",
+      "err_code": 1000
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.MinPlayers",
+      "err_code": 1001
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.MaxSeats",
+      "err_code": 1002
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.MinAboveMax",
+      "err_code": 1003
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.NotEnoughTon",
+      "err_code": 1100
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.AlreadySeated",
+      "err_code": 1200
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.NotSeated",
+      "err_code": 1201
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.TableFull",
+      "err_code": 1202
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.NoTurn",
+      "err_code": 1300
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.NotOnTurn",
+      "err_code": 1301
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.TurnExpired",
+      "err_code": 1302
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.TurnNotExpired",
+      "err_code": 1303
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.WrongRoundId",
+      "err_code": 1304
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.NotMaintainer",
+      "err_code": 1305
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.BetBelowBlind",
+      "err_code": 1400
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.BetAbovePot",
+      "err_code": 1401
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.BalanceTooLow",
+      "err_code": 1402
+    },
+    {
+      "kind": "enum_member",
+      "name": "TableError.ChoiceMissing",
+      "err_code": 1403
+    },
+    {
+      "kind": "enum_member",
+      "name": "TestTableError.QueueTooLong",
+      "err_code": 1700
+    },
+    {
+      "kind": "enum_member",
+      "name": "TestTableError.CardValue",
+      "err_code": 1701
+    },
+    {
+      "kind": "enum_member",
+      "name": "TestTableError.NotInShoe",
+      "err_code": 1702
+    },
+    {
+      "kind": "plain_int",
+      "err_code": 65535
+    }
+  ],
+  "compiler_name": "tolk",
+  "compiler_version": "1.5.0"
+}

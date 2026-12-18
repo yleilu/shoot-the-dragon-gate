@@ -1,0 +1,18 @@
+{
+  "name": "shoot-the-dragon-gate",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "packageManager": "bun@1.4.5",
+  "scripts": {
+    "intent-check": "bun run packages/ci-checks/src/intent-check.ts",
+    "source-check": "bun run packages/ci-checks/src/source-search.ts",
+    "abi-check": "bun run packages/ci-checks/src/abi-diff.ts",
+    "coverage-check": "bun run packages/ci-checks/src/coverage.ts",
+    "mutation-report": "bun run packages/ci-checks/src/mutation.ts",
+    "checks:test": "bun test packages/ci-checks",
+    "typecheck": "tsc --noEmit -p packages/ci-checks"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

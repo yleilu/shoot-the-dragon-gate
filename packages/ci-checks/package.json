@@ -1,0 +1,8 @@
+{
+  "name": "@stdg/ci-checks",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/bun": "1.4.5"
+  }
+}

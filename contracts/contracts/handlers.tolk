@@ -1,0 +1,187 @@
+// One function for each message, and the dispatch.
+import "events"
+import "fees"
+import "ledger"
+import "rules"
+import "seats"
+import "shoe"
+import "table-config"
+import "table-errors"
+import "table-messages"
+import "table-storage"
+
+// Checks in the order of table.md, Message checks. A Join seats only the sender.
+fun handleJoin(
+    in: TableInMessage,
+    mutate state: TableState,
+    mutate sourceState: cell?,
+    pick: DrawPick,
+) {
+    assert (state.game.seatKeyOf(in.senderAddress) == null) throw TableError.AlreadySeated as int;
+    assert (state.game.seatCount() < state.config.maxSeats) throw TableError.TableFull as int;
+    requireTon(in, MIN_TON_JOIN);
+    val seatKey = state.game.addSeat(in.senderAddress);
+    emitSeatAdded(in.senderAddress, seatKey);
+    if (state.game.turn == null && state.game.seatCount() == state.config.minPlayers) {
+        advanceTurn(mutate state, mutate sourceState, pick);
+    }
+    returnExcess(in.senderAddress, in.valueCoins);
+}
+
+// Checks in the order of table.md, Message checks. A Leave moves no money. A Leave from the
+// player on turn is a Pass, then a Leave, as one step. The pot check runs after it.
+fun handleLeave(
+    in: TableInMessage,
+    mutate state: TableState,
+    mutate sourceState: cell?,
+    pick: DrawPick,
+) {
+    val seatKey = state.game.seatKeyOf(in.senderAddress);
+    assert (seatKey != null) throw TableError.NotSeated as int;
+    requireTon(in, MIN_TON_LEAVE);
+    val onTurn = state.game.turn != null && state.game.turn.seatKey == seatKey!;
+    if (onTurn) {
+        state.game.turn = null;
+        emitRoundEnded(state.game.roundId, in.senderAddress, Outcome.Leave);
+    }
+    state.game.removeSeat(seatKey!);
+    emitSeatRemoved(in.senderAddress, SeatRemovedReason.Leave);
+    if (onTurn) {
+        state.game.runPotCheck(state.ledger.pot, state.config.blind);
+        emitUpkeepState(state.game.upkeepState());
+        advanceTurn(mutate state, mutate sourceState, pick);
+    }
+    returnExcess(in.senderAddress, in.valueCoins);
+}
+
+// Checks in the order of table.md, Message checks. Then the effects of a Shoot.
+fun handleShoot(
+    in: TableInMessage,
+    mutate state: TableState,
+    mutate sourceState: cell?,
+    pick: DrawPick,
+) {
+    assert (state.game.turn != null) throw TableError.NoTurn as int;
+    val turn = state.game.turn;
+    var seat = state.game.seats.mustGet(turn.seatKey);
+    assert (seat.player == in.senderAddress) throw TableError.NotOnTurn as int;
+    assert (blockchain.now() < turn.deadline) throw TableError.TurnExpired as int;
+    val msg = Shoot.fromSlice(in.body);
+    assert (msg.bet >= state.config.blind) throw TableError.BetBelowBlind as int;
+    assert (msg.bet <= state.ledger.pot) throw TableError.BetAbovePot as int;
+    val balance = state.ledger.balanceOf(seat.player);
+    val worstLoss = worstLossFactor(turn.gate1, turn.gate2) * msg.bet;
+    assert (balance >= worstLoss) throw TableError.BalanceTooLow as int;
+    val equalRanks = rankOf(turn.gate1) == rankOf(turn.gate2);
+    assert (!equalRanks || msg.choice != null) throw TableError.ChoiceMissing as int;
+    requireTon(in, MIN_TON_SHOOT);
+
+    val third = state.game.shoe.draw(mutate sourceState, pick);
+    val result = shootResult(turn.gate1, turn.gate2, third, msg.choice, msg.bet);
+    // payFromPot gets only an amount above 0, so it never stores a balance of 0.
+    if (result.toPot >= 0) {
+        state.ledger.payToPot(seat.player, result.toPot);
+    } else {
+        state.ledger.payFromPot(seat.player, -result.toPot);
+    }
+    emitBalanceChanged(
+        seat.player,
+        state.ledger.balanceOf(seat.player),
+        BalanceChangedReason.Result,
+    );
+    emitPotChanged(state.ledger.pot);
+    seat.timeoutCount = 0;
+    state.game.seats.set(turn.seatKey, seat);
+    state.game.turn = null;
+    emitRoundEnded(
+        state.game.roundId,
+        seat.player,
+        result.outcome,
+        third,
+        equalRanks ? msg.choice : null, // the table ignores the choice when the ranks differ
+        msg.bet,
+        abs(result.toPot),
+    );
+    state.game.runPotCheck(state.ledger.pot, state.config.blind);
+    emitUpkeepState(state.game.upkeepState());
+    advanceTurn(mutate state, mutate sourceState, pick);
+    returnExcess(in.senderAddress, in.valueCoins);
+}
+
+// Checks in the order of table.md, Message checks. A Pass moves no money.
+fun handlePass(
+    in: TableInMessage,
+    mutate state: TableState,
+    mutate sourceState: cell?,
+    pick: DrawPick,
+) {
+    assert (state.game.turn != null) throw TableError.NoTurn as int;
+    val turn = state.game.turn;
+    var seat = state.game.seats.mustGet(turn.seatKey);
+    assert (seat.player == in.senderAddress) throw TableError.NotOnTurn as int;
+    assert (blockchain.now() < turn.deadline) throw TableError.TurnExpired as int;
+    requireTon(in, MIN_TON_PASS);
+
+    seat.timeoutCount = 0;
+    state.game.seats.set(turn.seatKey, seat);
+    state.game.turn = null;
+    emitRoundEnded(state.game.roundId, seat.player, Outcome.Pass);
+    state.game.runPotCheck(state.ledger.pot, state.config.blind);
+    emitUpkeepState(state.game.upkeepState());
+    advanceTurn(mutate state, mutate sourceState, pick);
+    returnExcess(in.senderAddress, in.valueCoins);
+}
+
+// Checks in the order of table.md, Message checks. A Timeout moves no money. It acts on the
+// player on turn, and its excess goes to the maintainer.
+fun handleTimeout(
+    in: TableInMessage,
+    mutate state: TableState,
+    mutate sourceState: cell?,
+    pick: DrawPick,
+) {
+    assert (in.senderAddress == state.config.maintainer) throw TableError.NotMaintainer as int;
+    val msg = Timeout.fromSlice(in.body);
+    val turn = state.game.turn;
+    assert (turn != null && msg.roundId == state.game.roundId) throw TableError.WrongRoundId as int;
+    assert (blockchain.now() >= turn.deadline) throw TableError.TurnNotExpired as int;
+    requireTon(in, MIN_TON_TIMEOUT);
+
+    var seat = state.game.seats.mustGet(turn.seatKey);
+    seat.timeoutCount += 1;
+    state.game.turn = null;
+    emitRoundEnded(state.game.roundId, seat.player, Outcome.Timeout);
+    // The second Timeout in a row removes the seat, so the stored count is never above 1.
+    if (seat.timeoutCount >= 2) {
+        state.game.removeSeat(turn.seatKey);
+        emitSeatRemoved(seat.player, SeatRemovedReason.Timeout);
+    } else {
+        state.game.seats.set(turn.seatKey, seat);
+    }
+    state.game.runPotCheck(state.ledger.pot, state.config.blind);
+    emitUpkeepState(state.game.upkeepState());
+    advanceTurn(mutate state, mutate sourceState, pick);
+    returnExcess(in.senderAddress, in.valueCoins);
+}
+
+// Runs the start check, then calls the handler of the message. An unknown opcode throws 0xFFFF.
+fun dispatchTableMessage(
+    in: TableInMessage,
+    mutate state: TableState,
+    mutate sourceState: cell?,
+    pick: DrawPick,
+) {
+    state.config.check(); // also the first message of a deploy, with an empty body
+    if (in.body.isEmpty()) {
+        return; // a TON top-up for the storage fee
+    }
+    val msg = lazy TableMessage.fromSlice(in.body);
+    match (msg) {
+        Join => handleJoin(in, mutate state, mutate sourceState, pick),
+        Leave => handleLeave(in, mutate state, mutate sourceState, pick),
+        Shoot => handleShoot(in, mutate state, mutate sourceState, pick),
+        Pass => handlePass(in, mutate state, mutate sourceState, pick),
+        Timeout => handleTimeout(in, mutate state, mutate sourceState, pick),
+        else => throw 0xFFFF,
+    }
+}

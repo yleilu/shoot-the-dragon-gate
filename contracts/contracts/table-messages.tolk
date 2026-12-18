@@ -36,3 +36,9 @@ struct (0xa4c690d5) UpkeepState {
     playerOnTurn: address? // null when no turn waits
     turnDeadline: uint32   // 0 when no turn waits
 }
+
+// Sent when a Join succeeds.
+struct (0x44f387b6) SeatAdded {
+    player: address
+    seatKey: uint32
+}

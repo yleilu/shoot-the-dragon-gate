@@ -3,12 +3,16 @@ import "@acton/fmt"
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
+import "@acton/tlb/maybe"
+import "@acton/types/message"
+import "@acton/types/transaction"
 import "@contracts/getters"
 import "@contracts/shoe"
 import "@contracts/table-messages"
 import "@contracts/table-storage"
 import "@wrappers/GameTable.gen"
 import "@wrappers/TestGameTable.gen"
+import "@jetton/contracts/messages"
 
 const TEST_SEED = 20261218
 const TEST_BLIND = 100
@@ -158,4 +162,41 @@ fun TestGameTable.snapshot(self): TableSnapshot {
         shoe: self.getShoe(),
         withdrawsInFlight: self.getWithdrawsInFlight(),
     };
+}
+
+// The storage fee that the transaction of `account` in `result` paid. 0 when it paid none.
+fun storageFeeOf(result: SendResultList, account: address): coins {
+    val tx = result.findTransaction({ to: account });
+    expect(tx).toBeNotNull();
+    val description = tx!.description.load();
+    if (description is TlbTransOrd) {
+        val storage = description.storagePh;
+        if (storage is TlbJust<TlbTrStoragePhase>) {
+            return storage.value.storageFeesCollected;
+        }
+    }
+    return 0;
+}
+
+// table#3, the minimum TON. Each handler test calls this helper with the body of its message.
+// The message with 1 nanoton less than `minimum` fails with 1100 and changes nothing. Then the
+// same message with exactly `minimum` succeeds, so the check is active and not a constant failure.
+fun expectTonFloor(table: TestGameTable, from: address, body: cell, minimum: int) {
+    val before = table.snapshot();
+    val low = table.sendAny(from, body, { value: minimum - 1, bounce: true });
+    expect(low).toHaveFailedTx({ to: table.address, exitCode: 1100 });
+    expect(table.snapshot()).toEqual(before);
+    val exact = table.sendAny(from, body, { value: minimum, bounce: true });
+    expect(exact).toHaveSuccessfulTx({ to: table.address });
+}
+
+// table#3, the excess return. The accepted message returns its excess to `from` with
+// ReturnExcessesBack. The table balance is not less than before, less the storage fee.
+fun expectExcessReturned(table: TestGameTable, from: address, body: cell, minimum: int) {
+    val balanceBefore = testing.getAccountBalance(table.address);
+    val result = table.sendAny(from, body, { value: minimum + grams("1"), bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    expect(result).toHaveSuccessfulTx<ReturnExcessesBack>({ from: table.address, to: from });
+    val balanceAfter = testing.getAccountBalance(table.address);
+    expect(balanceAfter + storageFeeOf(result, table.address) >= balanceBefore).toBeTrue();
 }

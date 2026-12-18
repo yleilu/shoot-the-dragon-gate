@@ -1,18 +1,28 @@
 // One function for each message, and the dispatch.
+import "events"
+import "fees"
+import "seats"
 import "shoe"
 import "table-config"
+import "table-errors"
 import "table-messages"
 import "table-storage"
 
+// Checks in the order of table.md, Message checks. A Join seats only the sender.
 fun handleJoin(
     in: TableInMessage,
     mutate state: TableState,
     mutate sourceState: cell?,
     pick: DrawPick,
 ) {
-    // WIP not final: docs/specs/contracts/table.md Message checks, tracked in M1 — placeholder, the task of this message replaces it
-    throw 0xFFFF;
-    // WIP end: docs/specs/contracts/table.md Message checks
+    assert (state.game.seatKeyOf(in.senderAddress) == null) throw TableError.AlreadySeated as int;
+    assert (state.game.seatCount() < state.config.maxSeats) throw TableError.TableFull as int;
+    requireTon(in, MIN_TON_JOIN);
+    val seatKey = state.game.addSeat(in.senderAddress);
+    emitSeatAdded(in.senderAddress, seatKey);
+    // WIP not final: docs/specs/contracts/table.md Message checks, Join effect, tracked in M1 — a Join starts no turn when the seats reach the minimum players, Task 14 adds the turn start
+    // WIP end: docs/specs/contracts/table.md Message checks, Join effect
+    returnExcess(in.senderAddress, in.valueCoins);
 }
 
 fun handleLeave(

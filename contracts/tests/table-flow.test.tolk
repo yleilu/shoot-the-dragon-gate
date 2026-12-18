@@ -1,8 +1,10 @@
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
+import "@contracts/fees"
 import "@contracts/seats"
 import "@contracts/shoe"
+import "@contracts/table-messages"
 import "@contracts/table-storage"
 import "@wrappers/GameTable.gen"
 import "@wrappers/TestGameTable.gen"
@@ -131,4 +133,56 @@ get fun `test table-flow#7 a direct deploy with a minimum of 2 and a maximum of 
     expect(
         full.deploy(maintainer().address, { value: grams("1") }),
     ).toHaveSuccessfulTx({ to: full.address });
+}
+
+get fun `test table-flow#1 a Join from A seats A`() {
+    val table = deployTestTable({ minPlayers: 3 });
+    val a = player(1).address;
+    val result = table.sendJoin(a, { value: MIN_TON_JOIN, bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    val seats = table.getSeats();
+    expect(seats).toHaveLength(1);
+    expect(seats.mustGet(1).player == a).toBeTrue();
+    val event = expectEvent<SeatAdded>(result, table.address);
+    expect(event.player == a).toBeTrue();
+    expect(event.seatKey).toEqual(1);
+}
+
+get fun `test table-flow#1 a Join seats only the sender, whatever the body holds`() {
+    val table = deployTestTable({ minPlayers: 3 });
+    val a = player(1).address;
+    val b = player(2).address;
+    val body = beginCell().storeUint(0x885377e9, 32).storeAddress(b).endCell();
+    val result = table.sendAny(a, body, { value: MIN_TON_JOIN, bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    val seats = table.getSeats();
+    expect(seats).toHaveLength(1);
+    expect(seats.mustGet(1).player == a).toBeTrue();
+}
+
+get fun `test table-flow#1 a Join from a seated player fails with 1200 and changes nothing`() {
+    val table = deployTestTable({ minPlayers: 3 });
+    val a = player(1).address;
+    expect(table.sendJoin(a, { value: MIN_TON_JOIN, bounce: true })).toHaveSuccessfulTx({
+        to: table.address,
+    });
+    val before = table.snapshot();
+    val result = table.sendJoin(a, { value: MIN_TON_JOIN, bounce: true });
+    expect(result).toHaveFailedTx({ to: table.address, exitCode: 1200 });
+    expect(table.snapshot()).toEqual(before);
+}
+
+get fun `test table-flow#7 a Join when the seats equal the maximum fails with 1202 and changes nothing`() {
+    val table = deployTestTable({ minPlayers: 2, maxSeats: 3 });
+    var i = 1;
+    while (i <= 3) {
+        expect(
+            table.sendJoin(player(i).address, { value: MIN_TON_JOIN, bounce: true }),
+        ).toHaveSuccessfulTx({ to: table.address });
+        i += 1;
+    }
+    val before = table.snapshot();
+    val result = table.sendJoin(player(4).address, { value: MIN_TON_JOIN, bounce: true });
+    expect(result).toHaveFailedTx({ to: table.address, exitCode: 1202 });
+    expect(table.snapshot()).toEqual(before);
 }

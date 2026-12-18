@@ -1,8 +1,10 @@
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
+import "@contracts/fees"
 import "@contracts/getters"
 import "@contracts/ledger"
+import "@contracts/table-messages"
 import "@contracts/table-storage"
 import "@wrappers/GameTable.gen"
 import "@wrappers/TestGameTable.gen"
@@ -127,4 +129,18 @@ get fun `test table#1 each getter returns the deploy data`() {
     expect(upkeep.roundId).toEqual(0);
     expect(upkeep.playerOnTurn == null).toBeTrue();
     expect(upkeep.turnDeadline).toEqual(0);
+}
+
+fun joinBody(): cell {
+    return Join {}.toCell();
+}
+
+get fun `test table#3 a Join with 1 nanoton less than its minimum fails with 1100 and changes nothing`() {
+    val table = deployTestTable({ minPlayers: 3 });
+    expectTonFloor(table, player(1).address, joinBody(), MIN_TON_JOIN);
+}
+
+get fun `test table#3 an accepted Join returns the excess to the payer with ReturnExcessesBack`() {
+    val table = deployTestTable({ minPlayers: 3 });
+    expectExcessReturned(table, player(1).address, joinBody(), MIN_TON_JOIN);
 }

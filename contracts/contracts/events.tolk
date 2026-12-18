@@ -17,3 +17,14 @@ fun GameState.upkeepState(self): UpkeepState {
         turnDeadline: self.turn.deadline,
     };
 }
+
+fun emitSeatAdded(player: address, seatKey: uint32) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: SeatAdded {
+            player: player,
+            seatKey: seatKey,
+        },
+    });
+    event.send(SEND_MODE_REGULAR);
+}

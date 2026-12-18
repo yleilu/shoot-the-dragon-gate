@@ -23,6 +23,20 @@ describe('source search', () => {
     expect(findTestCodeInGameTable(entry)).toEqual([`${fixtures}/contracts-alias/shared/test-cards.tolk`]);
   });
 
+  test('test-table#1 the search skips @stdlib and @acton imports', () => {
+    expect(findTestCodeInGameTable(`${fixtures}/contracts-alias-ok/contracts/GameTable.tolk`)).toEqual([]);
+  });
+
+  test('test-table#1 the search fails when the alias acton does not map to .acton', () => {
+    const entry = `${fixtures}/contracts-alias-bad/contracts/GameTable.tolk`;
+    expect(() => findTestCodeInGameTable(entry)).toThrow('the alias @acton maps to contracts, not to the library');
+  });
+
+  test('test-table#1 the search fails when the alias stdlib maps to a folder', () => {
+    const entry = `${fixtures}/contracts-stdlib-bad/contracts/GameTable.tolk`;
+    expect(() => findTestCodeInGameTable(entry)).toThrow('the alias @stdlib maps to shared, not to the library');
+  });
+
   test('test-table#1 an import that does not resolve throws', () => {
     const missing = `${fixtures}/contracts-unresolved/contracts/GameTable.tolk`;
     expect(() => findTestCodeInGameTable(missing)).toThrow('missing-file');

@@ -7,7 +7,12 @@ const IMPORT_LINE = /^\s*import\s+"([^"]+)"/gm;
 const ALLOWED_FOLDERS = new Set(['contracts', 'apps', 'packages', 'docs']);
 
 // Library code outside the contracts of the repo. The walk does not read these imports.
-const LIBRARY_ALIASES = new Set(['stdlib', 'acton']);
+// Each alias maps to the folder that Acton.toml must give it. `stdlib` is a compiler alias:
+// Acton.toml must map no folder to it.
+const LIBRARY_ALIASES = new Map<string, string | null>([
+  ['stdlib', null],
+  ['acton', '.acton']
+]);
 
 // Reads the `[import-mappings]` table of Acton.toml. A missing file gives no mappings.
 const readMappings = (contractsDir: string): Map<string, string> => {
@@ -41,6 +46,11 @@ const resolveImport = (
     const [alias = '', ...rest] = specifier.slice(1).split('/');
     const folder = mappings.get(alias);
     if (LIBRARY_ALIASES.has(alias)) {
+      if (folder !== undefined && folder !== LIBRARY_ALIASES.get(alias)) {
+        throw new Error(
+          `Import "${specifier}" in ${file}: the alias @${alias} maps to ${folder}, not to the library`
+        );
+      }
       return null;
     }
     if (folder === undefined) {
@@ -62,8 +72,9 @@ const resolveImport = (
  *
  * The search follows each `import` line, relative or alias. The contracts folder is the parent
  * of the folder that holds the entry file. It holds Acton.toml, whose `[import-mappings]` give the
- * alias folders. The aliases `@stdlib` and `@acton` are library code and the search skips them.
- * @throws When an import has an unknown alias or names a file that does not exist.
+ * alias folders. The aliases `@stdlib` and `@acton` are library code and the search skips them,
+ * unless Acton.toml maps `acton` to a folder other than `.acton`, or maps `stdlib` to any folder.
+ * @throws When an import has an unknown alias, a library alias that maps to the wrong folder or names a file that does not exist.
  *
  * @param contractFile - The entry file, for example `contracts/contracts/GameTable.tolk`.
  * @returns Each file that holds `SetNextCards`, `NextCards` or `queuePick`.

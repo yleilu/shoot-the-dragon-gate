@@ -34,3 +34,9 @@ test('testing#5 the coverage check fails on a report with lines but no branch of
   expect(coverage).toEqual({ lines: { hit: 100, total: 100 }, branches: { hit: 0, total: 0 } });
   expect(checkCoverage(coverage)).toEqual(['The report holds no branch of a game contract']);
 });
+
+test('testing#5 the coverage check fails on an unknown branch outcome kind', () => {
+  expect(() => readCoverage(readFixture('unknown-kind.txt'), REPO_ROOT)).toThrow(
+    'Unknown branch outcome kind "maybe" in /repo/contracts/contracts/Game.tolk:30'
+  );
+});

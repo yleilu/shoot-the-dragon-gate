@@ -24,9 +24,10 @@ const MIN_LINE_PERCENT = 100;
 const MIN_BRANCH_PERCENT = 90;
 
 const FILE_HEADER = /^File: (.+)$/;
-const CODE_LINE = /^\s*\d+ ([✓✗]) \|/;
+const CODE_LINE = /^\s*(\d+) ([✓✗]) \|/;
 const BRANCH_FIELD = / branches:(.*)$/;
-const OUTCOME = /\b(true|false|throw|continue)=(\d+)/g;
+const OUTCOME = /\b(\w+)=(\d+)/g;
+const KNOWN_KINDS = new Set(['true', 'false', 'throw', 'continue']);
 
 /**
  * Counts the lines and the branches of the game contracts in a text report.
@@ -38,6 +39,7 @@ const OUTCOME = /\b(true|false|throw|continue)=(\d+)/g;
  */
 export const readCoverage = (text: string, repoRoot: string): Coverage => {
   let counting = false;
+  let file = '';
   let linesHit = 0;
   let linesTotal = 0;
   let branchesHit = 0;
@@ -46,7 +48,8 @@ export const readCoverage = (text: string, repoRoot: string): Coverage => {
   for (const row of text.split('\n')) {
     const header = FILE_HEADER.exec(row);
     if (header?.[1] !== undefined) {
-      counting = relative(repoRoot, header[1]).startsWith(GAME_CONTRACTS_DIR);
+      file = header[1];
+      counting = relative(repoRoot, file).startsWith(GAME_CONTRACTS_DIR);
       continue;
     }
 
@@ -56,7 +59,7 @@ export const readCoverage = (text: string, repoRoot: string): Coverage => {
     }
 
     linesTotal += 1;
-    if (code[1] === '✓') {
+    if (code[2] === '✓') {
       linesHit += 1;
     }
 
@@ -67,6 +70,9 @@ export const readCoverage = (text: string, repoRoot: string): Coverage => {
 
     const hitByKind = new Map<string, boolean>();
     for (const [, kind = '', count = '0'] of branchField.matchAll(OUTCOME)) {
+      if (!KNOWN_KINDS.has(kind)) {
+        throw new Error(`Unknown branch outcome kind "${kind}" in ${file}:${code[1] ?? ''}`);
+      }
       hitByKind.set(kind, (hitByKind.get(kind) ?? false) || Number(count) > 0);
     }
 
@@ -109,7 +115,13 @@ if (import.meta.main) {
   }
 
   const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
-  const coverage = readCoverage(readFileSync(reportPath, 'utf8'), repoRoot);
+  let coverage: Coverage;
+  try {
+    coverage = readCoverage(readFileSync(reportPath, 'utf8'), repoRoot);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(2);
+  }
   const summary = (ratio: Ratio): string => `${ratio.hit}/${ratio.total} (${percent(ratio).toFixed(2)}%)`;
   console.log(`Lines: ${summary(coverage.lines)}, branches: ${summary(coverage.branches)}`);
   const messages = checkCoverage(coverage);

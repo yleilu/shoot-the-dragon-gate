@@ -1,0 +1,2 @@
+{"event": "session_started", "session_id": "m1-gametable", "contract_id": "GameTable", "source_path": "contracts/GameTable.tolk", "selected_ids": [1], "created_at": "2026-12-18T18:08:04.042352+00:00"}
+{"event": "session_finished", "session_id": "m1-gametable", "total_mutants": 105, "killed": 90, "compile_errors": 5, "timed_out": 0, "mutation_score": 90.0, "minimum_percent": null, "threshold_failed": false, "exit_code": 0, "finished_at": "2026-12-18T18:08:14.921106+00:00"}

@@ -31,3 +31,41 @@ test('testing#5 the mutation report floors the share, so 89.96% never prints as 
   expect(checkMutation(session.share)).toBe(false);
   expect(formatMutationReport(session)).toBe('GameTable: 89.9% killed (2249/2500)');
 });
+
+test('testing#5 the mutation report fails when the session_finished line is missing', () => {
+  expect(() => readMutationSession(readFixture('no-finished.jsonl'))).toThrow('session_finished');
+});
+
+test('testing#5 the mutation report fails when a count is missing', () => {
+  expect(() => readMutationSession(readFixture('missing-count.jsonl'))).toThrow('survived');
+});
+
+test('testing#5 the mutation report fails on a session with 0 mutants', () => {
+  expect(() => readMutationSession(readFixture('zero-mutants.jsonl'))).toThrow('0 mutants');
+});
+
+const runCli = (...args: string[]): { exitCode: number; stderr: string } => {
+  const result = Bun.spawnSync(['bun', fileURLToPath(new URL('./mutation.ts', import.meta.url)), ...args], {
+    stdout: 'pipe',
+    stderr: 'pipe'
+  });
+  return { exitCode: result.exitCode, stderr: result.stderr.toString() };
+};
+
+const fixturePath = (name: string): string =>
+  fileURLToPath(new URL(`../fixtures/mutation/${name}`, import.meta.url));
+
+test('testing#5 mutation-report --gate exits 1 below 90% and 0 at 90%', () => {
+  expect(runCli('--gate', fixturePath('score-89.jsonl')).exitCode).toBe(1);
+  expect(runCli('--gate', fixturePath('score-90.jsonl')).exitCode).toBe(0);
+});
+
+test('testing#5 mutation-report without --gate exits 0 below 90%', () => {
+  expect(runCli(fixturePath('score-89.jsonl')).exitCode).toBe(0);
+});
+
+test('testing#5 mutation-report exits 2 on a session that it rejects', () => {
+  const result = runCli('--gate', fixturePath('zero-mutants.jsonl'));
+  expect(result.exitCode).toBe(2);
+  expect(result.stderr).toContain('0 mutants');
+});

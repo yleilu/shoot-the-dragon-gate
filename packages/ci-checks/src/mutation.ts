@@ -39,13 +39,21 @@ export const readMutationSession = (jsonl: string): MutationSession => {
     throw new Error('The session file lacks a session_started line or a session_finished line');
   }
 
-  const killed = finished.killed ?? 0;
-  const total = killed + (finished.survived ?? 0) + (finished.timed_out ?? 0);
+  const { killed, survived, timed_out: timedOut } = finished;
+  if (killed === undefined || survived === undefined || timedOut === undefined) {
+    throw new Error('The session_finished line lacks a count: killed, survived and timed_out must all be present');
+  }
+
+  const total = killed + survived + timedOut;
+  if (total === 0) {
+    throw new Error('The session has 0 mutants, so the mutation gate proves nothing');
+  }
+
   return {
     contract: started.contract_id,
     killed,
     total,
-    share: total === 0 ? 0 : (killed / total) * 100
+    share: (killed / total) * 100
   };
 };
 
@@ -79,7 +87,14 @@ if (import.meta.main) {
     process.exit(2);
   }
 
-  const session = readMutationSession(readFileSync(sessionPath, 'utf8'));
+  let session: MutationSession;
+  try {
+    session = readMutationSession(readFileSync(sessionPath, 'utf8'));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(2);
+  }
+
   console.log(formatMutationReport(session));
   process.exit(gate && !checkMutation(session.share) ? 1 : 0);
 }

@@ -23,6 +23,17 @@ depends = []
 src = "contracts/TestGameTable.tolk"
 depends = []
 
+[contracts.JettonMinter]
+src = "jetton/contracts/JettonMinter.tolk"
+depends = ["JettonWallet"]
+
+[contracts.JettonWallet]
+src = "jetton/contracts/JettonWallet.tolk"
+depends = []
+
+[test]
+exclude = ["jetton/**"]
+
 [test.fuzz]
 seed = 20261218
 
@@ -34,6 +45,7 @@ ignore = []
 acton = ".acton"
 contracts = "contracts"
 gen = "gen"
+jetton = "jetton"
 tests = "tests"
 wrappers = "wrappers"
 

@@ -51,7 +51,7 @@ Annotated Code:
  47 ✓ |     hit();    | hits:5
  48 ✓ |     hit();    | hits:5
  49 ✓ |     hit();    | hits:5
- 50 ✓ |     hit();    | hits:5
+ 50 ✓ |     hit();    | hits:5 branches:site0 true=1 false=1
  51 ✓ |     hit();    | hits:5
  52 ✓ |     hit();    | hits:5
  53 ✓ |     hit();    | hits:5

@@ -7,6 +7,7 @@
 // site of the line has a count above 0.
 import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export interface Ratio {
   readonly hit: number;
@@ -89,6 +90,9 @@ const percent = (ratio: Ratio): number => (ratio.total === 0 ? 100 : (ratio.hit 
  */
 export const checkCoverage = (coverage: Coverage): string[] => [
   ...(coverage.lines.total === 0 ? ['The report holds no line of a game contract'] : []),
+  ...(coverage.lines.total > 0 && coverage.branches.total === 0
+    ? ['The report holds no branch of a game contract']
+    : []),
   ...(percent(coverage.lines) < MIN_LINE_PERCENT
     ? [`Line coverage is ${percent(coverage.lines).toFixed(1)}%, below ${MIN_LINE_PERCENT}%`]
     : []),
@@ -104,7 +108,7 @@ if (import.meta.main) {
     process.exit(2);
   }
 
-  const repoRoot = new URL('../../..', import.meta.url).pathname;
+  const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
   const coverage = readCoverage(readFileSync(reportPath, 'utf8'), repoRoot);
   const summary = (ratio: Ratio): string => `${ratio.hit}/${ratio.total} (${percent(ratio).toFixed(2)}%)`;
   console.log(`Lines: ${summary(coverage.lines)}, branches: ${summary(coverage.branches)}`);

@@ -25,6 +25,12 @@ test('testing#5 the coverage check passes with 100% line coverage and 90% branch
 test('testing#5 the coverage check ignores a report line of a file in contracts/jetton', () => {
   const coverage = readCoverage(readFixture('jetton-gap.txt'), REPO_ROOT);
   expect(coverage.lines).toEqual({ hit: 100, total: 100 });
-  expect(coverage.branches).toEqual({ hit: 0, total: 0 });
+  expect(coverage.branches).toEqual({ hit: 2, total: 2 });
   expect(checkCoverage(coverage)).toEqual([]);
+});
+
+test('testing#5 the coverage check fails on a report with lines but no branch of a game contract', () => {
+  const coverage = readCoverage(readFixture('branch-0.txt'), REPO_ROOT);
+  expect(coverage).toEqual({ lines: { hit: 100, total: 100 }, branches: { hit: 0, total: 0 } });
+  expect(checkCoverage(coverage)).toEqual(['The report holds no branch of a game contract']);
 });

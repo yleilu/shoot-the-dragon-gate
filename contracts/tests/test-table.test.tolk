@@ -272,7 +272,8 @@ get fun `test test-table#1 the same game on GameTable and TestGameTable with an 
         step += 1;
     }
     val test = loadWorldWithTwinAt(path, game.address, newTestTable({}));
-    // Only the TestGameTable code has the queue getter, so this shows that the account runs it.
+    // queueOf reads the account data, not a getter. An empty queue shows the data swap took effect:
+    // code and data change in one stateInit assignment.
     expect(queueOf(test).hash()).toEqual(createEmptyCell().hash());
     testing.setRandomSeed(PARITY_SEED);
     expect(test.parityView()).toEqual(views.get(0));

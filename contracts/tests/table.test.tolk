@@ -1,7 +1,6 @@
 import "@stdlib/reflection"
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
-import "@acton/testing/bench"
 import "@acton/testing/expect"
 import "@acton/types/transaction"
 import "@contracts/fees"

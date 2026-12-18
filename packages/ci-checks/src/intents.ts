@@ -10,6 +10,7 @@ export interface SpecIntents {
  * Reads the numbered items of the `### Intent` block of a spec.
  *
  * @param specPath - Path of the spec file.
+ * @throws When the spec has no `### Intent` heading, or the block has no numbered item.
  * @returns The spec name (file name with no folder and no `.md`) and one `<spec>#<n>` id per item.
  */
 export const readIntents = (specPath: string): SpecIntents => {
@@ -17,7 +18,7 @@ export const readIntents = (specPath: string): SpecIntents => {
   const lines = readFileSync(specPath, 'utf8').split('\n');
   const start = lines.findIndex((line) => line.trim() === '### Intent');
   if (start === -1) {
-    return { spec, ids: [] };
+    throw new Error(`Spec ${specPath} has no \`### Intent\` heading`);
   }
 
   const rest = lines.slice(start + 1);
@@ -27,6 +28,10 @@ export const readIntents = (specPath: string): SpecIntents => {
     .map((line) => /^(\d+)\.\s/.exec(line))
     .filter((match): match is RegExpExecArray => match !== null)
     .map((match) => `${spec}#${match[1]}`);
+
+  if (ids.length === 0) {
+    throw new Error(`Spec ${specPath} has no numbered item in its Intent block`);
+  }
 
   return { spec, ids };
 };

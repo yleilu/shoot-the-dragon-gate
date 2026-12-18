@@ -130,3 +130,22 @@ fun emitTableWalletSet(wallet: address) {
     });
     event.send(SEND_MODE_REGULAR);
 }
+
+fun emitDepositAccepted(player: address, amount: coins) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: DepositAccepted {
+            player: player,
+            amount: amount,
+        },
+    });
+    event.send(SEND_MODE_REGULAR);
+}
+
+fun emitStrayJettons(amount: coins) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: StrayJettons { amount: amount },
+    });
+    event.send(SEND_MODE_REGULAR);
+}

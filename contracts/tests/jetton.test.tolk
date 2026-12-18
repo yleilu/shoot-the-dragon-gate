@@ -9,12 +9,8 @@ import "@wrappers/GameTable.gen"
 import "@wrappers/JettonMinter.gen"
 import "@wrappers/TestGameTable.gen"
 import "@jetton/contracts/messages"
+import "@tests/helpers/money-setup"
 import "@tests/helpers/table-setup"
-
-// The table wallet that the jetton master gives for `table`.
-fun walletOf(table: address): address {
-    return jettonMinter().getWalletAddress(table);
-}
 
 get fun `test jetton#1 after the deploy get_table_wallet returns the wallet that the jetton master gives for the table`() {
     val test = deployTestTable({});

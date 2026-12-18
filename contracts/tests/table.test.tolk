@@ -66,6 +66,19 @@ get fun `test table#1 a balance of 0 has no map entry`() {
     expect(ledger.pot).toEqual(300);
 }
 
+get fun `test table#1 a credit adds to the balance and to acceptedTotal, and a credit of 0 adds no map entry`() {
+    val a = testing.treasury("a").address;
+    val b = testing.treasury("b").address;
+    var ledger = emptyLedger();
+    ledger.credit(a, 300);
+    ledger.credit(a, 200);
+    ledger.credit(b, 0);
+    expect(ledger.balanceOf(a)).toEqual(500);
+    expect(ledger.balances.exists(b)).toBeFalse();
+    expect(ledger.acceptedTotal).toEqual(500);
+    expect(sumOfBalances(ledger, [a, b]) + ledger.pot).toEqual(ledger.acceptedTotal);
+}
+
 fun expectNewTable(round: RoundView, ledger: LedgerView, seats: map<uint32, Seat>, shoe: ShoeView) {
     expect(round.roundId).toEqual(0);
     expect(round.turn == null).toBeTrue();
@@ -90,26 +103,14 @@ get fun `test table#1 a message with an unknown opcode fails with 0xFFFF and cha
     expect(table.snapshot()).toEqual(before);
 }
 
-// WIP not final: docs/specs/contracts/table.md Message checks, tracked in M2 — placeholder test: Tasks 11 and 14 replace it with the deposit and withdraw tests
-get fun `test table#1 a Withdraw and a transfer notification fail with 0xFFFF and change nothing while no handler exists`() {
+// WIP not final: docs/specs/contracts/table.md Message checks, tracked in M2 — placeholder test: Task 14 replaces it with the withdraw tests
+get fun `test table#1 a Withdraw fails with 0xFFFF and changes nothing while no handler exists`() {
     val table = deployTestTable({});
     val before = table.snapshot();
-    val withdraw: cell = Withdraw { amount: TEST_BLIND }.toCell();
-    val notification: cell = TransferNotificationForRecipient {
-        queryId: 0,
-        jettonAmount: TEST_BLIND,
-        transferInitiator: player(1).address,
-        forwardPayload: beginCell().storeUint(0, 1).endCell().beginParse(),
-    }.toCell();
-    val bodies = [withdraw, notification];
-    var index = 0;
-    while (index < bodies.size()) {
-        val body = bodies.get(index);
-        val result = table.sendAny(player(1).address, body, { value: grams("1"), bounce: true });
-        expect(result).toHaveFailedTx({ to: table.address, exitCode: 0xFFFF });
-        expect(table.snapshot()).toEqual(before);
-        index += 1;
-    }
+    val body: cell = Withdraw { amount: TEST_BLIND }.toCell();
+    val result = table.sendAny(player(1).address, body, { value: grams("1"), bounce: true });
+    expect(result).toHaveFailedTx({ to: table.address, exitCode: 0xFFFF });
+    expect(table.snapshot()).toEqual(before);
 }
 
 // WIP end: docs/specs/contracts/table.md Message checks

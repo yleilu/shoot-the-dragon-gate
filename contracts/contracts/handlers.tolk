@@ -42,17 +42,30 @@ fun handleResponseWalletAddress(
     returnExcess(in.senderAddress, in.valueCoins);
 }
 
-// WIP not final: docs/specs/contracts/table.md Message checks, tracked in M2 — placeholder: no deposit yet, Task 11 replaces it
+// Checks in the order of table.md, Message checks. A null table wallet also fails the check.
+// After the check, nothing throws: the notification has no bounce (contracts/jetton.md,
+// Deposit). The table reads no field of the forward payload.
 fun handleTransferNotification(
     in: TableInMessage,
     mutate state: TableState,
     mutate sourceState: cell?,
     pick: DrawPick,
 ) {
-    throw 0xFFFF;
+    val tableWallet = state.ledger.tableWallet;
+    assert (
+        tableWallet != null && in.senderAddress == tableWallet
+    ) throw TableError.NotTableWallet as int;
+    val msg = TransferNotificationForRecipient.fromSlice(in.body);
+    if (msg.transferInitiator == null) {
+        emitStrayJettons(msg.jettonAmount); // a mint: the jettons are stray
+        return;
+    }
+    val player = msg.transferInitiator;
+    state.ledger.credit(player, msg.jettonAmount);
+    emitDepositAccepted(player, msg.jettonAmount);
+    emitBalanceChanged(player, state.ledger.balanceOf(player), BalanceChangedReason.Deposit);
+    returnExcess(player, in.valueCoins);
 }
-
-// WIP end: docs/specs/contracts/table.md Message checks
 
 // WIP not final: docs/specs/contracts/table.md Message checks, tracked in M2 — placeholder: no withdraw yet, Task 14 replaces it
 fun handleWithdraw(

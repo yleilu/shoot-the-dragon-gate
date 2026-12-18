@@ -122,3 +122,14 @@ struct (0x278c9b20) RoundEnded {
 struct (0x38d51734) TableWalletSet {
     wallet: address
 }
+
+// Sent when the table credits a deposit.
+struct (0x722cb1a0) DepositAccepted {
+    player: address
+    amount: coins
+}
+
+// Sent when a notification from the table wallet has no transfer initiator.
+struct (0x55c40ab3) StrayJettons {
+    amount: coins
+}

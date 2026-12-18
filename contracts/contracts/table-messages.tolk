@@ -54,3 +54,31 @@ struct (0x32aad3ef) SeatRemoved {
     player: address
     reason: SeatRemovedReason
 }
+
+// Sent when the table draws the gate cards.
+struct (0x5e9eaa91) RoundStarted {
+    roundId: uint64
+    player: address
+    gate1: uint8
+    gate2: uint8
+}
+
+enum BalanceChangedReason {
+    Deposit = 0
+    Blind = 1
+    Result = 2
+    Withdraw = 3
+    WithdrawReturned = 4
+}
+
+// Sent when a player balance changes.
+struct (0xdde2dd54) BalanceChanged {
+    player: address
+    balance: coins
+    reason: BalanceChangedReason
+}
+
+// Sent when the pot changes.
+struct (0x007ce439) PotChanged {
+    pot: coins
+}

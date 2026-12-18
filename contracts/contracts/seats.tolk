@@ -1,4 +1,9 @@
-// The seat order and the pot check. The seat order is the order of the keys of `seats`.
+// The seat order, the pot check and the turn advance. The seat order is the order of the keys
+// of `seats`.
+import "events"
+import "ledger"
+import "shoe"
+import "table-messages"
 import "table-storage"
 
 // The key of the seat of a player, found with a scan of the seats. Null when the player has no seat.
@@ -70,4 +75,60 @@ fun GameState.seatAfterCursor(self): uint32? {
 // The pot check. The pot plus the blinds still due is less than seatCount * blind.
 fun potCheckEnds(pot: coins, seatCount: int, paidCount: int, blind: coins): bool {
     return pot + (seatCount - paidCount) * blind < seatCount * blind;
+}
+
+// The turn advance (contracts/table.md, Turn advance). Sends the UpkeepState event when the
+// upkeep values change.
+fun advanceTurn(mutate state: TableState, mutate sourceState: cell?, pick: DrawPick) {
+    val upkeepBefore = state.game.upkeepState().toCell().hash();
+    var game = state.game;
+    while (true) {
+        // Step 1.
+        if (game.seatCount() < state.config.minPlayers) {
+            game.turn = null;
+            break;
+        }
+        // Step 2. The seat count is at least the minimum players, so a seat exists.
+        val seatKey = game.seatAfterCursor()!;
+        game.cursor = seatKey;
+        var seat = game.seats.mustGet(seatKey);
+        // WIP not final: docs/specs/contracts/table.md Turn advance steps 3 and 4, tracked in M1 — no short turn: step 5 runs for each balance, and a balance below one blind throws at the blind move, Task 22 adds the skip and the seat removal
+        // Step 5.
+        seat.pendingSkip = false;
+        if (!seat.paid) {
+            state.ledger.payToPot(seat.player, state.config.blind);
+            seat.paid = true;
+            emitBalanceChanged(
+                seat.player,
+                state.ledger.balanceOf(seat.player),
+                BalanceChangedReason.Blind,
+            );
+            emitPotChanged(state.ledger.pot);
+        }
+        game.seats.set(seatKey, seat);
+        // WIP end: docs/specs/contracts/table.md Turn advance steps 3 and 4
+        // Step 6.
+        if (game.shoe.needsReshuffle(state.config.deckCount)) {
+            game.shoe = Shoe.full(state.config.deckCount);
+        }
+        val gate1 = game.shoe.draw(mutate sourceState, pick);
+        val gate2 = game.shoe.draw(mutate sourceState, pick);
+        game.roundId += 1;
+        emitRoundStarted(game.roundId, seat.player, gate1, gate2);
+        // WIP not final: docs/specs/contracts/table.md Turn advance step 7, tracked in M1 — step 8 runs for each gate pair, so adjacent gate ranks do not end the round, Task 15 adds the round end and the pot check
+        // Step 8.
+        game.turn = {
+            seatKey: seatKey,
+            gate1: gate1,
+            gate2: gate2,
+            deadline: blockchain.now() + state.config.turnTime,
+        };
+        // WIP end: docs/specs/contracts/table.md Turn advance step 7
+        break;
+    }
+    state.game = game;
+    val upkeep = game.upkeepState();
+    if (upkeep.toCell().hash() != upkeepBefore) {
+        emitUpkeepState(upkeep);
+    }
 }

@@ -1,3 +1,4 @@
+import "@stdlib/reflection"
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
@@ -234,4 +235,78 @@ get fun `test table-flow#7 a SetNextCards to a table with a minimum of 1 player 
     expect(
         good.sendAny(player(1).address, body, { value: grams("1"), bounce: true }),
     ).toHaveSuccessfulTx({ to: good.address });
+}
+
+// Joins the players p1 to pN, in this order. Each Join must succeed.
+fun joinPlayers(table: TestGameTable, count: int): SendResultList {
+    var result = table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    var i = 2;
+    while (i <= count) {
+        result = table.sendJoin(player(i).address, { value: MIN_TON_JOIN, bounce: true });
+        expect(result).toHaveSuccessfulTx({ to: table.address });
+        i += 1;
+    }
+    return result;
+}
+
+get fun `test table-flow#7 no turn starts below the minimum players`() {
+    val table = deployTestTable({ minPlayers: 3 });
+    joinPlayers(table, 2);
+    val round = table.getRound();
+    expect(round.turn == null).toBeTrue();
+    expect(round.roundId).toEqual(0);
+    expect(table.getLedger().pot).toEqual(0);
+}
+
+get fun `test table-flow#7 a Join that reaches the minimum starts the turn of the first player`() {
+    val table = deployTestTable({ minPlayers: 3 });
+    queueCards(table, [2, 9]);
+    joinPlayers(table, 3);
+    val round = table.getRound();
+    expect(round.roundId).toEqual(1);
+    expect(round.turn != null).toBeTrue();
+    expect(round.turn!.seatKey).toEqual(1);
+    expect(round.turn!.player == player(1).address).toBeTrue();
+    expect(round.cursor).toEqual(1);
+    val upkeep = table.getUpkeepState();
+    expect(upkeep.roundId).toEqual(1);
+    expect(upkeep.playerOnTurn! == player(1).address).toBeTrue();
+    expect(upkeep.turnDeadline).toEqual(round.turn!.deadline);
+}
+
+get fun `test table-flow#2 the first turn charges one blind before the gate cards`() {
+    val table = deployTestTable({ minPlayers: 2 });
+    queueCards(table, [2, 9]);
+    val result = joinPlayers(table, 2);
+    val p1 = player(1).address;
+    expect(table.getBalance(p1)).toEqual(10 * TEST_BLIND - TEST_BLIND);
+    expect(table.getBalance(player(2).address)).toEqual(10 * TEST_BLIND);
+    expect(table.getLedger().pot).toEqual(TEST_BLIND);
+    val seats = table.getSeats();
+    expect(seats.mustGet(1).paid).toBeTrue();
+    expect(seats.mustGet(2).paid).toBeFalse();
+    val turn = table.getRound().turn!;
+    expect(turn.gate1).toEqual(2);
+    expect(turn.gate2).toEqual(9);
+    // The blind moves before the draw of the gate cards.
+    expect(eventIdsOf(result, table.address)).toEqual(
+        [
+            reflect.serializationPrefixOf<SeatAdded>().0,
+            reflect.serializationPrefixOf<BalanceChanged>().0,
+            reflect.serializationPrefixOf<PotChanged>().0,
+            reflect.serializationPrefixOf<RoundStarted>().0,
+            reflect.serializationPrefixOf<UpkeepState>().0,
+        ],
+    );
+    val balance = expectEvent<BalanceChanged>(result, table.address);
+    expect(balance.player == p1).toBeTrue();
+    expect(balance.balance).toEqual(10 * TEST_BLIND - TEST_BLIND);
+    expect(balance.reason).toEqual(BalanceChangedReason.Blind);
+    expect(expectEvent<PotChanged>(result, table.address).pot).toEqual(TEST_BLIND);
+    val started = expectEvent<RoundStarted>(result, table.address);
+    expect(started.roundId).toEqual(1);
+    expect(started.player == p1).toBeTrue();
+    expect(started.gate1).toEqual(2);
+    expect(started.gate2).toEqual(9);
 }

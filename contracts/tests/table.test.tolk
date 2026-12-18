@@ -184,3 +184,16 @@ get fun `test table#3 an accepted SetNextCards returns the excess to the payer w
     val table = deployTestTable({});
     expectExcessReturned(table, player(1).address, setNextCardsBody(), MIN_TON_SET_NEXT_CARDS);
 }
+
+get fun `test table#2 the UpkeepState event equals get_upkeep_state`() {
+    val table = deployTestTable({ minPlayers: 2 });
+    queueCards(table, [2, 9]);
+    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    val result = table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    val event = expectEvent<UpkeepState>(result, table.address);
+    val upkeep = table.getUpkeepState();
+    expect(event).toEqual(upkeep);
+    // The values are those of a waiting turn, not of an empty table.
+    expect(upkeep.roundId).toEqual(1);
+    expect(upkeep.playerOnTurn! == player(1).address).toBeTrue();
+}

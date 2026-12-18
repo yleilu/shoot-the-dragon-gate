@@ -4,12 +4,14 @@ import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@acton/tlb/maybe"
+import "@acton/types/big_array"
 import "@acton/types/message"
 import "@acton/types/transaction"
 import "@contracts/getters"
 import "@contracts/shoe"
 import "@contracts/table-messages"
 import "@contracts/table-storage"
+import "@contracts/test-cards"
 import "@wrappers/GameTable.gen"
 import "@wrappers/TestGameTable.gen"
 import "@jetton/contracts/messages"
@@ -214,4 +216,52 @@ fun GameTable.snapshot(self): TableSnapshot {
         shoe: self.getShoe(),
         withdrawsInFlight: self.getWithdrawsInFlight(),
     };
+}
+
+// The NextCards cell of a list of card values, first card first.
+fun nextCardsOf(values: array<int>): cell {
+    var bits = beginCell();
+    var index = 0;
+    while (index < values.size()) {
+        bits.storeUint(values.get(index), 6);
+        index += 1;
+    }
+    while (index < MAX_NEXT_CARDS) {
+        bits.storeUint(0, 6);
+        index += 1;
+    }
+    return NextCards {
+        count: values.size(),
+        values: bits.endCell().beginParse() as bits192,
+    }.toCell() as cell;
+}
+
+// Sets the next-card queue of `table` to `values`, in the order of the draws.
+fun queueCards(table: TestGameTable, values: array<int>) {
+    val body = SetNextCards { cards: nextCardsOf(values) as Cell<NextCards> }.toCell();
+    expect(
+        table.sendAny(maintainer().address, body, { value: grams("1"), bounce: true }),
+    ).toHaveSuccessfulTx({ to: table.address });
+}
+
+// The event ids of the events that `from` sent, in the order of the transactions and of the
+// sends in each transaction.
+fun eventIdsOf(result: SendResultList, from: address): array<int> {
+    var ids: array<int> = [];
+    var txIndex = 0;
+    while (txIndex < result.size()) {
+        val externals = result.at(txIndex).externals;
+        var index = 0;
+        while (index < externals.size()) {
+            val event = (externals.get(index) as Cell<
+                TlbMessage<RemainingBitsAndRefs, TlbExternalOutMessageInfo>,
+            >).load();
+            if (event.info.src == from) {
+                ids.push(event.loadBody().preloadUint(32));
+            }
+            index += 1;
+        }
+        txIndex += 1;
+    }
+    return ids;
 }

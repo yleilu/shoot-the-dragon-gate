@@ -39,3 +39,44 @@ fun emitSeatRemoved(player: address, reason: SeatRemovedReason) {
     });
     event.send(SEND_MODE_REGULAR);
 }
+
+fun emitUpkeepState(upkeep: UpkeepState) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: upkeep,
+    });
+    event.send(SEND_MODE_REGULAR);
+}
+
+fun emitRoundStarted(roundId: int, player: address, gate1: int, gate2: int) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: RoundStarted {
+            roundId: roundId,
+            player: player,
+            gate1: gate1,
+            gate2: gate2,
+        },
+    });
+    event.send(SEND_MODE_REGULAR);
+}
+
+fun emitBalanceChanged(player: address, balance: coins, reason: BalanceChangedReason) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: BalanceChanged {
+            player: player,
+            balance: balance,
+            reason: reason,
+        },
+    });
+    event.send(SEND_MODE_REGULAR);
+}
+
+fun emitPotChanged(pot: coins) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: PotChanged { pot: pot },
+    });
+    event.send(SEND_MODE_REGULAR);
+}

@@ -9,24 +9,6 @@ import "@wrappers/GameTable.gen"
 import "@wrappers/TestGameTable.gen"
 import "@tests/helpers/table-setup"
 
-// The NextCards cell of a list of card values, first card first.
-fun nextCardsOf(values: array<int>): cell {
-    var bits = beginCell();
-    var index = 0;
-    while (index < values.size()) {
-        bits.storeUint(values.get(index), 6);
-        index += 1;
-    }
-    while (index < MAX_NEXT_CARDS) {
-        bits.storeUint(0, 6);
-        index += 1;
-    }
-    return NextCards {
-        count: values.size(),
-        values: bits.endCell().beginParse() as bits192,
-    }.toCell() as cell;
-}
-
 fun setNextCardsBody(values: array<int>): cell {
     return SetNextCards { cards: nextCardsOf(values) as Cell<NextCards> }.toCell();
 }

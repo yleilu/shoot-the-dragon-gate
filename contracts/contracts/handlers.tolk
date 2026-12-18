@@ -20,8 +20,9 @@ fun handleJoin(
     requireTon(in, MIN_TON_JOIN);
     val seatKey = state.game.addSeat(in.senderAddress);
     emitSeatAdded(in.senderAddress, seatKey);
-    // WIP not final: docs/specs/contracts/table.md Message checks, Join effect, tracked in M1 — a Join starts no turn when the seats reach the minimum players, Task 14 adds the turn start
-    // WIP end: docs/specs/contracts/table.md Message checks, Join effect
+    if (state.game.turn == null && state.game.seatCount() == state.config.minPlayers) {
+        advanceTurn(mutate state, mutate sourceState, pick);
+    }
     returnExcess(in.senderAddress, in.valueCoins);
 }
 

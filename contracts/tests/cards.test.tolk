@@ -184,3 +184,50 @@ get fun `test cards#1 a 1-deck table reshuffles before a round that starts with 
     expect(table.getRound().roundId).toEqual(15);
     expect(table.getShoe().cardsLeft).toEqual(50);
 }
+
+// The gate cards that GameTable draws when the Joins of p1 and p2 start round 1 and two Pass
+// messages start the next rounds. An adjacent re-deal adds one round each time.
+fun gatesAfterTwoPasses(seed: int): array<int> {
+    val table = deployGameTable({}, seed);
+    expect(
+        table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true }),
+    ).toHaveSuccessfulTx({ to: table.address });
+    var gates = gatesOf(
+        table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true }),
+        table.address,
+    );
+    var passes = 0;
+    while (passes < 2) {
+        val onTurn = table.getRound().turn!.player;
+        appendAll(
+            mutate gates,
+            gatesOf(table.sendPass(onTurn, { value: MIN_TON_PASS, bounce: true }), table.address),
+        );
+        passes += 1;
+    }
+    // Each round has one RoundStarted event.
+    expect(table.getRound().roundId).toEqual(gates.size() / 2);
+    return gates;
+}
+
+// The gates of the first 3 rounds of GameTable with the seed 42, from one recorded run.
+fun recordedGatesOfSeed42(): array<int> {
+    return [
+        26,
+        16,
+        28,
+        15,
+        48,
+        25,
+    ];
+}
+
+get fun `test cards#2 with a fixed seed GameTable draws the recorded card sequence`() {
+    expect(gatesAfterTwoPasses(42)).toEqual(recordedGatesOfSeed42());
+}
+
+get fun `test cards#2 with a different seed GameTable draws a different sequence`() {
+    val gates = gatesAfterTwoPasses(43);
+    expect(gates.size() >= 6).toBeTrue();
+    expect(gates).toNotEqual(recordedGatesOfSeed42());
+}

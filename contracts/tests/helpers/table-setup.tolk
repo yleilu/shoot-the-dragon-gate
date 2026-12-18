@@ -289,3 +289,24 @@ fun eventsOf<T>(result: SendResultList, from: address): array<T> {
     }
     return events;
 }
+
+// The gate cards of each RoundStarted event that `from` sent in `result`, in the order of the draws.
+fun gatesOf(result: SendResultList, from: address): array<int> {
+    val started = eventsOf<RoundStarted>(result, from);
+    var gates: array<int> = [];
+    var index = 0;
+    while (index < started.size()) {
+        gates.push(started.get(index).gate1);
+        gates.push(started.get(index).gate2);
+        index += 1;
+    }
+    return gates;
+}
+
+fun appendAll(mutate to: array<int>, values: array<int>) {
+    var index = 0;
+    while (index < values.size()) {
+        to.push(values.get(index));
+        index += 1;
+    }
+}

@@ -3,6 +3,7 @@ import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@acton/types/transaction"
 import "@contracts/fees"
+import "@contracts/rules"
 import "@contracts/shoe"
 import "@contracts/table-messages"
 import "@contracts/table-storage"
@@ -163,4 +164,154 @@ get fun `test test-table#2 a draw from the queue lowers cardsLeft by 1`() {
     ).toHaveSuccessfulTx({ to: table.address });
     expect(table.getShoe().cardsLeft).toEqual(52 - 5);
     expect(queueOf(table).hash()).toEqual(createEmptyCell().hash());
+}
+
+// The parity tests. A draw with random() reads the random seed of the transaction. TON makes
+// that seed from the block seed and the address of the account, and random.initialize() adds the
+// logical time of the transaction. GameTable and TestGameTable have different code, so they
+// have different addresses. So both games run at one address and from one world state: the
+// GameTable game runs first, then the test loads the saved world, puts the TestGameTable code
+// and data into the same account and runs the same game.
+
+const PARITY_SEED = 42
+
+// Saves the world state to `path` (build/ is ignored by git).
+fun saveWorld(path: string) {
+    expect(testing.saveSnapshot(path)).toBeTrue();
+}
+
+// Loads the world state of `path`. Then puts the code and the data of `twin` into the account at
+// `at`, with no transaction, and returns the TestGameTable at `at`.
+fun loadWorldWithTwinAt(path: string, at: address, twin: TestGameTable): TestGameTable {
+    expect(testing.loadSnapshot(path)).toBeTrue();
+    var shard = testing.getShardAccount(at)!;
+    var account = shard.account.load();
+    assert (account is TlbAccountInfo) throw 999;
+    account.storage.state = TlbAccountStateActive {
+        stateInit: {
+            fixedPrefixLength: null,
+            special: null,
+            code: twin.stateInit!.code,
+            data: twin.stateInit!.data,
+            library: null,
+        },
+    };
+    shard.account = (account as TlbAccount).toCell();
+    testing.setShardAccount(at, shard);
+    return TestGameTable.fromAddress(at);
+}
+
+// The values of all getters, with getBalance for each player of the parity game.
+struct ParityView {
+    snapshot: TableSnapshot
+    balance1: coins
+    balance2: coins
+    balance3: coins
+}
+
+fun GameTable.parityView(self): ParityView {
+    return {
+        snapshot: self.snapshot(),
+        balance1: self.getBalance(player(1).address),
+        balance2: self.getBalance(player(2).address),
+        balance3: self.getBalance(player(3).address),
+    };
+}
+
+fun TestGameTable.parityView(self): ParityView {
+    return {
+        snapshot: self.snapshot(),
+        balance1: self.getBalance(player(1).address),
+        balance2: self.getBalance(player(2).address),
+        balance3: self.getBalance(player(3).address),
+    };
+}
+
+// Step `step` of the parity game on the table at `at`: Join of p1, p2 and p3, Pass and Shoot
+// of the player on turn, Leave of p1. Expects a successful transaction.
+fun parityStep(at: address, step: int): SendResultList {
+    val onTurn = step == 3 || step == 4 ? GameTable.fromAddress(at).getRound().turn!.player : null;
+    var from = player(1).address;
+    var body: cell = Join {}.toCell();
+    var value = MIN_TON_JOIN;
+    if (step < 3) {
+        from = player(step + 1).address;
+    } else if (step == 3) {
+        from = onTurn!;
+        body = Pass {}.toCell();
+        value = MIN_TON_PASS;
+    } else if (step == 4) {
+        from = onTurn!;
+        body = Shoot {
+            bet: TEST_BLIND,
+            choice: Choice.High,
+        }.toCell();
+        value = MIN_TON_SHOOT;
+    } else {
+        body = Leave {}.toCell();
+        value = MIN_TON_LEAVE;
+    }
+    val message = createMessage({ bounce: true, value: value, dest: at, body: body });
+    val result = net.send(from, message);
+    expect(result).toHaveSuccessfulTx({ to: at });
+    return result;
+}
+
+const PARITY_STEPS = 6
+
+get fun `test test-table#1 the same game on GameTable and TestGameTable with an empty queue and the same seed gives the same getters after each step`() {
+    val path = "build/parity-test-table-1.json";
+    val game = deployGameTable({}, PARITY_SEED);
+    saveWorld(path);
+    testing.setRandomSeed(PARITY_SEED);
+    var views: array<ParityView> = [game.parityView()];
+    var step = 0;
+    while (step < PARITY_STEPS) {
+        parityStep(game.address, step);
+        views.push(game.parityView());
+        step += 1;
+    }
+    val test = loadWorldWithTwinAt(path, game.address, newTestTable({}));
+    testing.setRandomSeed(PARITY_SEED);
+    expect(test.parityView()).toEqual(views.get(0));
+    step = 0;
+    while (step < PARITY_STEPS) {
+        parityStep(test.address, step);
+        expect(test.parityView()).toEqual(views.get(step + 1));
+        step += 1;
+    }
+}
+
+// The TestGameTable of the default options with `values` in the next-card queue.
+fun testTableWithQueue(values: array<int>): TestGameTable {
+    val opts: TableOptions = {};
+    val root = TableStorage.fromState(opts.deployState());
+    return TestGameTable.fromStorage({
+        config: root.config,
+        ledger: root.ledger,
+        game: root.game,
+        nextCards: nextCardsOf(values),
+    });
+}
+
+get fun `test test-table#2 after the queue is empty the next draw equals the GameTable draw for the same seed and shoe`() {
+    val path = "build/parity-test-table-2.json";
+    val game = deployGameTable({}, PARITY_SEED);
+    saveWorld(path);
+    testing.setRandomSeed(PARITY_SEED);
+    // The Joins of p1 and p2 start round 1. The queue of TestGameTable gets the cards that
+    // GameTable draws in them, so both shoes hold the same cards before the Pass.
+    var drawn = gatesOf(parityStep(game.address, 0), game.address);
+    appendAll(mutate drawn, gatesOf(parityStep(game.address, 1), game.address));
+    expect(game.getShoe().cardsLeft).toEqual(52 - drawn.size());
+    val gameView = game.parityView();
+    val gamePass = gatesOf(parityStep(game.address, 3), game.address);
+    expect(gamePass.size() > 0).toBeTrue();
+    val test = loadWorldWithTwinAt(path, game.address, testTableWithQueue(drawn));
+    testing.setRandomSeed(PARITY_SEED);
+    parityStep(test.address, 0);
+    parityStep(test.address, 1);
+    expect(queueOf(test).hash()).toEqual(createEmptyCell().hash());
+    expect(test.parityView()).toEqual(gameView);
+    expect(gatesOf(parityStep(test.address, 3), test.address)).toEqual(gamePass);
 }

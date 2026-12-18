@@ -227,9 +227,11 @@ get fun `test table#1 a direct deploy with a turn time of 3601 fails with 1006 a
 
 get fun `test table#1 get_config returns the lobby address and the table index of the deploy data`() {
     val test = deployTestTable({ tableIndex: 7 });
-    expect(test.getConfig().lobby == testLobby().address).toBeTrue();
-    expect(test.getConfig().tableIndex).toEqual(7);
+    val testOrigin = test.getConfig().origin.load();
+    expect(testOrigin.lobby == testLobby().address).toBeTrue();
+    expect(testOrigin.tableIndex).toEqual(7);
     val game = deployGameTable({ tableIndex: 9 }, TEST_SEED);
-    expect(game.getConfig().lobby == testLobby().address).toBeTrue();
-    expect(game.getConfig().tableIndex).toEqual(9);
+    val gameOrigin = game.getConfig().origin.load();
+    expect(gameOrigin.lobby == testLobby().address).toBeTrue();
+    expect(gameOrigin.tableIndex).toEqual(9);
 }

@@ -70,8 +70,10 @@ fun TableOptions.deployState(self): TableState {
                 minor: 1,
                 patch: 0,
             },
-            lobby: testLobby().address,
-            tableIndex: self.tableIndex,
+            origin: TableOrigin {
+                lobby: testLobby().address,
+                tableIndex: self.tableIndex,
+            }.toCell(),
             jettonMaster: jettonMaster().address,
             maintainer: maintainer().address,
             blind: self.blind,

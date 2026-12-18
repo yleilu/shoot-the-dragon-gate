@@ -144,3 +144,22 @@ get fun `test table#3 an accepted Join returns the excess to the payer with Retu
     val table = deployTestTable({ minPlayers: 3 });
     expectExcessReturned(table, player(1).address, joinBody(), MIN_TON_JOIN);
 }
+
+fun leaveBody(): cell {
+    return Leave {}.toCell();
+}
+
+// The sender of the Leave has a seat, so the minimum check runs and the exact minimum passes.
+fun tableWithSeat(): TestGameTable {
+    val table = deployTestTable({ minPlayers: 3 });
+    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    return table;
+}
+
+get fun `test table#3 a Leave with 1 nanoton less than its minimum fails with 1100 and changes nothing`() {
+    expectTonFloor(tableWithSeat(), player(1).address, leaveBody(), MIN_TON_LEAVE);
+}
+
+get fun `test table#3 an accepted Leave returns the excess to the payer with ReturnExcessesBack`() {
+    expectExcessReturned(tableWithSeat(), player(1).address, leaveBody(), MIN_TON_LEAVE);
+}

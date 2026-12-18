@@ -25,15 +25,21 @@ fun handleJoin(
     returnExcess(in.senderAddress, in.valueCoins);
 }
 
+// Checks in the order of table.md, Message checks.
 fun handleLeave(
     in: TableInMessage,
     mutate state: TableState,
     mutate sourceState: cell?,
     pick: DrawPick,
 ) {
-    // WIP not final: docs/specs/contracts/table.md Message checks, tracked in M1 — placeholder, the task of this message replaces it
-    throw 0xFFFF;
-    // WIP end: docs/specs/contracts/table.md Message checks
+    val seatKey = state.game.seatKeyOf(in.senderAddress);
+    assert (seatKey != null) throw TableError.NotSeated as int;
+    requireTon(in, MIN_TON_LEAVE);
+    // WIP not final: docs/specs/contracts/table.md Message checks, Leave effect, tracked in M1 — every Leave removes the seat only, Task 21 adds the end of the turn, the pot check and the turn advance for the player on turn
+    state.game.removeSeat(seatKey!);
+    emitSeatRemoved(in.senderAddress, SeatRemovedReason.Leave);
+    // WIP end: docs/specs/contracts/table.md Message checks, Leave effect
+    returnExcess(in.senderAddress, in.valueCoins);
 }
 
 fun handleShoot(

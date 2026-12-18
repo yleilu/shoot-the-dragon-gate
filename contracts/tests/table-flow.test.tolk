@@ -186,3 +186,32 @@ get fun `test table-flow#7 a Join when the seats equal the maximum fails with 12
     expect(result).toHaveFailedTx({ to: table.address, exitCode: 1202 });
     expect(table.snapshot()).toEqual(before);
 }
+
+get fun `test table-flow#1 a Leave from A removes the seat of A`() {
+    val table = deployTestTable({ minPlayers: 3 });
+    val a = player(1).address;
+    val b = player(2).address;
+    table.sendJoin(a, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(b, { value: MIN_TON_JOIN, bounce: true });
+    val before = table.snapshot();
+    val result = table.sendLeave(a, { value: MIN_TON_LEAVE, bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    val seats = table.getSeats();
+    expect(seats).toHaveLength(1);
+    expect(seats.mustGet(2).player == b).toBeTrue();
+    // No money moves: the ledger and the balances stay as before.
+    expect(table.getLedger()).toEqual(before.ledger);
+    expect(table.getBalances()).toEqual(before.balances);
+    val event = expectEvent<SeatRemoved>(result, table.address);
+    expect(event.player == a).toBeTrue();
+    expect(event.reason).toEqual(SeatRemovedReason.Leave);
+}
+
+get fun `test table-flow#1 a Leave from a player with no seat fails with 1201 and changes nothing`() {
+    val table = deployTestTable({ minPlayers: 3 });
+    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    val before = table.snapshot();
+    val result = table.sendLeave(player(2).address, { value: MIN_TON_LEAVE, bounce: true });
+    expect(result).toHaveFailedTx({ to: table.address, exitCode: 1201 });
+    expect(table.snapshot()).toEqual(before);
+}

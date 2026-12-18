@@ -42,3 +42,15 @@ struct (0x44f387b6) SeatAdded {
     player: address
     seatKey: uint32
 }
+
+enum SeatRemovedReason {
+    Leave = 0
+    ShortTurn = 1
+    Timeout = 2
+}
+
+// Sent when a seat is removed.
+struct (0x32aad3ef) SeatRemoved {
+    player: address
+    reason: SeatRemovedReason
+}

@@ -28,3 +28,14 @@ fun emitSeatAdded(player: address, seatKey: uint32) {
     });
     event.send(SEND_MODE_REGULAR);
 }
+
+fun emitSeatRemoved(player: address, reason: SeatRemovedReason) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: SeatRemoved {
+            player: player,
+            reason: reason,
+        },
+    });
+    event.send(SEND_MODE_REGULAR);
+}

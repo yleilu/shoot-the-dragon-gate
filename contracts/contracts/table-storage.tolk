@@ -20,3 +20,26 @@ struct Ledger {
     nextQueryId: uint64
     withdrawsInFlight: map<uint64, InFlightWithdraw>
 }
+
+struct Seat {
+    player: address
+    paid: bool          // paid the pot blind of the current pot
+    pendingSkip: bool
+    timeoutCount: uint2 // 0 or 1. At 2, the seat is removed.
+}
+
+struct Turn {
+    seatKey: uint32
+    gate1: uint8     // card value 0 to 51
+    gate2: uint8
+    deadline: uint32 // block time
+}
+
+struct GameState {
+    seats: map<uint32, Seat> // key: seat key
+    nextSeatKey: uint32      // starts at 1
+    cursor: uint32           // starts at 0
+    roundId: uint64          // starts at 0
+    turn: Turn?              // null when no turn waits
+    shoe: Shoe
+}

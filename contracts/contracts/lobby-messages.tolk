@@ -21,10 +21,21 @@ struct (0x807324c9) TableOpenRefused {
     exitCode: uint16
 }
 
+// Sent to the opener when the deploy of its table bounces. It carries the bounced TON.
+struct (0xad4ae6b5) TableDeployBounced {
+    queryId: uint64
+}
+
 // The fields of the InMessage that the handlers read, because a contract file cannot pass `in`
 // to a shared function.
 struct LobbyInMessage {
     senderAddress: address
     valueCoins: coins
     body: slice
+}
+
+// The fields of the InMessageBounced that the bounce handler reads, for the same reason.
+struct LobbyBouncedMessage {
+    senderAddress: address
+    valueCoins: coins
 }

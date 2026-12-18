@@ -94,6 +94,36 @@ fun handleOpenTable(in: LobbyInMessage, mutate storage: LobbyStorage) {
     deployTable(config, in.valueCoins);
 }
 
+// Reserves the balance from before the message. Sends the rest to the opener with
+// TableDeployBounced. The mode ignores errors, so the send never fails the bounce handler.
+fun refundBouncedOpen(pending: PendingOpen, received: coins) {
+    reserveToncoinsOnBalance(
+        excessReserve(contract.getOriginalBalance(), received),
+        RESERVE_MODE_AT_MOST,
+    );
+    val refund = createMessage({
+        bounce: BounceMode.NoBounce,
+        dest: pending.opener,
+        value: 0,
+        body: TableDeployBounced { queryId: pending.queryId },
+    });
+    refund.send(SEND_MODE_CARRY_ALL_BALANCE | SEND_MODE_IGNORE_ERRORS);
+}
+
+// A bounce comes from the table address (contracts/lobby.md, Failed deploy). When that address has
+// a pending open, removes it from both maps and refunds its opener. Else changes nothing. It reads
+// no body and never changes nextTableIndex. After the lookup, no step throws: a throw would lose
+// the refund of the opener.
+fun handleLobbyBounce(in: LobbyBouncedMessage, mutate storage: LobbyStorage) {
+    val found = storage.pendingOpens.get(in.senderAddress);
+    if (!found.isFound) {
+        return;
+    }
+    val pending = found.loadValue();
+    storage.removePendingOpen(in.senderAddress, pending);
+    refundBouncedOpen(pending, in.valueCoins);
+}
+
 // An empty body adds TON for the storage fee, also the deploy of the lobby. Else the body must
 // be an OpenTable. An unknown opcode throws 0xFFFF.
 fun dispatchLobbyMessage(in: LobbyInMessage, mutate storage: LobbyStorage) {

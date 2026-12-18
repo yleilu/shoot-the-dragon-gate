@@ -19,6 +19,16 @@ fun onInternalMessage(in: InMessage) {
     contract.setData(storage.toCell());
 }
 
+fun onBouncedMessage(in: InMessageBounced) {
+    var storage = LobbyStorage.fromCell(contract.getData());
+    val bounce: LobbyBouncedMessage = {
+        senderAddress: in.senderAddress,
+        valueCoins: in.valueCoins,
+    };
+    handleLobbyBounce(bounce, mutate storage);
+    contract.setData(storage.toCell());
+}
+
 get fun get_version(): (int, int, int) {
     val version = LobbyStorage.fromCell(contract.getData()).version;
     return (version.major, version.minor, version.patch);

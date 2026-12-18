@@ -41,14 +41,14 @@ This spec sets how the tests prove each intent (principle 4) with no human step 
 
 Serves intent 1.
 
-The contract tests are in `contracts/tests/`. Each layer has its own test file:
+The contract tests are in `contracts/tests/`. Each layer has a group of test files. The name of each file in a group starts with the name of the layer. A group can hold more than one file, and each file holds one topic, for example `flow-seats.test.tolk` and `flow-timeout.test.tolk`. Each test file has fewer than 500 lines.
 
-| Layer | File | Holds |
+| Layer | Files | Holds |
 |---|---|---|
-| Rule table | `rules.test.tolk` | One test for each win case and each loss case of `gameplay/round.md`: adjacent gates, a third card between the gates, outside the gates, on a post, and each high or low case of equal gates. |
-| Table flow | `flow.test.tolk` | Seats, turns, pots and Leave of `gameplay/table-flow.md`, and the Timeout of `gameplay/round.md`. |
-| Money flow | `money.test.tolk` | Deposit, Withdraw and the refund path of `gameplay/money.md` and `contracts/jetton.md`. |
-| Invariants | `invariants.test.tolk` | The fuzz tests of *Invariant fuzz tests*. |
+| Rule table | `rules*.test.tolk` | One test for each win case and each loss case of `gameplay/round.md`: adjacent gates, a third card between the gates, outside the gates, on a post, and each high or low case of equal gates. The file `rules-unit.test.tolk` holds the tests of the pure rule functions of `rules.tolk`. |
+| Table flow | `flow*.test.tolk` | Seats, turns, pots and Leave of `gameplay/table-flow.md`, and the Timeout of `gameplay/round.md`. |
+| Money flow | `money*.test.tolk` | Deposit, Withdraw and the refund path of `gameplay/money.md` and `contracts/jetton.md`. |
+| Invariants | `invariants*.test.tolk` | The fuzz tests of *Invariant fuzz tests*. |
 
 A test of a different spec, for example `contracts/lobby.md`, goes in a file named after that spec.
 
@@ -105,13 +105,14 @@ None. Each check of this spec runs in CI with no human step.
 
 ## Acceptance criteria
 
-- [ ] `contracts/tests/` holds `rules.test.tolk`, `flow.test.tolk`, `money.test.tolk` and `invariants.test.tolk`. A CI test checks this. (intent 1)
-- [ ] `rules.test.tolk` holds at least one test for each win case and each loss case of `gameplay/round.md` intents 1, 2 and 3. (intent 1)
+- [ ] `contracts/tests/` holds at least one file for each of the patterns `rules*.test.tolk`, `flow*.test.tolk`, `money*.test.tolk` and `invariants*.test.tolk`. A CI test checks this. (intent 1)
+- [ ] Each test file in `contracts/tests/` has fewer than 500 lines. A CI test checks this. (intent 1)
+- [ ] The files `rules*.test.tolk` hold at least one test for each win case and each loss case of `gameplay/round.md` intents 1, 2 and 3. (intent 1)
 - [ ] The check script fails on a fixture spec with an intent that no test name cites. It passes when a test name holds that intent id. (intent 2)
 - [ ] The check script ignores a fixture spec that is not in its list. (intent 2)
 - [ ] The list of the check script holds each spec in `docs/specs/`. (intent 2)
 - [ ] The check script, run on the repo in CI, passes. (intent 2)
-- [ ] A CI test searches `rules.test.tolk`. Each test in it sends `SetNextCards`. (intent 3)
+- [ ] A CI test searches the files `rules*.test.tolk`, except `rules-unit.test.tolk`. Each test in them sends `SetNextCards`. (intent 3)
 - [ ] A CI test searches the contract tests. Each test that deploys GameTable calls `testing.setRandomSeed`. (intent 3)
 - [ ] `contracts/Acton.toml` holds `[test.fuzz] seed`. Two runs of `acton test` give the same result. (intent 3)
 - [ ] A mutant that changes the amount of one balance move fails at least one invariant fuzz test. (intent 4)

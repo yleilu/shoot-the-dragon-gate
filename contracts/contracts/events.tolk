@@ -41,6 +41,14 @@ fun emitSeatRemoved(player: address, reason: SeatRemovedReason) {
     event.send(SEND_MODE_REGULAR);
 }
 
+fun emitTurnSkipped(player: address) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: TurnSkipped { player: player },
+    });
+    event.send(SEND_MODE_REGULAR);
+}
+
 fun emitUpkeepState(upkeep: UpkeepState) {
     val event = createExternalLogMessage({
         dest: createAddressNone(),

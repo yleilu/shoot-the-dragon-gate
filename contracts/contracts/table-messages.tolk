@@ -55,6 +55,11 @@ struct (0x32aad3ef) SeatRemoved {
     reason: SeatRemovedReason
 }
 
+// Sent when a turn start skips a player with a balance of less than one blind.
+struct (0x2103e3ac) TurnSkipped {
+    player: address
+}
+
 // Sent when the table draws the gate cards.
 struct (0x5e9eaa91) RoundStarted {
     roundId: uint64

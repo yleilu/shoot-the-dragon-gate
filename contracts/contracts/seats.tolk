@@ -112,7 +112,18 @@ fun advanceTurn(mutate state: TableState, mutate sourceState: cell?, pick: DrawP
         val seatKey = game.seatAfterCursor()!;
         game.cursor = seatKey;
         var seat = game.seats.mustGet(seatKey);
-        // WIP not final: docs/specs/contracts/table.md Turn advance steps 3 and 4, tracked in M1 — no short turn: step 5 runs for each balance, and a balance below one blind throws at the blind move, Task 22 adds the skip and the seat removal
+        // Steps 3 and 4. A short turn moves no money, and no pot check follows it.
+        if (state.ledger.balanceOf(seat.player) < state.config.blind) {
+            if (seat.pendingSkip) {
+                game.removeSeat(seatKey);
+                emitSeatRemoved(seat.player, SeatRemovedReason.ShortTurn);
+            } else {
+                seat.pendingSkip = true;
+                game.seats.set(seatKey, seat);
+                emitTurnSkipped(seat.player);
+            }
+            continue;
+        }
         // Step 5.
         seat.pendingSkip = false;
         if (!seat.paid) {
@@ -126,7 +137,6 @@ fun advanceTurn(mutate state: TableState, mutate sourceState: cell?, pick: DrawP
             emitPotChanged(state.ledger.pot);
         }
         game.seats.set(seatKey, seat);
-        // WIP end: docs/specs/contracts/table.md Turn advance steps 3 and 4
         // Step 6.
         if (game.shoe.needsReshuffle(state.config.deckCount)) {
             game.shoe = Shoe.full(state.config.deckCount);

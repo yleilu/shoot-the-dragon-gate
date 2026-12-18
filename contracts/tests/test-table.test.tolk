@@ -272,6 +272,8 @@ get fun `test test-table#1 the same game on GameTable and TestGameTable with an 
         step += 1;
     }
     val test = loadWorldWithTwinAt(path, game.address, newTestTable({}));
+    // Only the TestGameTable code has the queue getter, so this shows that the account runs it.
+    expect(queueOf(test).hash()).toEqual(createEmptyCell().hash());
     testing.setRandomSeed(PARITY_SEED);
     expect(test.parityView()).toEqual(views.get(0));
     step = 0;

@@ -2,6 +2,7 @@
 // of `seats`.
 import "events"
 import "ledger"
+import "rules"
 import "shoe"
 import "table-messages"
 import "table-storage"
@@ -77,15 +78,24 @@ fun potCheckEnds(pot: coins, seatCount: int, paidCount: int, blind: coins): bool
     return pot + (seatCount - paidCount) * blind < seatCount * blind;
 }
 
-// The turn advance (contracts/table.md, Turn advance). Sends the UpkeepState event when the
-// upkeep values change.
+// The pot check after a round (contracts/table.md, Turn advance).
+fun runPotCheck(game: GameState, pot: coins, blind: coins) {
+    // WIP not final: docs/specs/contracts/table.md Turn advance pot check, tracked in M1 — a pot check that fails ends no pot: no paid reset and no PotEnded event, Task 20 adds the pot end
+    if (potCheckEnds(pot, game.seatCount(), game.paidCount(), blind)) {}
+    // WIP end: docs/specs/contracts/table.md Turn advance pot check
+}
+
+// The turn advance (contracts/table.md, Turn advance). Sends one UpkeepState event after each
+// round that starts and after the step that clears the turn.
 fun advanceTurn(mutate state: TableState, mutate sourceState: cell?, pick: DrawPick) {
-    val upkeepBefore = state.game.upkeepState().toCell().hash();
     var game = state.game;
     while (true) {
         // Step 1.
         if (game.seatCount() < state.config.minPlayers) {
-            game.turn = null;
+            if (game.turn != null) {
+                game.turn = null;
+                emitUpkeepState(game.upkeepState());
+            }
             break;
         }
         // Step 2. The seat count is at least the minimum players, so a seat exists.
@@ -115,7 +125,14 @@ fun advanceTurn(mutate state: TableState, mutate sourceState: cell?, pick: DrawP
         val gate2 = game.shoe.draw(mutate sourceState, pick);
         game.roundId += 1;
         emitRoundStarted(game.roundId, seat.player, gate1, gate2);
-        // WIP not final: docs/specs/contracts/table.md Turn advance step 7, tracked in M1 — step 8 runs for each gate pair, so adjacent gate ranks do not end the round, Task 15 adds the round end and the pot check
+        // Step 7.
+        if (gatesAdjacent(gate1, gate2)) {
+            game.turn = null;
+            emitRoundEnded(game.roundId, seat.player, Outcome.Adjacent);
+            runPotCheck(game, state.ledger.pot, state.config.blind);
+            emitUpkeepState(game.upkeepState());
+            continue;
+        }
         // Step 8.
         game.turn = {
             seatKey: seatKey,
@@ -123,12 +140,8 @@ fun advanceTurn(mutate state: TableState, mutate sourceState: cell?, pick: DrawP
             gate2: gate2,
             deadline: blockchain.now() + state.config.turnTime,
         };
-        // WIP end: docs/specs/contracts/table.md Turn advance step 7
+        emitUpkeepState(game.upkeepState());
         break;
     }
     state.game = game;
-    val upkeep = game.upkeepState();
-    if (upkeep.toCell().hash() != upkeepBefore) {
-        emitUpkeepState(upkeep);
-    }
 }

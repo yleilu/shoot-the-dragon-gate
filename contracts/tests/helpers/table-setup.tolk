@@ -1,3 +1,4 @@
+import "@stdlib/reflection"
 import "@acton/fmt"
 // The deploy factory and the shared helpers of the contract tests.
 import "@acton/emulation/network"
@@ -264,4 +265,27 @@ fun eventIdsOf(result: SendResultList, from: address): array<int> {
         txIndex += 1;
     }
     return ids;
+}
+
+// The bodies of all events T that `from` sent, in the order of `eventIdsOf`.
+fun eventsOf<T>(result: SendResultList, from: address): array<T> {
+    val prefix = reflect.serializationPrefixOf<T>().0;
+    var events: array<T> = [];
+    var txIndex = 0;
+    while (txIndex < result.size()) {
+        val externals = result.at(txIndex).externals;
+        var index = 0;
+        while (index < externals.size()) {
+            val event = (externals.get(index) as Cell<
+                TlbMessage<RemainingBitsAndRefs, TlbExternalOutMessageInfo>,
+            >).load();
+            val body = event.loadBody();
+            if (event.info.src == from && body.preloadUint(32) == prefix) {
+                events.push(T.fromSlice(body));
+            }
+            index += 1;
+        }
+        txIndex += 1;
+    }
+    return events;
 }

@@ -1,3 +1,4 @@
+import "@stdlib/reflection"
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
@@ -196,4 +197,59 @@ get fun `test table#2 the UpkeepState event equals get_upkeep_state`() {
     // The values are those of a waiting turn, not of an empty table.
     expect(upkeep.roundId).toEqual(1);
     expect(upkeep.playerOnTurn! == player(1).address).toBeTrue();
+}
+
+get fun `test table#2 two adjacent re-deals in one Join send one UpkeepState for each round`() {
+    val table = deployTestTable({ minPlayers: 2 });
+    // p1: ranks 1 and 2. p2: ranks 5 and 6. p1 again: ranks 2 and 9 of suit 2.
+    queueCards(
+        table,
+        [
+            1,
+            2,
+            18,
+            19,
+            28,
+            35,
+        ],
+    );
+    val p1 = player(1).address;
+    table.sendJoin(p1, { value: MIN_TON_JOIN, bounce: true });
+    val result = table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    val seatAdded = reflect.serializationPrefixOf<SeatAdded>().0;
+    val balance = reflect.serializationPrefixOf<BalanceChanged>().0;
+    val pot = reflect.serializationPrefixOf<PotChanged>().0;
+    val started = reflect.serializationPrefixOf<RoundStarted>().0;
+    val ended = reflect.serializationPrefixOf<RoundEnded>().0;
+    val upkeep = reflect.serializationPrefixOf<UpkeepState>().0;
+    expect(eventIdsOf(result, table.address)).toEqual(
+        [
+            seatAdded,
+            balance,
+            pot,
+            started,
+            ended,
+            upkeep,
+            balance,
+            pot,
+            started,
+            ended,
+            upkeep,
+            started,
+            upkeep,
+        ],
+    );
+    val events = eventsOf<UpkeepState>(result, table.address);
+    // A re-deal leaves no turn waiting.
+    expect(events.get(0).roundId).toEqual(1);
+    expect(events.get(0).playerOnTurn == null).toBeTrue();
+    expect(events.get(0).turnDeadline).toEqual(0);
+    expect(events.get(1).roundId).toEqual(2);
+    expect(events.get(1).playerOnTurn == null).toBeTrue();
+    expect(events.get(1).turnDeadline).toEqual(0);
+    // The last event equals the getter.
+    expect(events.get(2)).toEqual(table.getUpkeepState());
+    expect(events.get(2).roundId).toEqual(3);
+    expect(events.get(2).playerOnTurn! == p1).toBeTrue();
 }

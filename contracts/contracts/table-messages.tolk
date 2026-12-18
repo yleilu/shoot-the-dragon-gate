@@ -82,3 +82,15 @@ struct (0xdde2dd54) BalanceChanged {
 struct (0x007ce439) PotChanged {
     pot: coins
 }
+
+// Sent when a round ends. `thirdCard` and `choice` are null when no Shoot ended the round.
+// `amount` is the jetton amount that the result moved.
+struct (0x278c9b20) RoundEnded {
+    roundId: uint64
+    player: address
+    outcome: Outcome
+    thirdCard: uint8?
+    choice: Choice?
+    bet: coins
+    amount: coins
+}

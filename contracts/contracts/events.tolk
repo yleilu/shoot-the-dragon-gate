@@ -1,4 +1,5 @@
 // One function for each event.
+import "rules"
 import "table-messages"
 import "table-storage"
 
@@ -77,6 +78,23 @@ fun emitPotChanged(pot: coins) {
     val event = createExternalLogMessage({
         dest: createAddressNone(),
         body: PotChanged { pot: pot },
+    });
+    event.send(SEND_MODE_REGULAR);
+}
+
+// A round that ends with no Shoot: no third card, no choice, no bet and no amount.
+fun emitRoundEnded(roundId: int, player: address, outcome: Outcome) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: RoundEnded {
+            roundId: roundId,
+            player: player,
+            outcome: outcome,
+            thirdCard: null,
+            choice: null,
+            bet: 0,
+            amount: 0,
+        },
     });
     event.send(SEND_MODE_REGULAR);
 }

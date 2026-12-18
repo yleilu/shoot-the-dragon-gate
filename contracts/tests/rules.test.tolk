@@ -3,6 +3,7 @@ import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@contracts/fees"
 import "@contracts/rules"
+import "@contracts/table-messages"
 import "@wrappers/TestGameTable.gen"
 import "@tests/helpers/table-setup"
 
@@ -26,6 +27,53 @@ get fun `test round#1 gate ranks that differ by exactly 1 are adjacent`() {
 get fun `test round#1 the ace and the king are not adjacent`() {
     expect(gatesAdjacent(0, 12)).toBeFalse();
     expect(gatesAdjacent(51, 13)).toBeFalse();
+}
+
+get fun `test round#1 each adjacent gate pair ends the round with no move`() {
+    val p1 = player(1).address;
+    val p2 = player(2).address;
+    var rank = 0;
+    while (rank <= 11) {
+        // A different turn time for each rank gives each table its own address.
+        val table = deployTestTable({ minPlayers: 2, turnTime: 60 + rank });
+        // p1 gets the ranks `rank` and `rank + 1`. p2 gets the ranks 2 and 9 of suit 2.
+        queueCards(table, [rank, rank + 1, 28, 35]);
+        table.sendJoin(p1, { value: MIN_TON_JOIN, bounce: true });
+        val result = table.sendJoin(p2, { value: MIN_TON_JOIN, bounce: true });
+        expect(result).toHaveSuccessfulTx({ to: table.address });
+        // Only the two blinds moved.
+        expect(table.getBalance(p1)).toEqual(10 * TEST_BLIND - TEST_BLIND);
+        expect(table.getBalance(p2)).toEqual(10 * TEST_BLIND - TEST_BLIND);
+        expect(table.getLedger().pot).toEqual(2 * TEST_BLIND);
+        val ended = expectEvent<RoundEnded>(result, table.address);
+        expect(ended.roundId).toEqual(1);
+        expect(ended.player == p1).toBeTrue();
+        expect(ended.outcome == Outcome.Adjacent).toBeTrue();
+        expect(ended.thirdCard == null).toBeTrue();
+        expect(ended.choice == null).toBeTrue();
+        expect(ended.bet).toEqual(0);
+        expect(ended.amount).toEqual(0);
+        val round = table.getRound();
+        expect(round.roundId).toEqual(2);
+        expect(round.turn!.player == p2).toBeTrue();
+        expect(round.turn!.gate1).toEqual(28);
+        expect(round.turn!.gate2).toEqual(35);
+        rank += 1;
+    }
+}
+
+get fun `test round#1 gates of rank 0 and 12 do not end the round`() {
+    val table = deployTestTable({ minPlayers: 2 });
+    queueCards(table, [0, 12]);
+    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    val result = table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    expect(eventsOf<RoundEnded>(result, table.address).size()).toEqual(0);
+    val round = table.getRound();
+    expect(round.roundId).toEqual(1);
+    expect(round.turn!.player == player(1).address).toBeTrue();
+    expect(round.turn!.gate1).toEqual(0);
+    expect(round.turn!.gate2).toEqual(12);
 }
 
 // Shoot result. Card values 0 to 12 are suit 0, so a card value equals its rank.

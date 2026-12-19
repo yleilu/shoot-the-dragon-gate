@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { openConsole } from './support/console';
-import { expectOneRow } from './support/status-bar';
+import { clippedItems, expectOneRow } from './support/status-bar';
 import { deposit, openTestTable, rowAction } from './support/table';
 import { expect, test } from './support/test';
 
@@ -61,6 +61,7 @@ test('demo#1 at 1280 x 720 the lobby status bar keeps each item in one row with 
   await injectLongestValues(page);
 
   await expectOneRow(page);
+  expect(await clippedItems(page)).toEqual([]);
   expect(await controlsUnderBar(page)).toEqual([]);
 });
 
@@ -74,6 +75,7 @@ test('demo#1 at 1280 x 720 the table status bar keeps each item in one row with 
   await injectLongestValues(page);
 
   await expectOneRow(page);
+  expect(await clippedItems(page)).toEqual([]);
   expect(await controlsUnderBar(page)).toEqual([]);
 });
 
@@ -83,7 +85,7 @@ test('demo#1 a value above its bound shortens, its hint shows the full value, an
 
   await expect(ton).toHaveText('99999.999');
   await expect(ton).toHaveAttribute('title', '99999.999');
-  expect(await ton.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(await clippedItems(page)).toEqual([expect.stringMatching(/^maintainer-ton /)]);
   await expectOneRow(page);
 });
 

@@ -1,6 +1,8 @@
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
+import "@acton/types/message"
+import "@acton/types/transaction"
 import "@contracts/fees"
 import "@contracts/getters"
 import "@contracts/ledger"
@@ -9,6 +11,7 @@ import "@contracts/table-storage"
 import "@wrappers/GameTable.gen"
 import "@wrappers/JettonMinter.gen"
 import "@wrappers/TestGameTable.gen"
+import "@jetton/contracts/fees-management"
 import "@jetton/contracts/messages"
 import "@tests/helpers/fee-setup"
 import "@tests/helpers/money-setup"
@@ -118,6 +121,15 @@ get fun `test jetton#2 the minimum TON of a Withdraw covers the handler, both je
     expect(table.getWithdrawsInFlight().exists(3)).toBeFalse();
     expect(table.getWithdrawsInFlight().exists(4)).toBeTrue();
     expect(jettonBalanceOf(player(1).address)).toEqual(walletBefore + TEST_BLIND);
+    // The table wallet throws NotEnoughGas at or below calcMinimalTransferAmount (contracts/jetton.md,
+    // Withdraw TON). The forward fees of the handler include the forward fee of AskToTransfer.
+    val info = tableWalletStep.loadInMsg<AskToTransfer>().info;
+    if (info is TlbInternalMessage) {
+        val floor = calcMinimalTransferAmount(0, forwardFeesOf(handler));
+        expect(info.value.grams > floor).toBeTrue();
+    } else {
+        expect(info is TlbInternalMessage).toBeTrue();
+    }
     val bound = stepFeesOf(handler) + stepFeesOf(tableWalletStep) + gasFeeOf(receiverStep);
     expect(MIN_TON_WITHDRAW >= bound).toBeTrue();
 }

@@ -3,6 +3,7 @@ import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@acton/types/message"
+import "@contracts/fees"
 import "@contracts/lobby-handlers"
 import "@contracts/lobby-messages"
 import "@contracts/lobby-storage"
@@ -139,7 +140,9 @@ get fun `test lobby#1 a non-bounceable open message with a bad parameter also re
 
 // The worst path of an open: the lobby removes 4 expired pending opens from both maps and deploys
 // the table. Then the table runs InitTable, the jetton master replies, and the table stores its
-// table wallet. The open minimum pays the gas and the forward fees of all four steps.
+// table wallet. The table rejects an InitTable below MIN_TON_INIT_TABLE, so the open minimum pays
+// the gas and the forward fees of the lobby step, the deploy with the state init included, plus
+// MIN_TON_INIT_TABLE, which covers the rest of the chain.
 get fun `test lobby#1 an open with exactly its minimum TON deploys a table that learns its table wallet`() {
     val lobby = deployLobby(V010);
     val start = testing.getNow();
@@ -151,14 +154,11 @@ get fun `test lobby#1 an open with exactly its minimum TON deploys a table that 
     val table = openedTable(lobby, validParams(), 4);
     val minter = jettonMinter();
     val open = result.findTransaction<OpenTable>({ to: lobby.address })!;
-    val deploy = result.findTransaction<InitTable>({ to: table.address })!;
-    val reply = result.findTransaction<RequestWalletAddress>({ to: minter.address })!;
-    val store = result.findTransaction<ResponseWalletAddress>({ to: table.address })!;
     expect(result).toHaveSuccessfulTx<ResponseWalletAddress>({ to: table.address });
     expect(table.getTableWallet()! == minter.getWalletAddress(table.address)).toBeTrue();
     expect(countOf(lobby.getPendingOpens())).toEqual(1);
     expect(countOf(openOrderOf(lobby))).toEqual(1);
-    val bound = stepFeesOf(open) + stepFeesOf(deploy) + stepFeesOf(reply) + stepFeesOf(store);
+    val bound = stepFeesOf(open) + MIN_TON_INIT_TABLE;
     expect(MIN_TON_OPEN_TABLE >= bound).toBeTrue();
 }
 

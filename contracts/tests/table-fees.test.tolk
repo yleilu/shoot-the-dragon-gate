@@ -127,8 +127,9 @@ get fun `test table#3 an accepted Timeout returns the excess to the maintainer w
 
 // randomPick runs 3 random instructions: LTIME, ADDRAND and RAND. bench.measure cannot run them
 // (exit code 5). A probe contract measured them in Acton 1.2.1: a message that calls
-// random.initialize() and random.range(52) used 64 gas more than the same message with no random
-// call. Rounded up to 100.
+// random.initialize() and random.range(52) used 64 gas more than the same message that computed
+// valueCoins % 52 in their place. So 64 is less than the random cost by the gas of that modulo, a
+// few simple instructions. Rounded up to 100, which covers both.
 const RANDOM_FUNCTIONS_GAS = 100
 
 // GameTable draws with randomPick, TestGameTable draws from the queue. A random draw costs at most

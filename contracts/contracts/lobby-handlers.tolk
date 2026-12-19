@@ -12,11 +12,11 @@ enum LobbyError {
     OpenTonTooLow = 1800
 }
 
-// The open minimum: 1.5 times the fees of the worst path, rounded up to 0.01 TON (see fees.tolk).
-// The worst path: the lobby removes 4 expired pending opens and deploys the table, then the
-// InitTable, the reply of the jetton master and the ResponseWalletAddress of the table.
-// covers the worst path (tests/lobby.test.tolk): 101457 gas, measured with Acton 1.2.1
-const MIN_TON_OPEN_TABLE: coins = ton("0.02")
+// The open minimum: 1.5 times the bound, rounded up to 0.01 TON (see fees.tolk). The bound is the
+// fees of the lobby step (it removes 4 expired pending opens and sends the deploy with the state
+// init) plus MIN_TON_INIT_TABLE, because the table rejects an InitTable with less TON.
+// covers the worst path (tests/lobby.test.tolk): 45334 gas, measured with Acton 1.2.1
+const MIN_TON_OPEN_TABLE: coins = ton("0.03")
 
 // The address of a GameTable with `config` and the initial state: the hash of its state init.
 fun lobbyTableAddress(config: TableConfig): address {

@@ -15,7 +15,8 @@ jobs:
       # actions/checkout v6.1.0
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          fetch-depth: 2
+          # The version check reads version.json at the base commit of the push or the pull request.
+          fetch-depth: 0
       # ton-blockchain/setup-acton v1.2.0
       - uses: ton-blockchain/setup-acton@0f9f436843d740466cae2d7411ff59072dde942e
         with:
@@ -49,8 +50,28 @@ jobs:
         working-directory: .
       - run: bun run abi-check contracts/build/abi
         working-directory: .
-      - run: bun run version-check
+      - name: Find the base commit of the version check
+        id: version-base
         working-directory: .
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            base="$PR_BASE"
+          elif ! printf '%s' "$PUSH_BEFORE" | grep -Eq '^0+$'; then
+            base="$PUSH_BEFORE"
+          elif git rev-parse --verify --quiet origin/dev >/dev/null; then
+            base="$(git merge-base HEAD origin/dev)"
+          else
+            base="$(git merge-base HEAD origin/main)"
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+      - run: bun run version-check --base "$VERSION_BASE"
+        working-directory: .
+        env:
+          VERSION_BASE: ${{ steps.version-base.outputs.base }}
       - run: acton test --coverage --coverage-format text
       - run: bun run coverage-check contracts/coverage.txt
         working-directory: .

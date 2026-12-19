@@ -98,7 +98,7 @@ Serves intent 2 and `gameplay/cards.md` intent 1.
 
 The reshuffle rule stays the same. A reshuffle only fills the shoe, so a queued card is always in the shoe when the table draws it. The check of `NotInShoe` makes this true at the time of `SetNextCards`.
 
-A rule test sends `SetNextCards` with the two gate cards and the third card, in the order of the draws (`testing.md`).
+A rule test sends `SetNextCards` with the two gate cards and the hit card, in the order of the draws (`testing.md`).
 
 ### Deploys
 
@@ -126,7 +126,7 @@ These automated checks run in CI:
 - [ ] The search check of step 3 passes. A fixture file that imports `test-cards.tolk` into GameTable fails it. (intent 1)
 - [ ] A `SetNextCards` message to GameTable fails with `0xFFFF`. Each getter returns the same values before and after it. (intent 1)
 - [ ] A test plays the same game on GameTable and on TestGameTable, each at its own address. The test sends `SetNextCards` to TestGameTable with the cards that GameTable drew. Each getter gives the same values after each step, except `get_table_wallet`, which depends on the table address. (intent 1)
-- [ ] After `SetNextCards` with the cards 4, 9 and 6, the next round draws 4 and 9 as the gate cards and 6 as the third card. (intent 2)
+- [ ] After `SetNextCards` with the cards 4, 9 and 6, the next round draws 4 and 9 as the gate cards and 6 as the hit card. (intent 2)
 - [ ] After the queue is empty, the next draw of TestGameTable calls `randomPick`, the same random draw function that GameTable uses. (intent 2)
 - [ ] A draw from the queue lowers `cardsLeft` by 1. (intent 2)
 - [ ] `SetNextCards` with 33 cards, with a card value of 52, or with a card that the shoe does not hold fails and changes nothing. (intent 2)

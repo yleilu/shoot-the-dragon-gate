@@ -257,7 +257,7 @@ After all checks pass, the handlers do these effects. `gameplay/round.md`, `game
 - **Join:** add a seat at `nextSeatKey`, with `paid` false. When no turn waits and the number of seats now equals the minimum players, run the turn advance.
 - **Leave from a player who is not on turn:** remove the seat. Run nothing else.
 - **Leave from the player on turn:** end the turn with no money move, remove the seat, run the pot check, then run the turn advance.
-- **Shoot:** draw the third card, apply the result of `rules.tolk` to the balance and the pot, set the timeout count to 0, end the turn, run the pot check, then run the turn advance.
+- **Shoot:** draw the hit card, apply the result of `rules.tolk` to the balance and the pot, set the timeout count to 0, end the turn, run the pot check, then run the turn advance.
 - **Pass:** set the timeout count to 0, end the turn, run the pot check, then run the turn advance.
 - **Timeout:** add 1 to the timeout count. At 2, remove the seat. End the turn, run the pot check, then run the turn advance.
 - **Withdraw, transfer notification, wallet reply:** see `contracts/jetton.md`.
@@ -378,7 +378,7 @@ Each event body is a struct with a 32-bit event id. The event id is the CRC-32 o
 | `SeatRemoved` | `player`, `reason`: Leave, ShortTurn or Timeout | A seat is removed. |
 | `TurnSkipped` | `player` | A turn start skips a player. |
 | `RoundStarted` | `roundId`, `player`, `gate1`, `gate2` | The table draws the gate cards. |
-| `RoundEnded` | `roundId`, `player`, `outcome`, `thirdCard?`, `choice?`, `bet`, `amount` | A round ends. `outcome` is Adjacent, Win, Lose, Post, SameRank, Pass, Timeout or Leave. |
+| `RoundEnded` | `roundId`, `player`, `outcome`, `hitCard?`, `choice?`, `bet`, `amount` | A round ends. `outcome` is Adjacent, Win, Lose, Post, SameRank, Pass, Timeout or Leave. |
 | `BalanceChanged` | `player`, `balance`, `reason`: Deposit, Blind, Result, Withdraw or WithdrawReturned | A player balance changes. |
 | `PotChanged` | `pot` | The pot changes. |
 | `PotEnded` | `pot` | The pot check ends the pot. |

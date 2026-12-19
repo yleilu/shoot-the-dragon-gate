@@ -63,7 +63,7 @@ Serves intent 1.
 3. Before the table draws the two gate cards of a round, it counts the cards in the shoe.
 4. When fewer than half of the cards of a full shoe remain, the table reshuffles: the shoe becomes full again.
 
-The table reshuffles only before the gate cards of a round. So a round never reshuffles between its gate cards and its third card.
+The table reshuffles only before the gate cards of a round. So a round never reshuffles between its gate cards and its hit card.
 
 ### Draw source
 

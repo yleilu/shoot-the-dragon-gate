@@ -96,7 +96,7 @@ Serves intent 1.
 
 The console has one page for each table. The page shows these areas:
 
-1. **Round area:** the gate cards, the third card and the result of the current round.
+1. **Round area:** the gate cards, the hit card and the result of the current round.
 2. **Seated players:** one row for each seated player, in the seat order.
 3. **Bench players:** one row for each bench player.
 4. **Status bar:** a bar that stays at the bottom of the page while the page scrolls. See *Timeout status*.

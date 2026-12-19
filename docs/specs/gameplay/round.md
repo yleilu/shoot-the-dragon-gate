@@ -17,12 +17,12 @@ related:
 ## Requirements
 
 ### Purpose
-This spec sets the rules of one round: the gate cards, the bet, the third card, the result, the Pass and the Timeout.
+This spec sets the rules of one round: the gate cards, the bet, the hit card, the result, the Pass and the Timeout.
 
 ### Intent
 1. When the two gate cards have adjacent ranks (for example 5 and 6), the round must have no move, and the turn must pass to the next player. The ace and the king are not adjacent.
-2. When the gate ranks differ, a third card with a rank between them must win 1× the bet from the pot. A third card with a rank outside them must lose 1× the bet to the pot. A third card with the rank of a gate card (it hits a post) must lose 2× the bet.
-3. When the gate ranks are equal, the player must choose high or low. A correct choice must win 1× the bet. A wrong choice must lose 1× the bet. A third card of the same rank must lose 3× the bet.
+2. When the gate ranks differ, a hit card with a rank between them must win 1× the bet from the pot. A hit card with a rank outside them must lose 1× the bet to the pot. A hit card with the rank of a gate card (it hits a post) must lose 2× the bet.
+3. When the gate ranks are equal, the player must choose high or low. A correct choice must win 1× the bet. A wrong choice must lose 1× the bet. A hit card of the same rank must lose 3× the bet.
 4. A bet must be at least one blind and at most the pot. The player balance must cover the worst loss: 2× the bet, or 3× the bet when the gate ranks are equal.
 5. The player on turn can send Pass (do not shoot). A Pass must move no money. The pot blind that the player paid for the current pot is the only cost.
 6. When the turn time expires, only the maintainer can send Timeout for the player on turn. The table must reject a Timeout before the turn time expires. A Timeout has the effect of a Pass. At the second Timeout in a row for the same player, the player must also leave the seat.
@@ -35,7 +35,7 @@ This spec sets the rules of one round: the gate cards, the bet, the third card, 
 - **Gate cards:** the first two cards of a round.
 - **Low gate, high gate:** the lower rank and the higher rank of the two gate cards. The order of the draw has no effect.
 - **Post:** the rank of a gate card.
-- **Third card:** the card that the table draws after a Shoot.
+- **Hit card:** the card that the table draws after a Shoot.
 - **Shoot:** the message of the player on turn that places a bet.
 - **Blind:** a fixed jetton amount. It is a parameter of a table.
 - **Pass:** the message of the player on turn that ends the turn with no Shoot.
@@ -54,7 +54,7 @@ Serves intents 1 to 7.
 2. The round starts. The table draws the two gate cards (see `gameplay/cards.md`).
 3. When the gate ranks are adjacent, the round ends with no move. No money moves after the gate cards. The turn passes to the next player.
 4. Else the table stores the turn deadline. Before the turn time expires, the player on turn sends Shoot or Pass. When the gate ranks are equal, Shoot holds the choice high or low. After the turn time expires, only the maintainer can end the turn, with Timeout.
-5. After a valid Shoot, the table draws the third card and moves the money of the result. After a valid Pass or Timeout, no money moves.
+5. After a valid Shoot, the table draws the hit card and moves the money of the result. After a valid Pass or Timeout, no money moves.
 6. The round ends. The turn passes to the next player (see `gameplay/table-flow.md`).
 
 ### Adjacent gates
@@ -67,7 +67,7 @@ Two gate ranks are adjacent when they differ by exactly 1. The ace (rank 0) and 
 
 Serves intent 2.
 
-| Third card rank `r` | Result |
+| Hit card rank `r` | Result |
 |---|---|
 | low gate < `r` < high gate | The player wins 1× the bet. The bet moves from the pot to the player. |
 | `r` < low gate, or `r` > high gate | The player loses 1× the bet. The bet moves from the player to the pot. |
@@ -79,7 +79,7 @@ Serves intents 3 and 7.
 
 Let `g` be the gate rank.
 
-| Choice | Third card rank `r` | Result |
+| Choice | Hit card rank `r` | Result |
 |---|---|---|
 | high | `r` > `g` | The player wins 1× the bet. |
 | high | `r` < `g` | The player loses 1× the bet. |
@@ -87,7 +87,7 @@ Let `g` be the gate rank.
 | low | `r` > `g` | The player loses 1× the bet. |
 | high or low | `r` = `g` | The player loses 3× the bet. |
 
-The table accepts high and low for each gate rank. On equal aces (`g` = 0), no third card is lower than `g`, so low cannot win. On equal kings (`g` = 12), no third card is higher than `g`, so high cannot win. The table accepts these choices too, and the table above gives their result.
+The table accepts high and low for each gate rank. On equal aces (`g` = 0), no hit card is lower than `g`, so low cannot win. On equal kings (`g` = 12), no hit card is higher than `g`, so high cannot win. The table accepts these choices too, and the table above gives their result.
 
 ### Bet limits
 
@@ -159,11 +159,11 @@ So a skip, a seat removal at the turn start and a round with adjacent gates do n
 
 - [ ] For each pair of gate ranks that differ by exactly 1, the round ends with no move, no money moves after the gate cards and the turn passes to the next player. (intent 1)
 - [ ] Gate ranks 0 and 12 do not end the round. The player on turn can send Shoot. (intent 1)
-- [ ] With gate ranks 3 and 9: a third card of rank 5 wins 1× the bet. Ranks 1 and 11 lose 1× the bet. Ranks 3 and 9 lose 2× the bet. (intent 2)
-- [ ] A table-driven test checks each combination of gate ranks and third rank for the result of intent 2. (intent 2)
-- [ ] With equal gate ranks 6: high with a third card of rank 8 wins 1×. High with rank 2 loses 1×. Low with rank 2 wins 1×. Low with rank 8 loses 1×. Rank 6 loses 3× for each choice. (intent 3)
-- [ ] With equal gate ranks 0 (two aces), a Shoot with the choice low succeeds. A third card of rank 5 loses 1× the bet. A third card of rank 0 loses 3× the bet. (intent 7)
-- [ ] With equal gate ranks 12 (two kings), a Shoot with the choice high succeeds. A third card of rank 5 loses 1× the bet. (intent 7)
+- [ ] With gate ranks 3 and 9: a hit card of rank 5 wins 1× the bet. Ranks 1 and 11 lose 1× the bet. Ranks 3 and 9 lose 2× the bet. (intent 2)
+- [ ] A table-driven test checks each combination of gate ranks and hit card rank for the result of intent 2. (intent 2)
+- [ ] With equal gate ranks 6: high with a hit card of rank 8 wins 1×. High with rank 2 loses 1×. Low with rank 2 wins 1×. Low with rank 8 loses 1×. Rank 6 loses 3× for each choice. (intent 3)
+- [ ] With equal gate ranks 0 (two aces), a Shoot with the choice low succeeds. A hit card of rank 5 loses 1× the bet. A hit card of rank 0 loses 3× the bet. (intent 7)
+- [ ] With equal gate ranks 12 (two kings), a Shoot with the choice high succeeds. A hit card of rank 5 loses 1× the bet. (intent 7)
 - [ ] A Shoot with a bet below one blind fails and changes nothing. (intent 4)
 - [ ] A Shoot with a bet above the pot fails and changes nothing. (intent 4)
 - [ ] A Shoot with a balance below 2× the bet (gate ranks differ) or below 3× the bet (gate ranks equal) fails and changes nothing. (intent 4)

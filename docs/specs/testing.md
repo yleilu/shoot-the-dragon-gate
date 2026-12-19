@@ -45,7 +45,7 @@ The contract tests are in `contracts/tests/`. Each layer has a group of test fil
 
 | Layer | Files | Holds |
 |---|---|---|
-| Rule table | `rules*.test.tolk` | One test for each win case and each loss case of `gameplay/round.md`: adjacent gates, a third card between the gates, outside the gates, on a post, and each high or low case of equal gates. The file `rules-unit.test.tolk` holds the tests of the pure rule functions of `rules.tolk`. |
+| Rule table | `rules*.test.tolk` | One test for each win case and each loss case of `gameplay/round.md`: adjacent gates, a hit card between the gates, outside the gates, on a post, and each high or low case of equal gates. The file `rules-unit.test.tolk` holds the tests of the pure rule functions of `rules.tolk`. |
 | Table flow | `flow*.test.tolk` | Seats, turns, pots and Leave of `gameplay/table-flow.md`, and the Timeout of `gameplay/round.md`. |
 | Money flow | `money*.test.tolk` | Deposit, Withdraw and the refund path of `gameplay/money.md` and `contracts/jetton.md`. |
 | Invariants | `invariants*.test.tolk` | The fuzz tests of *Invariant fuzz tests*. |
@@ -67,7 +67,7 @@ Serves intent 2 and principle 4.
 
 Serves intent 3 and principle 5.
 
-- A rule test runs on TestGameTable. Before the round, the test sends `SetNextCards` with the gate cards and the third card (see `contracts/test-table.md`).
+- A rule test runs on TestGameTable. Before the round, the test sends `SetNextCards` with the gate cards and the hit card (see `contracts/test-table.md`).
 - A test of GameTable calls `testing.setRandomSeed(seed)` before it acts. This call fixes the seed of the emulator.
 - `contracts/Acton.toml` sets one fixed seed for each fuzz test in `[test.fuzz] seed`. So `acton test` uses the same seed locally and in CI. `acton test --fuzz-seed <seed>` can set a different seed for a local run.
 

@@ -58,7 +58,7 @@ export const AppFrame = ({ children }: AppFrameProps): React.JSX.Element => {
         <Badge className={CHIP}>{MODE_LABEL[mode]}</Badge>
         <Badge className={`${CHIP} font-mono`}>v{CLIENT_VERSION}</Badge>
       </header>
-      <main className="mx-auto flex w-full max-w-[1360px] flex-auto flex-col gap-6 px-8 pt-6 pb-24">{children}</main>
+      <main className="mx-auto flex w-full max-w-[1360px] flex-auto flex-col gap-6 px-8 pt-6 pb-[calc(var(--status-bar-height)+2rem)]">{children}</main>
       <StatusBar table={route.page === 'table' ? route.table : null} />
     </div>
   );

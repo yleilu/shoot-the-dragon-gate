@@ -36,6 +36,9 @@
   --border: var(--line);
   --input: var(--line2);
   --ring: var(--acc);
+
+  /* The height of the status bar (demo.md Status bar). The page end space and the scroll padding use it. */
+  --status-bar-height: 44px;
 }
 
 @theme inline {
@@ -67,6 +70,10 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+
+  html {
+    scroll-padding-bottom: var(--status-bar-height);
   }
 
   body {

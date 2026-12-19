@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { formatAmount, formatClock, formatDgs, formatTon, parseDgs, parseTon, UNIT } from './format';
+import { formatAmount, formatClock, formatDgs, formatTon, parseDgs, parseTon, shortAddress, UNIT } from './format';
 
 describe('format', () => {
   test('demo#1 parseDgs and parseTon read decimal text with no float', () => {
@@ -41,5 +41,15 @@ describe('format', () => {
     expect(formatClock(0)).toBe('00:00:00');
     expect(formatClock(3661)).toBe('01:01:01');
     expect(formatClock(86_400 + 5)).toBe('00:00:05');
+  });
+});
+
+describe('demo#1 the short address of the status bar', () => {
+  test('demo#1 shortAddress keeps the workchain, the first 4 and the last 4 hex digits', () => {
+    expect(shortAddress(`0:${'ab'.repeat(30)}12cd`)).toBe('0:abab…12cd');
+  });
+
+  test('demo#1 shortAddress keeps a short text as it is', () => {
+    expect(shortAddress('0:00')).toBe('0:00');
   });
 });

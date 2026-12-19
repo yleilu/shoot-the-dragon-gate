@@ -132,7 +132,7 @@ CI compares `version.json` at HEAD with `version.json` at the base commit of the
 
 CI finds the base commit in this way:
 
-- On a push, the base commit is the commit before the push (`github.event.before`). For a new branch, this value is the all-zero SHA. Then the base commit is the merge base of HEAD with `origin/dev`, or with `origin/main` when `origin/dev` does not exist.
+- On a push, the base commit is the commit before the push (`github.event.before`). For a new branch, this value is the all-zero SHA. Then the base commit is the merge base of HEAD with `origin/dev`, or with `origin/main` when `origin/dev` does not exist. After a force push, the commit before the push can be absent from the clone. Then the base commit is the merge base of HEAD with `origin/main`. CI prints the base commit and the reason.
 - On a pull request, the base commit is the base commit of the pull request.
 - On a local run with no base commit given, the check uses the parent commit of HEAD.
 
@@ -156,6 +156,7 @@ TestGameTable is not a production contract. CI computes no hash for it.
 - [ ] A test runs the CI check on a fixture in which the backend API hash changes and neither MAJOR nor MINOR increases. The check fails. (intents 2 and 4)
 - [ ] A test runs the CI check on a fixture in which an ABI hash changes and MINOR increases. The check passes. (intent 4)
 - [ ] A test runs the CI check on a fixture in which an ABI hash changes, MAJOR increases and MINOR goes back to 0. The check passes. (intent 4)
+- [ ] A test runs the CI check on a fixture in which a force push removes the commit before the push from the clone. The check compares `version.json` at HEAD with `version.json` at the merge base of HEAD with `origin/main`. The absent commit alone does not make the check fail. (intent 4)
 - [ ] A test runs the CI check on a fixture in which the layout of the Timeout message changes and MINOR increases. The check fails. (intent 3)
 - [ ] A test runs the CI check on a fixture in which the layout of the upkeep getter changes and MINOR increases. The check fails. A fixture in which the layout of the upkeep event changes gives the same result. (intent 3)
 - [ ] A test runs the CI check on a fixture in which the name or the return type of `get_version` of GameTable changes and MINOR increases. The check fails. (intent 3)

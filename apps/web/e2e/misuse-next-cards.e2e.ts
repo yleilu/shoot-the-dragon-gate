@@ -40,6 +40,7 @@ test('demo#8 case 39: Send with a rank that the 1-deck shoe no longer holds is r
   const { turn } = await tableState(page, table);
   expect(turn === null ? null : [turn.gate1, turn.gate2].map((card) => card % 13)).toEqual([SIX, SIX]);
 
+  const before = await tableState(page, table);
   const popover = await openNextCards(page);
   await selectRank(page, 'Gate 1', '6');
   await selectRank(page, 'Gate 2', '2');
@@ -52,6 +53,8 @@ test('demo#8 case 39: Send with a rank that the 1-deck shoe no longer holds is r
     why: 'The shoe holds no card of rank 6.',
     fix: 'Pick a rank that the shoe holds.',
   });
+  // The refusal changes nothing: no seat, balance, turn, round, history entry or queue.
+  expect(await tableState(page, table)).toEqual(before);
 });
 
 test('demo#8 case 40: with adjacent gate ranks, the Hit card select is disabled, and its hint tells why', async ({ page }) => {

@@ -1,0 +1,233 @@
+import { describe, expect, test } from 'bun:test';
+import type { ChainSnapshot, SeatView, TableView } from '../chain/types';
+import { UNIT } from './format';
+import { amountReaction, nextCardsReaction, openReaction, tableActionReaction } from './reactions';
+import { fullShoe } from './shoe-copy';
+
+const TABLE = '0:aa';
+const ADDRESSES = { Alice: '0:01', Bob: '0:02', Carol: '0:03' } as const;
+const START_SECONDS = Date.parse('2026-12-19T12:00:00Z') / 1e3;
+
+const seat = (player: string, seatKey: number): SeatView => ({ seatKey, player, paid: true, pendingSkip: false, timeoutCount: 0 });
+
+/** A 1-deck table with Bob on turn on 3 and 9, Alice seated second, a pot of 10 and Carol on the bench. */
+const createTable = (overrides: Partial<TableView> = {}): TableView => ({
+  address: TABLE,
+  isTestTable: true,
+  label: 'Test table',
+  config: { blind: UNIT, turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6, version: '0.1.0' },
+  compatible: true,
+  seats: [seat('Bob', 1), seat('Alice', 2)],
+  balances: new Map([
+    [ADDRESSES.Bob, 6n * UNIT],
+    [ADDRESSES.Alice, 40n * UNIT],
+    [ADDRESSES.Carol, UNIT - 1n],
+  ]),
+  pot: 10n * UNIT,
+  potNumber: 1,
+  lastPotChange: null,
+  roundId: 7n,
+  turn: { seatKey: 1, player: 'Bob', gate1: 2, gate2: 8, deadline: START_SECONDS + 30 },
+  history: [],
+  skipMarks: new Set(),
+  shoeCopy: fullShoe(1),
+  cardsLeft: 52,
+  queueCopy: [],
+  queueFiller: false,
+  nextCardsResult: null,
+  lastTimeout: null,
+  ...overrides,
+});
+
+const createSnapshot = (table: TableView = createTable()): ChainSnapshot => ({
+  mode: 'simulated',
+  chainTime: START_SECONDS + 31,
+  timeOffset: 0,
+  players: Object.entries(ADDRESSES).map(([name, address]) => ({ name, address, ton: 10n * UNIT, dgs: 150n * UNIT })),
+  maintainer: { address: '0:ff', ton: UNIT, timeoutsSent: 0, state: 'ok' },
+  tables: [table],
+  openLog: [],
+});
+
+const refusal = (exitCode: number, name: string) => ({ ok: false, exitCode, name }) as const;
+
+describe('tableActionReaction', () => {
+  test('demo#8 an accepted action shows ok', () => {
+    expect(tableActionReaction({ ok: true }, { player: 'Bob', action: 'Pass' }, createSnapshot(), TABLE)).toEqual({ kind: 'ok' });
+  });
+
+  test('demo#8 1203 shows the balance and the blind, and the fix shows the missing amount', () => {
+    const reaction = tableActionReaction(refusal(1203, 'JoinBelowBlind'), { player: 'Carol', action: 'Join' }, createSnapshot(), TABLE);
+
+    expect(reaction).toEqual({
+      kind: 'refused',
+      head: '1203 JoinBelowBlind',
+      why: 'Why: The balance of Carol is 0.999999999 DGS. A Join needs one blind: 1.00 DGS.',
+      fix: 'Fix: Deposit 0.000000001 DGS or more, then press Join.',
+    });
+  });
+
+  test('demo#8 1402 with different gate ranks shows k 2, the loss, the balance and the max bet', () => {
+    const reaction = tableActionReaction(refusal(1402, 'BalanceTooLow'), { player: 'Bob', action: 'Shoot', bet: 4n * UNIT }, createSnapshot(), TABLE);
+
+    expect(reaction).toMatchObject({
+      why: 'Why: The bet is 4.00 DGS. A loss can cost 2× the bet: 8.00 DGS. The balance is 6.00 DGS.',
+      fix: 'Fix: Set a bet of 3.00 DGS or less, for example with Max. Or deposit 2.00 DGS.',
+    });
+  });
+
+  test('demo#8 1402 with equal gate ranks shows k 3 and a max bet of one third of the balance', () => {
+    const table = createTable({ turn: { seatKey: 1, player: 'Bob', gate1: 5, gate2: 18, deadline: START_SECONDS + 30 } });
+    const reaction = tableActionReaction(refusal(1402, 'BalanceTooLow'), { player: 'Bob', action: 'Shoot', bet: 3n * UNIT }, createSnapshot(table), TABLE);
+
+    expect(reaction).toMatchObject({
+      why: 'Why: The bet is 3.00 DGS. A loss can cost 3× the bet: 9.00 DGS. The balance is 6.00 DGS.',
+      fix: 'Fix: Set a bet of 2.00 DGS or less, for example with Max. Or deposit 3.00 DGS.',
+    });
+  });
+
+  test('demo#8 1400 and 1401 show the bet, the blind, the pot and the max bet', () => {
+    const snapshot = createSnapshot();
+
+    expect(tableActionReaction(refusal(1400, 'BetBelowBlind'), { player: 'Bob', action: 'Shoot', bet: 0n }, snapshot, TABLE)).toMatchObject({
+      why: 'Why: The bet is 0.00 DGS. The blind is 1.00 DGS.',
+      fix: 'Fix: Set a bet of 1.00 DGS or more, for example with Min.',
+    });
+    expect(tableActionReaction(refusal(1401, 'BetAbovePot'), { player: 'Bob', action: 'Shoot', bet: 11n * UNIT }, snapshot, TABLE)).toMatchObject({
+      why: 'Why: The bet is 11.00 DGS. The pot is 10.00 DGS.',
+      fix: 'Fix: Set a bet of 3.00 DGS or less, for example with Max.',
+    });
+  });
+
+  test('demo#8 1302 shows the turn deadline and the chain time with hours, minutes and seconds', () => {
+    expect(tableActionReaction(refusal(1302, 'TurnExpired'), { player: 'Bob', action: 'Pass' }, createSnapshot(), TABLE)).toMatchObject({
+      why: 'Why: The turn deadline was 12:00:30. The chain time is 12:00:31.',
+    });
+  });
+
+  test('demo#8 1301 names the player on turn and the player of the row', () => {
+    expect(tableActionReaction(refusal(1301, 'NotOnTurn'), { player: 'Carol', action: 'Shoot', bet: UNIT }, createSnapshot(), TABLE)).toMatchObject({
+      why: 'Why: The turn is with Bob, not with Carol.',
+      fix: 'Fix: Press Shoot or Pass on the on-turn card of Bob.',
+    });
+  });
+
+  test('demo#8 1300 shows the seated players, the min players and the missing players', () => {
+    const table = createTable({ seats: [seat('Bob', 1)], turn: null });
+
+    expect(tableActionReaction(refusal(1300, 'NoTurn'), { player: 'Bob', action: 'Pass' }, createSnapshot(table), TABLE)).toMatchObject({
+      why: 'Why: No turn waits. The table has 1 seated players and needs 2.',
+      fix: 'Fix: Join 1 more players.',
+    });
+  });
+
+  test('demo#8 1200 and 1500 show the place of the seat', () => {
+    const snapshot = createSnapshot();
+
+    expect(tableActionReaction(refusal(1200, 'AlreadySeated'), { player: 'Alice', action: 'Join' }, snapshot, TABLE)).toMatchObject({
+      why: 'Why: Alice already has seat 2.',
+    });
+    expect(tableActionReaction(refusal(1500, 'SeatedWithdraw'), { player: 'Alice', action: 'Withdraw', amount: UNIT }, snapshot, TABLE)).toMatchObject({
+      why: 'Why: Alice has seat 2. A seated player cannot withdraw.',
+    });
+  });
+
+  test('demo#8 1202 shows the max seats, and 1501 the amount and the balance', () => {
+    const snapshot = createSnapshot();
+
+    expect(tableActionReaction(refusal(1202, 'TableFull'), { player: 'Carol', action: 'Join' }, snapshot, TABLE)).toMatchObject({
+      why: 'Why: All 6 seats are in use.',
+    });
+    expect(tableActionReaction(refusal(1501, 'AboveBalance'), { player: 'Carol', action: 'Withdraw', amount: UNIT }, snapshot, TABLE)).toMatchObject({
+      why: 'Why: The Withdraw asks for 1.00 DGS. The balance of Carol is 0.999999999 DGS.',
+      fix: 'Fix: Withdraw 0.999999999 DGS or less.',
+    });
+  });
+
+  test('demo#8 47 shows the wallet balance and the amount of the Deposit', () => {
+    expect(tableActionReaction(refusal(47, 'BalanceError'), { player: 'Carol', action: 'Deposit', amount: 151n * UNIT }, createSnapshot(), TABLE)).toEqual({
+      kind: 'refused',
+      head: '47 BalanceError',
+      why: 'Why: The wallet of Carol holds 150.00 DGS. The Deposit asks for 151.00 DGS.',
+      fix: 'Fix: Deposit 150.00 DGS or less. Or press "+100 DGS" for Carol on the lobby page.',
+    });
+  });
+
+  test('demo#8 C5 shows the TON of the wallet, the TON of the message and the TON that the action needs', () => {
+    const result = { ok: false, code: 'C5', name: 'WalletTonLow', ton: 50_000_000n, messageTon: 60_000_000n } as const;
+
+    expect(tableActionReaction(result, { player: 'Carol', action: 'Join' }, createSnapshot(), TABLE)).toEqual({
+      kind: 'refused',
+      head: 'C5 WalletTonLow',
+      why: 'Why: Carol holds 0.05 TON. The Join needs 0.07 TON: 0.06 TON for the message and 0.01 TON for the wallet fee.',
+      fix: 'Fix: Press "+10 TON" for Carol on the lobby page.',
+    });
+  });
+
+  test('demo#8 C6 shows the round of the screen and the round of the chain', () => {
+    const result = { ok: false, code: 'C6', name: 'StaleScreen', shown: 7n, round: 8n } as const;
+
+    expect(tableActionReaction(result, { player: 'Bob', action: 'Shoot', bet: UNIT }, createSnapshot(), TABLE)).toMatchObject({
+      head: 'C6 StaleScreen',
+      why: 'Why: This screen shows round 7. The chain is at round 8.',
+    });
+  });
+});
+
+describe('amountReaction', () => {
+  test('demo#8 an amount refusal shows the text, the decimals and the action', () => {
+    expect(amountReaction({ ok: false, code: 'C3', name: 'TooManyDecimals', text: '0.0000000001', decimals: 10 }, 'Deposit')).toMatchObject({
+      head: 'C3 TooManyDecimals',
+      why: 'Why: "0.0000000001" has 10 decimals. DGS has 9 decimals.',
+    });
+    expect(amountReaction({ ok: false, code: 'C7', name: 'ZeroAmount', text: '0' }, 'Withdraw')).toMatchObject({
+      why: 'Why: The amount is 0 DGS. The Withdraw must move an amount greater than 0.',
+    });
+  });
+});
+
+describe('openReaction', () => {
+  const params = { blind: UNIT, turnTime: 30, deckCount: 5, minPlayers: 5, maxSeats: 4 } as const;
+
+  test('demo#8 a lobby refusal shows the values of the form', () => {
+    const entry = { queryId: 1n, opener: 'Alice', params, result: refusal(1003, 'MinAboveMax') };
+
+    expect(openReaction(entry, 'Alice')).toMatchObject({
+      head: '1003 MinAboveMax',
+      why: 'Why: Min players 5 is more than max seats 4.',
+      fix: 'Fix: Set min players to 4 or less, or set more max seats.',
+    });
+  });
+
+  test('demo#8 an open from a wallet with too little TON shows C5 with the opener', () => {
+    const tonLow = { ok: false, code: 'C5', name: 'WalletTonLow', ton: 30_000_000n, messageTon: 30_000_000n } as const;
+
+    expect(openReaction(tonLow, 'Carol')).toMatchObject({
+      why: 'Why: Carol holds 0.03 TON. The open needs 0.04 TON: 0.03 TON for the message and 0.01 TON for the wallet fee.',
+    });
+  });
+
+  test('demo#8 an open that the lobby accepts shows ok', () => {
+    const entry = { queryId: 1n, opener: 'Alice', params, result: { ok: true, table: '0:bb' } } as const;
+
+    expect(openReaction(entry, 'Alice')).toEqual({ kind: 'ok' });
+  });
+});
+
+describe('nextCardsReaction', () => {
+  test('demo#8 1702 names the first rank that the shoe no longer holds', () => {
+    const shoe = fullShoe(1);
+    [5, 18, 31, 44].forEach((value) => {
+      shoe[value] = 0;
+    });
+
+    expect(nextCardsReaction(refusal(1702, 'NotInShoe'), [2, 5, 8], shoe)).toMatchObject({
+      head: '1702 NotInShoe',
+      why: 'Why: The shoe holds no card of rank 6.',
+    });
+  });
+
+  test('demo#8 an accepted SetNextCards shows accepted', () => {
+    expect(nextCardsReaction({ ok: true }, [2, 8, 4], fullShoe(1))).toEqual({ kind: 'ok', text: 'accepted' });
+  });
+});

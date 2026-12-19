@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { messageLog, openConsole, tick } from './support/console';
 import { playerOnTurn, seatWithInside, tableState } from './support/flow';
@@ -7,7 +8,10 @@ import { deposit, openTestTable, playerRow, rowAction, tableOfPage } from './sup
 import type { RowAction } from './support/table';
 import { expect, test } from './support/test';
 
-// demo.md *Misuse cases* 1 to 7: the actions of a player row.
+// demo.md *Misuse cases* 1 to 7, 29 and 41: the actions of a player row.
+
+// The version of the console build, from the root `version.json`, as `src/version.ts` reads it.
+const { version: CLIENT_VERSION } = JSON.parse(readFileSync(new URL('../../../version.json', import.meta.url), 'utf8')) as { version: string };
 
 // The turn time of the test table is 30 s. The fake clock moves past it as a person waits.
 const PAST_DEADLINE_SECONDS = 31;
@@ -205,4 +209,20 @@ test('demo#8 case 29: a Join from a wallet with too little TON gets C5 and sends
 
   await expect(page.getByTestId('row-result-Carol')).toHaveText('ok');
   expect((await tableState(page, table)).seats).toContain('Carol');
+});
+
+test('demo#8 case 41: a Join to a table with another MINOR gets -1, sends nothing and seats nobody', async ({ page }) => {
+  const [major = '', minor = ''] = CLIENT_VERSION.split('.');
+  const consoleVersion = `${major}.${minor}`;
+  const tableVersion = `${major}.${Number(minor) + 1}`;
+  const table = await openTestTable(page, { testTableVersion: `${tableVersion}.0` });
+  const sent = (await messageLog(page)).length;
+
+  await expectRowRefusal(page, 'Alice', 'Join', {
+    code: '-1 VersionMismatch',
+    why: `The table has version ${tableVersion}. The console has version ${consoleVersion}. The console sends no message to a table with a different MAJOR.MINOR.`,
+    fix: `Use a table of version ${consoleVersion}. Or use a console build of version ${tableVersion} for this table.`,
+  });
+  expect((await messageLog(page)).length).toBe(sent);
+  expect((await tableState(page, table)).seats).toEqual([]);
 });

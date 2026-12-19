@@ -15,9 +15,11 @@ import {
 } from '@stdg/contracts-ts';
 import type { TestGameTable } from '@stdg/contracts-ts';
 import type { SerialRunner } from '../serial';
+import { CLIENT_VERSION } from '../../version';
 import type { ActionResult, ChainConnection, Choice, PlayerResult } from '../types';
 import type { FillerGuard } from './next-cards';
 import type { SimulatedWorld } from './start';
+import { majorMinor } from './table-view';
 import type { TableRegistry } from './tables';
 import { walletTonRefusal } from './wallet-ton';
 
@@ -53,14 +55,14 @@ type BuildMessage = (
   table: SandboxContract<TestGameTable>,
 ) => Outgoing | Promise<Outgoing>;
 
-const VERSION_MISMATCH: ActionResult = { ok: false, exitCode: -1, name: 'VersionMismatch' };
-
 const CHOICES: Readonly<Record<Choice, bigint>> = { high: testGameTable.Choice.High, low: testGameTable.Choice.Low };
 
 /**
  * Creates the player actions. Each runs on the serial runner, sends from the wallet of the player
  * with the minimum TON of the message, logs the message and gives an `ActionResult`. A table whose
- * MAJOR.MINOR differs from the console gets no message (`versioning.md` *Checks of the web client*).
+ * MAJOR.MINOR differs from the console gets no message and no log entry: the action gives
+ * `-1 VersionMismatch` with both versions (`demo.md` *Version mismatch*, `versioning.md` *Checks
+ * of the web client*).
  * In the same serial job, before the send, the action can give a console refusal and send nothing:
  * `C6 StaleScreen` when the round id of the screen is not the current round id, then
  * `C5 WalletTonLow` when the wallet cannot pay for the message (`demo.md` *Console refusals*).
@@ -84,7 +86,13 @@ export const createPlayerActions = (context: ActionContext): PlayerActions => {
       const { messageTon, endsTurn = false, shownRound } = options;
       const view = tables.view(table);
       if (!view.compatible) {
-        return VERSION_MISMATCH;
+        return {
+          ok: false,
+          code: '-1',
+          name: 'VersionMismatch',
+          tableVersion: majorMinor(view.config.version),
+          consoleVersion: majorMinor(CLIENT_VERSION),
+        };
       }
       if (shownRound !== undefined && shownRound !== view.roundId) {
         return { ok: false, code: 'C6', name: 'StaleScreen', shown: shownRound, round: view.roundId };

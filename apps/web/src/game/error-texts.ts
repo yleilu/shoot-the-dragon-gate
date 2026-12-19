@@ -21,6 +21,12 @@ export interface RefusedReaction {
 /** The rows of demo.md *Error texts*, in the order of the spec. */
 export const ERROR_TEXTS: readonly ErrorText[] = [
   {
+    code: '-1',
+    name: 'VersionMismatch',
+    why: 'The table has version <tableVersion>. The console has version <consoleVersion>. The console sends no message to a table with a different MAJOR.MINOR.',
+    fix: 'Use a table of version <consoleVersion>. Or use a console build of version <tableVersion> for this table.',
+  },
+  {
     code: '47',
     name: 'BalanceError',
     why: 'The wallet of <player> holds <wallet> DGS. The Deposit asks for <amount> DGS.',

@@ -16,7 +16,8 @@ if (root === null) {
 }
 
 // A test sets a smaller start funding with ?maintainerTon=0.05 for the maintainer wallet and with
-// ?playerTon=Carol:0.05 for a player wallet (demo.md *Chain connection*).
+// ?playerTon=Carol:0.05 for a player wallet, and the version of the test table with
+// ?testTableVersion=0.2.0 (demo.md *Chain connection*).
 const search = new URLSearchParams(window.location.search);
 const maintainerTonText = search.get('maintainerTon');
 const maintainerTon = maintainerTonText === null ? null : parseTon(maintainerTonText);
@@ -34,6 +35,7 @@ const chain = await createSimulatedChain({
   timer: browserTimer,
   maintainerTon: maintainerTon === null ? undefined : maintainerTon,
   playerTon,
+  testTableVersion: search.get('testTableVersion') ?? undefined,
 });
 installTestHandle(chain);
 const store = createAppStore(chain);

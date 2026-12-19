@@ -32,14 +32,20 @@ const formatTon = formatDgs;
 
 const positive = (amount: bigint): bigint => (amount > 0n ? amount : 0n);
 
-const consoleSlots = (refusal: ConsoleRefusal): SlotValues =>
-  refusal.code === 'C5'
-    ? {
+const consoleSlots = (refusal: ConsoleRefusal): SlotValues => {
+  switch (refusal.code) {
+    case '-1':
+      return { tableVersion: refusal.tableVersion, consoleVersion: refusal.consoleVersion };
+    case 'C5':
+      return {
         ton: formatTon(refusal.ton),
         messageTon: formatTon(refusal.messageTon),
         need: formatTon(refusal.messageTon + WALLET_FEE_RESERVE),
-      }
-    : { shown: refusal.shown.toString(), round: refusal.round.toString() };
+      };
+    case 'C6':
+      return { shown: refusal.shown.toString(), round: refusal.round.toString() };
+  }
+};
 
 /** The slots of the turn on the chain: the player on turn, the max bet, `<k>` and the times. */
 const turnSlots = (snapshot: ChainSnapshot, table: TableView, bet: bigint): SlotValues => {

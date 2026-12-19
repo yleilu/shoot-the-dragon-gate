@@ -58,7 +58,7 @@ describe('demo#8 the misuse browser tests cover the spec tables', () => {
     const shown = shownReactions(misuseSources());
     const heads = errorHeads();
 
-    expect(heads).toHaveLength(26);
+    expect(heads).toHaveLength(27);
     expect(heads.filter((head) => !shown.has(head))).toEqual([]);
   });
 
@@ -66,7 +66,7 @@ describe('demo#8 the misuse browser tests cover the spec tables', () => {
     const covered = coveredCases(misuseSources());
     const cases = misuseCases();
 
-    expect(cases).toHaveLength(40);
+    expect(cases).toHaveLength(41);
     expect(cases.filter((number) => !covered.has(number))).toEqual([]);
   });
 });

@@ -10,10 +10,19 @@ export type Outcome = 'adjacent' | 'win' | 'lose' | 'post' | 'sameRank' | 'pass'
 export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly exitCode: number; readonly name: string };
 
 /**
- * A console refusal of the chain connection (demo.md *Reactions*, *Console refusals*, kinds 2 and
- * 3). The chain connection sends no message for it.
+ * A console refusal of the chain connection (demo.md *Reactions*: *Console refusals*, kinds 2 and
+ * 3, and *Version mismatch*). The chain connection sends no message for it.
  */
 export type ConsoleRefusal =
+  | {
+      readonly ok: false;
+      readonly code: '-1';
+      readonly name: 'VersionMismatch';
+      /** The MAJOR.MINOR of the table. */
+      readonly tableVersion: string;
+      /** The MAJOR.MINOR of the console build. */
+      readonly consoleVersion: string;
+    }
   | {
       readonly ok: false;
       readonly code: 'C5';

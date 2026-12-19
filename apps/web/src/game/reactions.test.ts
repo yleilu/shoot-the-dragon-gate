@@ -172,6 +172,17 @@ describe('tableActionReaction', () => {
       why: 'Why: This screen shows round 7. The chain is at round 8.',
     });
   });
+
+  test('demo#8 -1 shows the MAJOR.MINOR of the table and of the console', () => {
+    const result = { ok: false, code: '-1', name: 'VersionMismatch', tableVersion: '0.2', consoleVersion: '0.1' } as const;
+
+    expect(tableActionReaction(result, { player: 'Alice', action: 'Join' }, createSnapshot(), TABLE)).toEqual({
+      kind: 'refused',
+      head: '-1 VersionMismatch',
+      why: 'Why: The table has version 0.2. The console has version 0.1. The console sends no message to a table with a different MAJOR.MINOR.',
+      fix: 'Fix: Use a table of version 0.1. Or use a console build of version 0.2 for this table.',
+    });
+  });
 });
 
 describe('amountReaction', () => {

@@ -31,8 +31,9 @@ describe('refusedReaction', () => {
     expect(refusedReaction('1201', 'NotSeated', {}).why).toBe('Why: <player> has no seat at this table.');
   });
 
-  test('demo#8 the table holds 26 codes: 19 contract codes and C1 to C7', () => {
+  test('demo#8 the table holds 27 codes: -1, 19 contract codes and C1 to C7', () => {
     expect(ERROR_TEXTS.map(({ code }) => code)).toEqual([
+      '-1',
       '47',
       '1000',
       '1001',

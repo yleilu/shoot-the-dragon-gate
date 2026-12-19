@@ -1,4 +1,4 @@
-import { useAtomValue } from 'jotai';
+import { useAtom, useAtomValue } from 'jotai';
 import { useState } from 'react';
 import type { ConsoleRefusal, OpenLogEntry } from '@/chain/types';
 import { Hint } from '@/components/Hint';
@@ -13,7 +13,8 @@ import { hintOf } from '@/game/hints';
 import { amountReaction, openReaction, sendingReaction } from '@/game/reactions';
 import type { Reaction } from '@/game/reactions';
 import { cn } from '@/lib/utils';
-import { chainAtom, snapshotAtom } from '@/state/atoms';
+import { chainAtom, openResultAtom, snapshotAtom } from '@/state/atoms';
+import type { OpenResult } from '@/state/atoms';
 
 // Design values of the console (demo.md *Open a table form*).
 const TURN_TIMES = [5, 15, 30, 60] as const;
@@ -81,19 +82,13 @@ const Stepper = ({ label, value, min, max, onChange }: StepperProps): React.JSX.
 );
 
 /** The result line of the form: the reaction to the last open, and the query id of a sent open. */
-const OpenResult = ({ reaction, queryId }: { readonly reaction: Reaction; readonly queryId: bigint | null }): React.JSX.Element => (
+const OpenResultLine = ({ reaction, queryId }: { readonly reaction: Reaction; readonly queryId: bigint | null }): React.JSX.Element => (
   <div className="flex items-baseline gap-2.5 text-[13px]">
     {reaction.kind === 'refused' && queryId !== null ? <span className="font-mono font-bold">TableOpenRefused ·</span> : null}
     <ReactionLines reaction={reaction} testId="open-result" />
     {queryId === null ? null : <span className="ml-auto text-muted-foreground">query {queryId.toString()}</span>}
   </div>
 );
-
-interface OpenState {
-  readonly reaction: Reaction;
-  /** The query id of the sent open, or `null` for a console refusal and while it waits. */
-  readonly queryId: bigint | null;
-}
 
 /**
  * The Open a table area of the lobby page (demo.md *Open a table form*). It sends each value as the
@@ -106,10 +101,10 @@ export const OpenTableForm = (): React.JSX.Element => {
   const [blindText, setBlindText] = useState(DEFAULT_BLIND);
   const [turnTime, setTurnTime] = useState(DEFAULT_TURN_TIME);
   const [counts, setCounts] = useState(DEFAULT_COUNTS);
-  const [open, setOpen] = useState<OpenState | null>(null);
+  const [open, setOpen] = useAtom(openResultAtom);
   const sending = open !== null && open.reaction.kind === 'sending';
 
-  const resultOf = (sent: OpenLogEntry | ConsoleRefusal): OpenState => {
+  const resultOf = (sent: OpenLogEntry | ConsoleRefusal): OpenResult => {
     if ('result' in sent && sent.result.ok) {
       const label = openedTableLabel(sent.result.table, chain.snapshot().tables);
 
@@ -219,7 +214,7 @@ export const OpenTableForm = (): React.JSX.Element => {
         <p className="text-xs text-muted-foreground">
           The console sends each value as it is. The lobby checks it and refuses a bad value with its code.
         </p>
-        {open === null ? null : <OpenResult reaction={open.reaction} queryId={open.queryId} />}
+        {open === null ? null : <OpenResultLine reaction={open.reaction} queryId={open.queryId} />}
         <div className="mt-auto pt-1">
           <Hint text={sending ? hintOf('openButton') : null} className="flex w-full">
             <Button size="lg" className="w-full font-semibold" disabled={sending} onClick={send}>

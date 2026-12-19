@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { openConsole } from './support/console';
-import { openButton, openTable, setStepper, stepper, tableRows } from './support/lobby';
+import { openButton, openTable, openTablePage, setStepper, stepper, tableRows } from './support/lobby';
 import { expectHint, expectReaction, settledReaction } from './support/reaction';
 import type { ExpectedReaction } from './support/reaction';
 import { expect, test } from './support/test';
@@ -83,6 +83,33 @@ test('demo#8 cases 31 to 34: min players 1, max seats 11, min above max and blin
     why: 'The blind is 0. A bet of 0 is never legal, so the blind must be more than 0.',
     fix: 'Set a blind above 0.',
   });
+});
+
+test('demo#8 the reaction of a refused open stays in the result line after a visit to a table page', async ({ page }) => {
+  await openConsole(page);
+  const refused = deckCount(0);
+  await expectOpenRefusal(page, { deckCount: 0 }, refused);
+  const form = page.getByTestId('open-form');
+
+  await openTablePage(page, 'Test table');
+  await page.getByRole('link', { name: 'Lobby' }).first().click();
+
+  await expectReaction(form, 'open-result', refused);
+  await expect(form).toContainText('TableOpenRefused ·');
+});
+
+test('demo#8 a console refusal of the blind field stays in the result line after a visit to a table page', async ({ page }) => {
+  await openConsole(page);
+  const form = page.getByTestId('open-form');
+  const refused = { code: 'C2 NegativeAmount', why: '"-5" is less than 0.', fix: 'Type an amount of 0 or more.' };
+  await form.getByLabel('Blind (DGS)').fill('-5');
+  await openTable(page);
+  await expectReaction(form, 'open-result', refused);
+
+  await openTablePage(page, 'Test table');
+  await page.getByRole('link', { name: 'Lobby' }).first().click();
+
+  await expectReaction(form, 'open-result', refused);
 });
 
 test('demo#8 case 35: the turn time offers only 5 s, 15 s, 30 s and 60 s', async ({ page }) => {

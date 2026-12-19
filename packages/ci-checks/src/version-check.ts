@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 
 interface AbiType {
   readonly kind: string;
@@ -147,7 +148,7 @@ const parse = (version: string): readonly [number, number] | null => {
  *
  * @param current - The `version.json` of this commit.
  * @param computed - The hashes that CI computed from the build.
- * @param previous - The `version.json` of the previous commit, or null when it has none.
+ * @param previous - The `version.json` of the base commit, or null when the base commit has none.
  * @returns One message for each failure. An empty list means the check passes.
  */
 export const checkVersion = (current: VersionFile, computed: Readonly<Record<string, string>>, previous: VersionFile | null): string[] => {
@@ -186,13 +187,34 @@ export const checkVersion = (current: VersionFile, computed: Readonly<Record<str
 
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T;
 
-const readPrevious = (): VersionFile | null => {
-  const result = Bun.spawnSync(['git', 'show', 'HEAD^:version.json']);
-  return result.exitCode === 0 ? (JSON.parse(result.stdout.toString()) as VersionFile) : null;
+const git = (...args: string[]) => Bun.spawnSync(['git', ...args], { stdout: 'pipe', stderr: 'pipe' });
+
+/**
+ * Reads `version.json` at the base commit (`versioning.md` *CI check*).
+ *
+ * @param base - A git ref of the base commit.
+ * @returns The file at the base commit, null when the base commit has no `version.json`, or `'unreadable'`
+ * when the base is not a readable commit.
+ */
+const readBase = (base: string): VersionFile | null | 'unreadable' => {
+  if (git('rev-parse', '--verify', '--quiet', `${base}^{commit}`).exitCode !== 0) {
+    return 'unreadable';
+  }
+  if (git('cat-file', '-e', `${base}:version.json`).exitCode !== 0) {
+    return null;
+  }
+  const result = git('show', `${base}:version.json`);
+  return result.exitCode === 0 ? (JSON.parse(result.stdout.toString()) as VersionFile) : 'unreadable';
 };
 
 if (import.meta.main) {
-  const dir = process.argv[2] ?? 'contracts/build/abi';
+  const { values, positionals } = parseArgs({
+    args: process.argv.slice(2),
+    options: { base: { type: 'string', default: 'HEAD^' } },
+    allowPositionals: true
+  });
+  const dir = positionals[0] ?? 'contracts/build/abi';
+  const base = values.base;
   if (!existsSync(dir)) {
     console.error(`ABI folder not found: ${dir}`);
     process.exit(2);
@@ -211,7 +233,12 @@ if (import.meta.main) {
   });
   // WIP end: docs/specs/versioning.md CI check
 
-  const messages = checkVersion(readJson<VersionFile>('version.json'), computed, readPrevious());
+  const previous = readBase(base);
+  if (previous === 'unreadable') {
+    console.error(`Cannot read the base commit ${base}, so the check cannot compare version.json with it`);
+    process.exit(2);
+  }
+  const messages = checkVersion(readJson<VersionFile>('version.json'), computed, previous);
   for (const message of messages) {
     console.log(message);
   }

@@ -88,8 +88,9 @@ Serves intent 5.
 - The coverage runs do not include the invariant fuzz tests (`invariants*.test.tolk`). These tests still run in the `acton test` step with no coverage, and in mutation testing.
 - The coverage runs do not include the tests in `contracts/jetton/`. `acton test --exclude` replaces the `[test] exclude` list of `Acton.toml`. So a run that sets `--exclude` must also exclude `jetton/**`.
 - The coverage check reads all the reports and merges them before it checks the thresholds. A line counts as covered when at least one report covers it. A branch outcome of a line counts as covered when at least one report has a hit for it.
-- The coverage check reads the line coverage and the branch coverage of the game contracts from the merged result. It ignores the files in `contracts/jetton/`.
-- CI fails when the line coverage is below 100% or the branch coverage is below 90%.
+- The coverage check reads the line coverage and the branch coverage of each game contract (GameTable, TestGameTable and GameLobby) separately from the merged result. It ignores the files in `contracts/jetton/`.
+- **Files of a contract.** The files of a game contract are its contract file and each file of its import closure in `contracts/contracts/`. A shared module counts in each contract that imports it, with its merged coverage. For example, `fees.tolk` counts in GameTable, TestGameTable and GameLobby, and `test-cards.tolk` counts only in TestGameTable. A file outside `contracts/contracts/` (the copied jetton, the standard library, generated code) counts in no contract.
+- CI fails when one game contract has a line coverage below 100% or a branch coverage below 90%. The coverage check reports the line coverage and the branch coverage of each game contract in the log of the CI run.
 
 Reason for one run for each file: with `--coverage`, the memory of Acton 1.2.1 grows with the test work of one run. A run of all test files needs about 24.5 GB at its peak. The `ubuntu-latest` runner has 16 GB, so GitHub stops the job. Under coverage, the invariant fuzz tests alone need about 12.5 GB. Each other test file needs at most about 2.4 GB.
 
@@ -125,6 +126,8 @@ None. Each check of this spec runs in CI with no human step.
 - [ ] `contracts/Acton.toml` holds `[test.fuzz] seed`. Two runs of `acton test` give the same result. (intent 3)
 - [ ] A mutant that changes the amount of one balance move fails at least one invariant fuzz test. (intent 4)
 - [ ] The coverage check fails on a fixture text report with 99% line coverage of a game contract. It passes with 100% line coverage and 90% branch coverage. (intent 5)
+- [ ] On fixture text reports, the merged total of all game contracts has 100% line coverage and at least 90% branch coverage, but one game contract has a branch coverage below 90%. The coverage check fails and names that contract. (intent 5)
+- [ ] On a fixture import closure, the coverage check counts a shared module in each contract that imports it, and counts a file that only TestGameTable imports in no other contract. (intent 5)
 - [ ] The coverage check ignores a fixture text report line of a file in `contracts/jetton/`. (intent 5)
 - [ ] The coverage check merges two fixture text reports. A line that only one report covers counts as covered. A branch outcome that only one report hits counts as covered. (intent 5)
 - [ ] No coverage run in CI includes a file `invariants*.test.tolk`. A CI test checks this. (intent 5)

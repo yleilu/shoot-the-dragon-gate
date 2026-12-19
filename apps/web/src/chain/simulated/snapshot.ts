@@ -1,7 +1,7 @@
 import type { Address } from '@ton/core';
 import { JettonWallet, TIMEOUT_RESERVE } from '@stdg/contracts-ts';
 import { maintainerState } from '../../game/maintainer-state';
-import type { ChainSnapshot, PlayerView, TableView } from '../types';
+import type { ChainSnapshot, OpenLogEntry, PlayerView, TableView } from '../types';
 import type { SimulatedWorld } from './start';
 
 const tonOf = async (world: SimulatedWorld, address: Address): Promise<bigint> => {
@@ -40,12 +40,14 @@ const readPlayers = (world: SimulatedWorld): Promise<PlayerView[]> =>
  * @param timeOffset - The time offset of the chain time control.
  * @param tables - The table views, the test table first.
  * @param timeoutsSent - The number of Timeouts that the simulated maintainer sent.
+ * @param openLog - Each open that the chain connection sent, newest first.
  */
 export const readSnapshot = async (
   world: SimulatedWorld,
   timeOffset: number,
   tables: readonly TableView[],
   timeoutsSent: number,
+  openLog: readonly OpenLogEntry[],
 ): Promise<ChainSnapshot> => {
   const { blockchain, maintainer } = world;
   const maintainerTon = await tonOf(world, maintainer.address);
@@ -62,6 +64,6 @@ export const readSnapshot = async (
       state: maintainerState(maintainerTon, TIMEOUT_RESERVE),
     },
     tables,
-    openLog: [],
+    openLog,
   };
 };

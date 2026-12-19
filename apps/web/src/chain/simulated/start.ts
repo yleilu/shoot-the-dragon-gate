@@ -50,7 +50,8 @@ export interface FailedTransaction {
   readonly exitCode: number;
 }
 
-const isTo = (message: Message, address: Address): boolean => {
+/** True when `message` is an internal message to `address`. */
+export const isTo = (message: Message, address: Address): boolean => {
   const { info } = message;
 
   return info.type === 'internal' && info.dest.equals(address);

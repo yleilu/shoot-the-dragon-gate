@@ -30,6 +30,12 @@ export interface TableSend extends LoggedSend {
   readonly table: string;
 }
 
+/** The transactions of one logged message and the result of ruling 15. */
+export interface LoggedResult {
+  readonly result: SendMessageResult;
+  readonly outcome: ActionResult;
+}
+
 /** The tables of the simulated chain with their views, and the message log. */
 export interface TableRegistry {
   readonly add: (contract: SandboxContract<TestGameTable>, identity: TableIdentity) => Promise<void>;
@@ -40,6 +46,8 @@ export interface TableRegistry {
   readonly send: (message: TableSend) => Promise<ActionResult>;
   /** Sends one message that no table event follows, logs it and gives the result of ruling 15. */
   readonly sendOther: (message: LoggedSend) => Promise<ActionResult>;
+  /** Sends one message and logs it. Gives the transactions and the result of ruling 15. */
+  readonly sendLogged: (message: LoggedSend) => Promise<LoggedResult>;
   /** Reads the getter parts of each table view. */
   readonly refresh: () => Promise<void>;
   /** Replaces the queue copy of a table (`demo.md` *Queue copy*, step 1). */
@@ -73,7 +81,7 @@ export const createTableRegistry = (world: SimulatedWorld): TableRegistry => {
     cards,
     roundId,
     send,
-  }: LoggedSend): Promise<{ readonly result: SendMessageResult; readonly outcome: ActionResult }> => {
+  }: LoggedSend): Promise<LoggedResult> => {
     const result = await send();
     const failure = firstFailedTransaction(result, (transaction) => isExcessRefusal(transaction, world.minter.address));
     log.push({ from, to: to.toRawString(), op, cards: cards ?? null, roundId: roundId ?? null, ok: failure === null });
@@ -98,6 +106,7 @@ export const createTableRegistry = (world: SimulatedWorld): TableRegistry => {
       return outcome;
     },
     sendOther: async (message) => (await sendLogged(message)).outcome,
+    sendLogged,
     refresh: async () => {
       await Promise.all(
         [...entries.values()].map(async (entry) => {

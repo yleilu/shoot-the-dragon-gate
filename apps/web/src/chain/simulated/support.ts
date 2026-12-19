@@ -3,6 +3,8 @@ import type { Clock, Timer } from '../clock';
 import type { ActionResult, ChainSnapshot, PlayerView, TableView } from '../types';
 import { createSimulatedChain } from './chain';
 import type { SimulatedChain } from './chain';
+import { startSimulated } from './start';
+import type { SimulatedWorld } from './start';
 
 /** The fake time that each chain test starts at. */
 export const START_MS = Date.parse('2026-12-19T12:00:00Z');
@@ -52,6 +54,8 @@ export const createFakeTimer = (): FakeTimer => {
 
 export interface TestChain {
   readonly chain: SimulatedChain;
+  /** The world of the chain, for the getters that a snapshot does not show. */
+  readonly world: SimulatedWorld;
   readonly clock: FakeClock;
   readonly timer: FakeTimer;
 }
@@ -65,9 +69,10 @@ export interface TestChainOptions {
 export const startTestChain = async (options: TestChainOptions = {}): Promise<TestChain> => {
   const clock = createFakeClock();
   const timer = createFakeTimer();
-  const chain = await createSimulatedChain({ clock, timer, ...options });
+  const world = await startSimulated({ nowSeconds: Math.floor(START_MS / 1e3), ...options });
+  const chain = await createSimulatedChain({ clock, timer, world });
 
-  return { chain, clock, timer };
+  return { chain, world, clock, timer };
 };
 
 /** Sets the fake clock to `ms`, fires the timer and waits for the snapshot of that tick. */

@@ -1,13 +1,15 @@
 import type { Clock, Timer } from '../clock';
 import { createSerialRunner } from '../serial';
 import type { SerialRunner } from '../serial';
-import type { ActionResult, ChainConnection, ChainSnapshot, OpenLogEntry, TableParamsInput, TableView, TestControls } from '../types';
+import type { ChainConnection, ChainSnapshot, TableView, TestControls } from '../types';
 import { createPlayerActions } from './actions';
 import { createFaucets } from './faucet';
+import { createLobby } from './lobby';
 import { createMaintainer } from './maintainer';
 import { createSetNextCards } from './next-cards';
 import { readSnapshot } from './snapshot';
 import { startSimulated } from './start';
+import type { SimulatedWorld } from './start';
 import { createTableRegistry } from './tables';
 import { createChainTime } from './time';
 
@@ -17,6 +19,11 @@ export interface SimulatedOptions {
   readonly maintainerTon?: bigint;
   /** The version of the test table. A test sets a version that differs from the console. */
   readonly testTableVersion?: string;
+  /**
+   * A started world. A test passes it to read the getters that a snapshot does not show. The default
+   * starts a new world with `maintainerTon` and `testTableVersion`.
+   */
+  readonly world?: SimulatedWorld;
   /** The serial runner. A test shares it to queue a job before a tick. */
   readonly run?: SerialRunner;
   /** Gets the error of a failed tick. The default writes it to the console. */
@@ -44,17 +51,12 @@ const secondsOf = (ms: number): number => Math.floor(ms / 1e3);
 
 const TEST_TABLE_LABEL = 'Test table';
 
-// WIP not final: docs/specs/demo.md Chain connection, tracked in M3 — the open of a table arrives in Task 9
-const NOT_BUILT: ActionResult = { ok: false, exitCode: -1, name: 'NotBuilt' };
-const openNotBuilt = (opener: string, params: TableParamsInput): Promise<OpenLogEntry> =>
-  Promise.resolve({ queryId: 0n, opener, params, result: NOT_BUILT });
-// WIP end: docs/specs/demo.md Chain connection
-
 /**
  * Starts the simulated chain connection: a `@ton/sandbox` chain in the browser with the start
  * funding, the jetton, GameLobby and the test table. A tick runs every second.
  *
- * @param options - The clock and the timer of the ticks, and an optional maintainer start funding.
+ * @param options - The clock and the timer of the ticks, an optional maintainer start funding and an
+ *   optional started world.
  */
 export const createSimulatedChain = async (options: SimulatedOptions): Promise<SimulatedChain> => {
   const {
@@ -62,10 +64,12 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
     timer,
     maintainerTon,
     testTableVersion,
+    world: startedWorld,
     run = createSerialRunner(),
     onError = (error) => console.error(error),
   } = options;
-  const world = await startSimulated({ nowSeconds: secondsOf(clock.now()), maintainerTon, testTableVersion });
+  const world =
+    startedWorld ?? (await startSimulated({ nowSeconds: secondsOf(clock.now()), maintainerTon, testTableVersion }));
   const listeners = new Set<(snapshot: ChainSnapshot) => void>();
   const tables = createTableRegistry(world);
   await tables.add(world.testTable, { label: TEST_TABLE_LABEL, isTestTable: true });
@@ -73,8 +77,9 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
   const maintainer = createMaintainer({ world, tables });
   const views = (): readonly TableView[] =>
     tables.views().map((view) => ({ ...view, lastTimeout: maintainer.lastTimeout(view.address) }));
+  const lobby = createLobby({ world, tables });
   const read = (): Promise<ChainSnapshot> =>
-    readSnapshot(world, chainTime.offset(), views(), maintainer.timeoutsSent());
+    readSnapshot(world, chainTime.offset(), views(), maintainer.timeoutsSent(), lobby.openLog());
   let current = await read();
 
   // Runs inside each serial job, after its transaction or its tick (demo.md, Simulated maintainer).
@@ -105,7 +110,13 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
       };
     },
     ...createPlayerActions(context),
-    openTable: openNotBuilt,
+    openTable: (opener, params) =>
+      run(async () => {
+        const entry = await lobby.openTable(opener, params);
+        await publish();
+
+        return entry;
+      }),
     testControls: {
       ...createFaucets(context),
       setNextCards: createSetNextCards(context),

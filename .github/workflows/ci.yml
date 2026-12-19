@@ -57,17 +57,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
-        run: |
-          if [ "$EVENT_NAME" = pull_request ]; then
-            base="$PR_BASE"
-          elif ! printf '%s' "$PUSH_BEFORE" | grep -Eq '^0+$'; then
-            base="$PUSH_BEFORE"
-          elif git rev-parse --verify --quiet origin/dev >/dev/null; then
-            base="$(git merge-base HEAD origin/dev)"
-          else
-            base="$(git merge-base HEAD origin/main)"
-          fi
-          echo "base=$base" >> "$GITHUB_OUTPUT"
+        run: bun run version-base >> "$GITHUB_OUTPUT"
       - run: bun run version-check --base "$VERSION_BASE"
         working-directory: .
         env:

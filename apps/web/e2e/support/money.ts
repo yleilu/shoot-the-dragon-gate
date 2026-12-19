@@ -6,7 +6,8 @@ export const CENTS = 100;
 /** Reads a DGS text such as "49.00" as whole cents. */
 const cents = (text: string | null): number => Math.round(Number(text ?? 'NaN') * CENTS);
 
-const tableBalance = async (page: Page, name: string): Promise<number> =>
+/** Reads the table balance of the player `name` in cents. */
+export const tableBalance = async (page: Page, name: string): Promise<number> =>
   cents((await page.getByTestId(`table-balance-${name}`).textContent())?.replace('balance', '').trim() ?? null);
 
 /** The expected table balances of Alice and Bob and the expected pot, in cents. */

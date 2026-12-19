@@ -1,6 +1,8 @@
 import { atom, createStore } from 'jotai';
 import type { Atom, PrimitiveAtom, Store, WritableAtom } from 'jotai';
-import type { ChainConnection, ChainSnapshot, Choice } from '@/chain/types';
+import type { ChainConnection, ChainSnapshot, Choice, TableView } from '@/chain/types';
+import { defaultSide } from '@/game/bet';
+import { rankOf } from '@/game/cards';
 import { parseRoute, routeHash } from './route';
 import type { Route } from './route';
 
@@ -63,27 +65,44 @@ export interface TurnInput {
 
 const turnInputAtoms = new Map<string, WritableAtom<TurnInput, [TurnInput], void>>();
 
+interface WrittenInput {
+  readonly roundId: bigint;
+  readonly input: TurnInput;
+}
+
+// The input at the start of a round: one blind, and the side with more cards in the shoe copy.
+const startInput = (view: TableView): TurnInput => {
+  const { config, turn, shoeCopy } = view;
+
+  return { bet: config.blind, choice: turn === null ? 'high' : defaultSide(rankOf(turn.gate1), shoeCopy) };
+};
+
 const createTurnInputAtom = (table: string): WritableAtom<TurnInput, [TurnInput], void> => {
-  // `null` until the first write: the input then follows the blind of the table.
-  const writtenAtom = atom<TurnInput | null>(null);
+  // The last write, with the round id of that write. A new round id makes it stale.
+  const writtenAtom = atom<WrittenInput | null>(null);
+  const viewAtom = atom((get) => get(snapshotAtom).tables.find(({ address }) => address === table));
 
   return atom(
     (get) => {
-      const written = get(writtenAtom);
-      if (written !== null) {
-        return written;
+      const view = get(viewAtom);
+      if (view === undefined) {
+        return { bet: 0n, choice: 'high' };
       }
-      const view = get(snapshotAtom).tables.find(({ address }) => address === table);
+      const written = get(writtenAtom);
 
-      return { bet: view === undefined ? 0n : view.config.blind, choice: 'high' };
+      return written !== null && written.roundId === view.roundId ? written.input : startInput(view);
     },
-    (_get, set, input: TurnInput) => set(writtenAtom, input),
+    (get, set, input: TurnInput) => {
+      const view = get(viewAtom);
+      set(writtenAtom, view === undefined ? null : { roundId: view.roundId, input });
+    },
   );
 };
 
 /**
- * The turn input of a table, one atom for each table address. It starts at the blind of the
- * table with the choice High. The Shoot of a player row sends it.
+ * The turn input of a table, one atom for each table address. At each new round id, it starts at
+ * the blind of the table and at the default side of the shoe copy (demo.md *On-turn card*). The
+ * on-turn card writes it, and the Shoot of the card and of a player row sends it.
  *
  * @param table - The raw address of the table.
  * @returns The same atom for each call with the same address.

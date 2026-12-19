@@ -1,6 +1,7 @@
 import { useAtomValue } from 'jotai';
 import { useState } from 'react';
 import type { ActionResult, PlayerView, SeatView, TableView } from '@/chain/types';
+import { OnTurnCard } from '@/components/OnTurnCard';
 import { PlayerRow } from '@/components/PlayerRow';
 import type { RowResult } from '@/components/PlayerRow';
 import { RoundArea } from '@/components/RoundArea';
@@ -19,8 +20,8 @@ const seatedPlayers = (table: TableView, players: readonly PlayerView[]): readon
   });
 
 /**
- * The page of one table (demo.md *Page layout*): the round area, the seated players in seat order
- * and the bench players. The app frame adds the status bar.
+ * The page of one table (demo.md *Page layout*): the round area, the on-turn card, the seated
+ * players in seat order and the bench players. The app frame adds the status bar.
  */
 export const TablePage = ({ table: address }: { readonly table: string }): React.JSX.Element => {
   const snapshot = useAtomValue(snapshotAtom);
@@ -58,6 +59,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
     <>
       <div className="flex flex-wrap items-stretch gap-5">
         <RoundArea table={table} snapshot={snapshot} />
+        <OnTurnCard table={table} snapshot={snapshot} />
       </div>
       <section aria-labelledby="seated-heading" className="flex flex-col gap-2">
         <h2 id="seated-heading" className="text-base font-semibold">

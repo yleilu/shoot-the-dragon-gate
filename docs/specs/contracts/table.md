@@ -240,7 +240,7 @@ Each handler runs the start check, then its own checks in this order. A failed c
 
 | Message | Checks, in order |
 |---|---|
-| `Join` | The sender has no seat (`AlreadySeated`). The number of seats is less than the maximum seats (`TableFull`). The TON covers the minimum (`NotEnoughTon`). |
+| `Join` | The sender has no seat (`AlreadySeated`). The number of seats is less than the maximum seats (`TableFull`). The player balance of the sender is at least one blind (`JoinBelowBlind`). The TON covers the minimum (`NotEnoughTon`). |
 | `Leave` | The sender has a seat (`NotSeated`). The TON covers the minimum. |
 | `Shoot` | A turn waits (`NoTurn`). The sender is the player on turn (`NotOnTurn`). The block time is before the turn deadline (`TurnExpired`). The bet is at least one blind (`BetBelowBlind`). The bet is at most the pot (`BetAbovePot`). The balance covers the worst loss (`BalanceTooLow`). Equal gate ranks need a choice (`ChoiceMissing`). The TON covers the minimum. |
 | `Pass` | A turn waits. The sender is the player on turn. The block time is before the turn deadline. The TON covers the minimum. |
@@ -412,6 +412,7 @@ Serves intent 1.
 | Seats | 1200 | `AlreadySeated` |
 | Seats | 1201 | `NotSeated` |
 | Seats | 1202 | `TableFull` |
+| Seats | 1203 | `JoinBelowBlind` |
 | Turn | 1300 | `NoTurn` |
 | Turn | 1301 | `NotOnTurn` |
 | Turn | 1302 | `TurnExpired` |
@@ -454,6 +455,8 @@ Serves intent 3, `architecture.md` intent 2 and principle 6.
 
 - [ ] A deploy through the lobby gives a table with round id 0, a pot of 0, no seat, no turn and a full shoe. The getters return these values. (intent 1)
 - [ ] A test triggers each error code of the groups of GameTable in *Error codes*, from 1000 to 1602. Each failed message changes no field of the storage, and the test reads the exit code. (intent 1)
+- [ ] A Join from a player with no seat and a player balance of one blind less 1 smallest unit of DGS fails with `1203 JoinBelowBlind`. The seats, `nextSeatKey` and each balance stay unchanged, and the table sends no `SeatAdded` event. A Join from a player with a balance of exactly one blind succeeds and sends `SeatAdded`. (intent 1, `gameplay/table-flow.md` intent 8)
+- [ ] A Join from a player with no balance entry in the ledger fails with `1203 JoinBelowBlind` and changes nothing. (intent 1, `gameplay/table-flow.md` intent 8)
 - [ ] A message with an unknown opcode fails with code `0xFFFF` and changes nothing. (intent 1)
 - [ ] A deploy with a blind of 0 fails with `1005 BlindZero` on its first message and changes nothing. A deploy with a blind of 1 passes this check. A bet of 0 is never legal. (intent 1, `gameplay/round.md` intent 4)
 - [ ] A deploy with a turn time of 3600 passes this check. A deploy with a turn time of 3601 fails with `1006 TurnTimeTooLong` on its first message and changes nothing. (intent 1)

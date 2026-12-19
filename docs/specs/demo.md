@@ -59,7 +59,10 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **Queue copy:** the copy of the next-card queue of the test table that the console keeps (see *Next cards control*).
 - **Waiting turn:** a turn of a table whose gate cards are drawn and whose hit card is not drawn. It waits for a Shoot, a Pass, a Timeout or a Leave of the player on turn.
 - **Filler:** the one extra card that the console puts first in a `SetNextCards` list during a waiting turn, so that the waiting turn draws it as its hit card (see *Next cards control*).
-- **Screen:** one view of the on-turn card: the turn of the player on turn, an adjacent-gates card or a Timeout overlay (see *On-turn card*).
+- **Screen:** one view of the on-turn card (see *On-turn card*). It is the turn of the player on turn, an adjacent-gates card, a Timeout overlay or a removal screen.
+- **Waiting screen:** an adjacent-gates card, a "Timed out" overlay or a removal screen. Each one waits for a click of the tester (see *On-turn card*).
+- **Removal screen:** the screen of the on-turn card that shows a seat removal at a turn start (see *On-turn card*).
+- **Skip mark:** the mark on the row of a seated player who has a pending skip (`gameplay/table-flow.md`, *Turn start*). See *Page layout*.
 - **Test handle:** the object that the chain connection of simulated mode gives the browser tests. A test reads the state through it. A test can also send `SetNextCards` through it, with no control of the page.
 - **Lag line:** the line at the top of the on-turn card that tells the tester that the card is behind the chain (see *On-turn card*).
 - **Test table:** the one TestGameTable that the chain connection of simulated mode deploys directly, with no lobby, when the simulated chain starts (see *Chain connection*).
@@ -157,8 +160,18 @@ Each player row has these parts:
 - A balance popover for the jetton balance of the wallet. It holds the action Deposit: a jetton transfer from the wallet to the table (see `contracts/jetton.md`).
 - A balance popover for the player balance in the table. It holds the action Withdraw.
 - The actions Join, Leave, Shoot and Pass.
+- The result of the last action of the row. When the table refuses the action, the row shows the error code and its name (*Visual style*). For example, a Join from a player whose player balance is less than one blind shows `1203 JoinBelowBlind`, and the seated players stay unchanged.
+- The skip mark, on the row of a seated player with a pending skip.
 
 The table checks each action, also Deposit and Withdraw (principle 1). The console decides no result.
+
+**Skip mark.** The console reads the pending skips from the events of the table:
+
+1. A `TurnSkipped` event of a player sets the skip mark on the row of that player.
+2. A `RoundStarted` event of that player removes the mark. The table started the turn, so it removed the pending skip.
+3. A `SeatRemoved` event of that player removes the mark with the row.
+
+The mark has the mark ⚠ (*Visual style*). Its text tells the tester that the table skipped the turn of the player. It also tells the tester that the player must deposit to one blind or more before the next turn of that player. Else the table removes the seat at that turn. The hint of the mark shows the amount that the player needs: one blind less the player balance.
 
 ### Status bar
 
@@ -208,15 +221,18 @@ The round area of a table page has these parts:
      - The player balance and the wallet balance.
      - The pot blind, paid or due.
      - The Timeout count.
-5. **Round history:** below the other parts, in an area that scrolls. It shows one entry for each ended round, the newest first. The console reads each entry from the events `RoundStarted` and `RoundEnded`. An entry shows the round id, the player name, the cards, the choice, the bet, the outcome and the money change.
+5. **Round history:** below the other parts, in an area that scrolls. It shows one entry for each ended round, each skip and each seat removal. The newest entry is first, by the `lt` of its events:
+   - **Round:** the console reads the entry from the events `RoundStarted` and `RoundEnded`. The entry shows the round id, the player name, the cards, the choice, the bet, the outcome and the money change.
+   - **Skip:** the console reads the entry from a `TurnSkipped` event. The entry shows the player name and tells the tester that the table skipped the turn, because the player balance was less than one blind. A skip has no round id, no cards and no money change (`gameplay/table-flow.md`, *Turn start*).
+   - **Seat removal:** the console reads the entry from a `SeatRemoved` event with the reason ShortTurn or Timeout. The entry shows the player name and the reason. A Leave gets no entry of this kind, because the tester sent it.
 
 The round area shows no turn deadline. The on-turn card and the status bar show it.
 
 ### On-turn card
 
-Serves intent 1, and `gameplay/round.md` intents 3, 4 and 6.
+Serves intent 1, `gameplay/round.md` intents 3, 4 and 6, and `gameplay/table-flow.md` intent 6.
 
-The on-turn card follows the player on turn. After a Shoot or a Pass, the card shows the next player on turn by itself. After a round with adjacent gates and after a Timeout, the card waits for a click of the tester (see **Adjacent gates** and **Timeout overlay** below). When more screens wait, the lag line lets the tester skip them (see **Lag line** below).
+The on-turn card follows the player on turn. After a Shoot or a Pass, the card shows the next player on turn by itself. After a round with adjacent gates, after a Timeout and after a seat removal at a turn start, the card waits for a click of the tester. See **Adjacent gates**, **Timeout overlay** and **Removal screen** below. When more screens wait, the lag line lets the tester skip them (see **Lag line** below).
 
 The table charges the pot blind when the first turn of a player in a pot starts (`gameplay/table-flow.md` intent 2). So the readouts already show the values after the pot blind of the current turn.
 
@@ -288,14 +304,24 @@ The chance of a tile is a fraction of the shoe copy: the cards that give the out
    - At the second Timeout in a row for the player, a line that tells the tester that the player leaves the seat.
    - The player name of the next player on turn.
 
-The next player on turn in the overlay is the player of the screen that the click shows next. When an adjacent-gates card or a different Timeout overlay waits for a click, it is the player of the next one. Else it is the player on turn on the chain.
+The next player on turn in the overlay is the player of the screen that the click shows next. When a different waiting screen waits for a click, it is the player of the next one. Else it is the player on turn on the chain.
 
 The card moves to the next player on turn only when the tester clicks "Timed out, next round". The button sends no message. The table already moved the turn in the Timeout message. The console does not pause the chain time while the card waits.
 
-**Lag line.** The card shows its screens in the order of the rounds. Each adjacent-gates card and each "Timed out" overlay waits for a click, and the chain time does not pause. So the chain can move several rounds ahead of the card, and a turn can start and time out before the card shows it.
+**Removal screen.** A turn start removes the seat of a player when the player balance is less than one blind at the second turn in a row (`gameplay/table-flow.md` intent 6). Then the card shows the removal screen. The console reads it from a `SeatRemoved` event with the reason ShortTurn. The screen shows these lines and one button, "Seat removed, next round":
 
-- When at least one adjacent-gates card or "Timed out" overlay waits after the shown screen, the card shows the lag line at its top.
-- The lag line shows the text "Chain is at round <N>, <K> screens left", with "screen" in place of "screens" when `<K>` is 1. `<N>` is the round id of the current round on the chain. `<K>` is the number of adjacent-gates cards and "Timed out" overlays that wait after the shown screen.
+- The text "<name> lost the seat", with the player name in place of `<name>`.
+- A line that tells the tester the reason. The player balance was less than one blind at two turns in a row of that player.
+- The player name of the next player on turn. The rule of the Timeout overlay applies: it is the player of the next waiting screen, else the player on turn on the chain.
+
+The card moves to the next player on turn only when the tester clicks "Seat removed, next round". The button sends no message. The table already removed the seat and moved the turn in the same message. The console does not pause the chain time while the card waits.
+
+A seat removal after the second Timeout in a row gets no removal screen. The Timeout overlay already tells the tester that the player leaves the seat. A Leave gets no removal screen, because the tester sent it.
+
+**Lag line.** The card shows its screens in the `lt` order of their events. Each waiting screen waits for a click, and the chain time does not pause. So the chain can move several rounds ahead of the card, and a turn can start and time out before the card shows it.
+
+- When at least one waiting screen waits after the shown screen, the card shows the lag line at its top.
+- The lag line shows the text "Chain is at round <N>, <K> screens left", with "screen" in place of "screens" when `<K>` is 1. `<N>` is the round id of the current round on the chain. `<K>` is the number of waiting screens after the shown screen.
 - The lag line has the button "Skip to now". A click drops the shown screen and each waiting screen at once. The card then shows the current state on the chain: the turn of the player on turn now, or no turn. When that turn is expired, the card shows the Timeout overlay of that turn.
 - The click sends no message. The console does not pause the chain time, also while the lag line shows.
 - After the click, no screen waits. So the next Timeout overlay names the player on turn on the chain as the next player on turn (see **Timeout overlay** above).
@@ -450,6 +476,8 @@ The filler is never a card that step 3 needs. So with the filler first in the li
 
 So the cards of the popover still deal the next round. The tester presses no control for this `SetNextCards`. The chain connection records it as it records each other message, and the message result of the popover shows its result.
 
+The table can refuse the Pass, the Timeout or the Leave of step 3. Then the turn still waits, and its hit draw takes the first card of the queue. So the chain connection sends `SetNextCards` again, with the list that the queue copy held before step 2. That list has the filler first, then the other cards. It sends this message from the same wallet. The queue copy then marks the filler again (**Queue copy**, step 1). So the queue copy and the queue match again, and the filler is again the hit card of the waiting turn.
+
 **Suits.** The tester picks only ranks. The console picks the suit of each card in the order of the draws:
 
 1. The card value of a card is `rank + 13 × s`, with the suit index `s` from 0 to 3.
@@ -525,6 +553,12 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] An automated browser test in simulated mode, on the test table, sets adjacent gate ranks with the next cards control. The on-turn card shows the button "No move, next round" and no bet control, no Pass and no Shoot. The card stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. (intent 4)
 - [ ] An automated browser test in simulated mode lets a turn expire. Before the Timeout succeeds, a dim overlay covers the on-turn card and shows no button. After the Timeout succeeds, the overlay shows the text "<name> has timed out" with the player name, the player name of the next player on turn, and the button "Timed out, next round". The card stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. When a round with adjacent gates follows the Timeout and waits for a click, the overlay names the player of that round. (intent 2)
 - [ ] At the second Timeout in a row for the same player, the overlay also tells the tester that the player leaves the seat. (intent 2)
+- [ ] An automated browser test in simulated mode, on the test table, uses a bench player whose player balance is less than one blind. The test presses Join on the row of that player. The row shows `1203 JoinBelowBlind`. The seated players, the seat ring and the bench players stay unchanged. After a deposit of one blind, a press of Join seats the player. (intent 1, `gameplay/table-flow.md` intent 8)
+- [ ] An automated browser test in simulated mode runs on the test table with 3 seated players. The test uses the next cards control, and a Shoot of player C ends with a player balance less than one blind. At the next turn of C, the table skips the turn. The round history shows a skip entry with the name of C, and the row of C shows the skip mark. The skip mark tells the tester that C must deposit before the next turn of C. (intent 1, `gameplay/table-flow.md` intent 6)
+- [ ] The same test makes no deposit for C. At the next turn of C, the table removes the seat of C. The on-turn card shows the removal screen. The screen shows the text "C lost the seat", the reason line, the name of the next player on turn and the button "Seat removed, next round". The round history shows a seat removal entry for C. The screen stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. (intent 1, `gameplay/table-flow.md` intent 6)
+- [ ] A second run of the same test deposits one blind for C after the skip. At the next turn of C, the table charges the pot blind, the round starts, and the skip mark is removed. No removal screen shows. (intent 1, `gameplay/table-flow.md` intent 6)
+- [ ] An automated browser test with a fake browser clock in simulated mode leaves the removal screen with no click. The test moves the fake clock past the turn deadline of the next player, and the Timeout of that turn succeeds. The card still shows the removal screen, with the lag line "Chain is at round <N>, 1 screen left". A click of "Skip to now" drops both screens and sends no message. (intent 1)
+- [ ] A test of the chain connection of simulated mode puts the filler first in the queue copy during a waiting turn. It then sends a Pass of the player on turn, and the table refuses it. For example, the Pass carries less TON than its minimum TON. The chain connection records a `SetNextCards` without the filler, the refused Pass, then a `SetNextCards` with the earlier list, filler first. After it, the queue copy equals that list, and its first card has the filler mark. (intent 4)
 - [ ] With the maintainer state too low and an expired turn, the overlay shows no button. (intent 6)
 - [ ] An automated browser test with a fake browser clock in simulated mode, on the test table with 3 seated players, sets adjacent gate ranks with the next cards control. The adjacent-gates card waits, and the test does not click it. The test moves the fake clock past the turn deadline of the next player, and the Timeout of that turn succeeds. The card still shows the adjacent-gates card, with the lag line "Chain is at round <N>, 1 screen left" at its top. `<N>` is the round id of the current round on the chain. The test clicks "Skip to now". The click sends no message. The card then shows the turn of the player on turn on the chain, and no lag line. (intent 1)
 - [ ] An automated browser test at a page size of 1280 × 720 gives the status bar its longest values: a last Timeout with a round id of 4 digits, a Timeout count of 3 digits and a maintainer balance of 4 digits and 3 decimals. On the lobby page and on the page of the test table, each item of the status bar is in the same row. On each page, the test scrolls each control into view at the bottom of the viewport. No part of the control is under the status bar. (intent 1)
@@ -543,6 +577,21 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
   - The sum of the player balances plus the pot equals the deposits less the withdrawals.
   - Each item of the status bar is in the same row.
   - The page has no uncaught error and no console error.
+
+  The session test also does steps in the wrong order, as a person does:
+  - One player presses Join before its first deposit. The row shows `1203 JoinBelowBlind`, and the seated players stay unchanged. The player then deposits and joins.
+  - One player loses money until its player balance is less than one blind, and the table skips its turn. The player then deposits, and the next turn of that player starts a round.
+  - Later, the same player loses money again and makes no deposit. The table skips the turn, then removes the seat at the next turn.
+  - One turn expires with no action, and the simulated maintainer sends the Timeout.
+  - The test sends the Adjacent preset with the next cards control.
+
+  After each table event that changes a seat or a turn, the test checks that the page shows a trace of the event to the tester:
+  - A skip: a skip entry in the round history and the skip mark on the row.
+  - A seat removal at a turn start: the removal screen and a seat removal entry in the round history.
+  - A Timeout: the "Timed out" overlay and the Timeout entry in the round history.
+  - A round with adjacent gates: the adjacent-gates card and its entry in the round history.
+
+  The test clicks the button of each waiting screen.
 
 ## Open questions
 

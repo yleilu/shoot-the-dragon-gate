@@ -128,13 +128,21 @@ The ABI of GameTable holds each part of the upkeep layout. The ABI lists the emi
 
 CI writes each type in full, not as a type index. So a type index that moves because an unrelated type enters the ABI does not change the hash.
 
-CI reads the previous `version.json` from the parent commit, with `git show HEAD^:version.json`. The first commit has no parent commit and no previous file. For that commit, only case 1 below applies.
+CI compares `version.json` at HEAD with `version.json` at the base commit of the change. A push can hold several commits, and GitHub runs CI one time on the last commit. A comparison with the parent commit can miss an interface change in an earlier commit of the push.
+
+CI finds the base commit in this way:
+
+- On a push, the base commit is the commit before the push (`github.event.before`). For a new branch, this value is the all-zero SHA. Then the base commit is the merge base of HEAD with `origin/dev`, or with `origin/main` when `origin/dev` does not exist.
+- On a pull request, the base commit is the base commit of the pull request.
+- On a local run with no base commit given, the check uses the parent commit of HEAD.
+
+CI fetches the full history, so that it can read the base commit. CI reads the file with `git show <base>:version.json`. When the base commit has no `version.json`, only case 1 below applies. When CI cannot read the base commit, the check fails with exit code 2. It never passes with no comparison.
 
 CI fails in each of these cases:
 
 1. A computed hash is not equal to the hash that `version.json` stores.
-2. A hash in `version.json` is not equal to the same hash in the previous commit, and neither MAJOR nor MINOR in `version.json` is greater than in the previous commit.
-3. The hash of the layout of the upkeep interface in `version.json` is not equal to the same hash in the previous commit.
+2. A hash in `version.json` is not equal to the same hash in the base commit, and neither MAJOR nor MINOR in `version.json` is greater than in the base commit.
+3. The hash of the layout of the upkeep interface in `version.json` is not equal to the same hash in the base commit.
 
 So a developer who changes an interface must increase MAJOR or MINOR and store the new hash in the same commit.
 

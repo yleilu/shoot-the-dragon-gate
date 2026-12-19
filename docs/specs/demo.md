@@ -116,7 +116,13 @@ The lobby checks each open (principle 1). The console decides no result.
 
 The page of a table shows these areas:
 
-1. **Round area:** the gate cards, the hit card and the result of the current round.
+1. **Round area:** the gate cards, the hit card, the pot and the result of the current round. To the right of the cards and the pot, the area shows the seat ring:
+   - The seat ring is a ring in the shape of a pill.
+   - The ring shows only the seated players, in the seat order. It shows no empty seat.
+   - The player on turn is at the top of the ring. The other seated players follow clockwise, in the turn order.
+   - When the pointer is on a player of the ring, the ring shows the player balance in the table, the pot blind that the player paid or that is due, and the Timeout count of the player.
+
+   The round area shows no turn deadline. The on-turn card and the status bar show it.
 2. **Seated players:** one row for each seated player, in the seat order.
 3. **Bench players:** one row for each bench player.
 4. **Status bar:** a bar that stays at the bottom of the page while the page scrolls. It shows the Timeout state of the current turn and the maintainer status. See *Timeout status* and *Maintainer status*.
@@ -135,8 +141,7 @@ Serves intent 1.
 
 - The form offers four turn times: 5 s, 15 s, 30 s and 60 s. These are design values of the console. The table accepts a turn time up to 3600 s (`contracts/table.md`, *Start check*).
 - The open message carries the open minimum of the lobby (`MIN_TON_OPEN_TABLE` in `contracts/contracts/lobby-handlers.tolk`, 0.03 TON). The lobby uses this TON for the deploy (`contracts/lobby.md`, *Open a table*).
-- The form shows this TON amount on a fixed line. The tester cannot change the amount.
-- The form has one demo option, "Send too little TON". With this option, the open message carries half of the open minimum. The lobby refuses the open with code 1800 and returns the remaining TON. The form shows the code 1800.
+- The console adds this TON to the open message by itself. The form shows no TON amount and no gas amount.
 
 ### Timeout status
 
@@ -203,7 +208,7 @@ In simulated mode only, the console shows three more controls:
 - **Chain time:** moves the chain time forward by an amount that the tester chooses, for example past the turn deadline (see *Chain time*). It sends no message.
 - **Faucet:** two buttons in each player wallet row of the lobby page, "+10 TON" and "+100 DGS". "+10 TON" adds 10 TON to that player wallet on the simulated chain. "+100 DGS" mints 100 DGS through the jetton master to the jetton wallet of that player. These amounts are design values of the console, not rules of the contracts. The faucet sends no message to a table.
 
-  The faucet also covers the maintainer wallet. The status bar of the lobby page and of each table page has the button "Faucet +1 TON". It adds 1 TON to the maintainer wallet on the simulated chain. This amount is a design value of the console. The maintainer faucet sends TON only. It gives the page no access to the maintainer key and no send of a Timeout.
+  The faucet also covers the maintainer wallet. The status bar of the lobby page and of each table page has the button "Faucet +10 TON". It adds 10 TON to the maintainer wallet on the simulated chain. This amount is a design value of the console. The maintainer faucet sends TON only. It gives the page no access to the maintainer key and no send of a Timeout.
 
 In testnet mode, the console shows none of these controls.
 
@@ -245,7 +250,7 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] In testnet mode, the console shows no next-cards control and no chain-time control. (intent 4)
 - [ ] In simulated mode, each player wallet holds TON and DGS after the simulated chain starts. A press of "+10 TON" raises the TON balance of that wallet. A press of "+100 DGS" raises its DGS balance by 100. In testnet mode, the lobby page shows no faucet buttons. (intent 5)
 - [ ] In testnet mode, the status bar shows the Timeout state of the current turn from the turn deadline and the send state of the backend. (intent 3)
-- [ ] An automated browser test in simulated mode sets the start funding of the maintainer wallet below the Timeout reserve. The test lets a turn expire. Two ticks after the turn deadline, the simulated maintainer sent no Timeout, the turn is still expired, and the status bar shows the state "too low". After one press of "Faucet +1 TON", the simulated maintainer sends a Timeout with the current round id, and the Timeout succeeds. The lobby page and the table page each show the address, the TON balance, the Timeout count and the state of the maintainer. (intent 6)
+- [ ] An automated browser test in simulated mode sets the start funding of the maintainer wallet below the Timeout reserve. The test lets a turn expire. Two ticks after the turn deadline, the simulated maintainer sent no Timeout, the turn is still expired, and the status bar shows the state "too low". After one press of "Faucet +10 TON", the simulated maintainer sends a Timeout with the current round id, and the Timeout succeeds. The lobby page and the table page each show the address, the TON balance, the Timeout count and the state of the maintainer. (intent 6)
 
 ## Open questions
 

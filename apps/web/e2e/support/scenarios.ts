@@ -13,28 +13,35 @@ export const quickStep = (page: Page, label: 'Min' | '25%' | '50%' | '75%' | 'Ma
 export const cardButton = (page: Page, name: '−' | '+' | 'Pass' | 'Shoot'): Locator =>
   onTurnCard(page).getByRole('button', { name, exact: true });
 
-// A bound for `raiseBetTo`: no scenario bet is above 20 blinds. Provisional, not measured.
+// A bound for `raiseBetTo` and `lowerBetTo`: no scenario bet is more than 20 blinds from the
+// start bet. Provisional, not measured.
 const MAX_PRESSES = 20;
 
-/** Presses "+" on the on-turn card until the bet amount shows `amount`. */
-export const raiseBetTo = async (page: Page, amount: string): Promise<void> => {
-  const raise = async (presses: number): Promise<void> => {
+/** Presses `button` on the on-turn card until the bet amount shows `amount`. */
+const pressBetTo = async (page: Page, button: '−' | '+', amount: string): Promise<void> => {
+  const press = async (presses: number): Promise<void> => {
     const shown = await page.getByTestId('bet-amount').textContent();
     if (shown === amount) {
       return;
     }
     if (presses === 0) {
-      throw new Error(`The bet amount is ${shown}, not ${amount}, after the presses of "+"`);
+      throw new Error(`The bet amount is ${shown}, not ${amount}, after the presses of "${button}"`);
     }
     const before = shown;
-    await cardButton(page, '+').click();
+    await cardButton(page, button).click();
     await expect(page.getByTestId('bet-amount')).not.toHaveText(before ?? '');
 
-    await raise(presses - 1);
+    await press(presses - 1);
   };
 
-  await raise(MAX_PRESSES);
+  await press(MAX_PRESSES);
 };
+
+/** Presses "+" on the on-turn card until the bet amount shows `amount`. */
+export const raiseBetTo = (page: Page, amount: string): Promise<void> => pressBetTo(page, '+', amount);
+
+/** Presses "−" on the on-turn card until the bet amount shows `amount`. */
+export const lowerBetTo = (page: Page, amount: string): Promise<void> => pressBetTo(page, '−', amount);
 
 /**
  * Clicks Shoot on the on-turn card and waits for the result of that Shoot: a new history entry

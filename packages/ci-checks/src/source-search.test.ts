@@ -2,7 +2,12 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'bun:test';
 
-import { findBadTopLevelFolders, findTestCodeInGameTable, findTestTableDeploys } from './source-search';
+import {
+  findBadTopLevelFolders,
+  findTestCodeInGameTable,
+  findTestTableDeploys,
+  testTableDeployRoots
+} from './source-search';
 
 const fixtures = fileURLToPath(new URL('../fixtures', import.meta.url));
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
@@ -46,6 +51,11 @@ describe('source search', () => {
     expect(() => findTestCodeInGameTable(missing)).toThrow('missing-file');
     // The alias fixture has no unresolved import, so it does not throw.
     expect(() => findTestCodeInGameTable(`${fixtures}/contracts-alias/contracts/GameTable.tolk`)).not.toThrow();
+  });
+
+  test('test-table#3 findTestTableDeploys searches the testnet folder of the console', () => {
+    expect(testTableDeployRoots).toEqual(['contracts/scripts', 'apps/web/src/chain/testnet']);
+    expect(findTestTableDeploys(testTableDeployRoots.map((root) => `${repoRoot}/${root}`))).toEqual([]);
   });
 
   test('test-table#3 no deploy script deploys TestGameTable', () => {

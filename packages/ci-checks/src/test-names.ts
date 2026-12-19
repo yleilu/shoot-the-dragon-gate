@@ -4,6 +4,8 @@ import { join } from 'node:path';
 const TOLK_NAME = /get fun `test ([^`]*)`/g;
 const BUN_NAME = /(?<![\w.$])(?:test|it)\(\s*(['"`])((?:\\.|(?!\1).)*)\1/g;
 
+const TEST_FILE = /\.(test\.(tolk|tsx?)|e2e\.ts)$/;
+
 const isSkippedDir = (parent: string, name: string): boolean =>
   name === 'node_modules' || name === 'fixtures' || (name === 'jetton' && parent.endsWith('contracts'));
 
@@ -13,7 +15,7 @@ const listTestFiles = (dir: string): string[] =>
     if (entry.isDirectory()) {
       return isSkippedDir(dir, entry.name) ? [] : listTestFiles(path);
     }
-    return /\.test\.(tolk|ts)$/.test(entry.name) ? [path] : [];
+    return TEST_FILE.test(entry.name) ? [path] : [];
   });
 
 const readNames = (path: string): string[] => {
@@ -26,7 +28,7 @@ const readNames = (path: string): string[] => {
  * Reads the test names of each test file below the roots.
  *
  * A `*.test.tolk` file gives each name in ``get fun `test <name>` `` with `test ` removed.
- * A `*.test.ts` file gives the first string argument of `test(` and `it(`.
+ * A `*.test.ts`, `*.test.tsx` or `*.e2e.ts` file gives the first string argument of `test(` and `it(`.
  * The reader skips `node_modules/`, `fixtures/` and `contracts/jetton/` folders below a root.
  *
  * @param roots - Folders to search. A folder that does not exist gives no names.

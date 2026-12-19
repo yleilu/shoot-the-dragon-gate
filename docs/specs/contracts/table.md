@@ -38,7 +38,7 @@ This spec sets the code-level design of the GameTable contract in Tolk 1.5 with 
 - **Seat key:** a number that GameTable gives to each seat at the Join. A later Join gets a larger seat key. So the order of the seat keys is the seat order.
 - **Cursor:** the seat key of the last player whose turn started. The next turn starts at the first seat key after the cursor.
 - **Turn:** the state of a round that waits for a Shoot, a Pass, a Timeout or a Leave of the player on turn.
-- **Payer:** the address that pays the TON of a message. For a transfer notification, the payer is the transfer initiator (see `contracts/jetton.md`). For each other message, the payer is the sender.
+- **Payer:** the address that pays the TON of a message. For a transfer notification, the payer is the transfer initiator (see `contracts/jetton.md`). For an `InitTable`, the payer is the address in its `sendExcessesTo` field. For a `ResponseWalletAddress`, the payer is the address in `initPayer` (see *Gas and fees*). For each other message, the payer is the sender.
 - **Upkeep interface:** see `versioning.md`. This spec sets its names and its fields in *Upkeep interface*.
 - **Event:** an external out message that GameTable sends with `createExternalLogMessage`.
 
@@ -112,6 +112,7 @@ struct InFlightWithdraw {
 
 struct Ledger {
     tableWallet: address?                          // null until the jetton master replies
+    initPayer: address?                            // the payer of the last accepted InitTable. null until the first one
     balances: map<address, coins>                  // holds only balances above 0
     pot: coins
     acceptedTotal: coins                           // sum of all accepted deposits
@@ -151,7 +152,8 @@ struct GameState {
 
 - The lobby writes the config and the initial state in the deploy data (see `contracts/lobby.md`). So the table gets the maintainer address from the deploy data.
 - The config holds the lobby address and the table index in its `origin` cell (see `contracts/lobby.md`, *Table address*). A cell holds at most 1023 bits. The three addresses, the blind and the other config fields can exceed that limit in one cell, so the lobby fields sit in a referenced cell. The lobby gives each table a different table index. So two tables with the same parameters have different deploy data and different addresses.
-- The **initial state** is an empty ledger and a new game state. The empty ledger has no table wallet, no balance, a pot of 0, both totals at 0, `nextQueryId` 0 and no withdraw in flight. The new game state has no seat, `nextSeatKey` 1, cursor 0, round id 0, no turn and a full shoe for the deck count of the config.
+- The **initial state** is an empty ledger and a new game state. The empty ledger has no table wallet, no `initPayer`, no balance, a pot of 0, both totals at 0, `nextQueryId` 0 and no withdraw in flight. The new game state has no seat, `nextSeatKey` 1, cursor 0, round id 0, no turn and a full shoe for the deck count of the config.
+- The ledger cell holds two addresses of 267 bits, three coins fields of at most 124 bits, `nextQueryId` and two map bits. That is less than 1000 bits, so the ledger fits in one cell.
 - The balance of a player with no entry in `balances` is 0. A handler removes an entry when the balance becomes 0.
 - The seat order is the order of the keys of `seats`. A Join adds the key `nextSeatKey`, so the new seat is at the end of the seat order.
 - A handler finds the seat of an address with a scan of `seats`. The maximum seats are 10 or fewer, so the scan has a fixed limit.
@@ -192,7 +194,7 @@ Each message is a Tolk struct with a 32-bit opcode, `struct (0x…) Name { … }
 
 | Message | Sender | Fields | Gameplay source |
 |---|---|---|---|
-| `InitTable` | Each address | none | `contracts/jetton.md`, *Wallet discovery* |
+| `InitTable` | Each address | `sendExcessesTo: address` | `contracts/jetton.md`, *Wallet discovery* |
 | `Join` | A player | none | `gameplay/table-flow.md` intent 1 |
 | `Leave` | A seated player | none | `gameplay/table-flow.md` intents 1, 4 and 5 |
 | `Shoot` | The player on turn | `bet: coins`, `choice: Choice?` | `gameplay/round.md` intents 2, 3, 4 and 7 |
@@ -260,7 +262,8 @@ After all checks pass, the handlers do these effects. `gameplay/round.md`, `game
 - **Shoot:** draw the hit card, apply the result of `rules.tolk` to the balance and the pot, set the timeout count to 0, end the turn, run the pot check, then run the turn advance.
 - **Pass:** set the timeout count to 0, end the turn, run the pot check, then run the turn advance.
 - **Timeout:** add 1 to the timeout count. At 2, remove the seat. End the turn, run the pot check, then run the turn advance.
-- **Withdraw, transfer notification, wallet reply:** see `contracts/jetton.md`.
+- **InitTable:** store `sendExcessesTo` in `initPayer`, then send `RequestWalletAddress` (see `contracts/jetton.md`, *Wallet discovery*).
+- **Withdraw, transfer notification, wallet reply:** see `contracts/jetton.md`. The wallet reply returns its excess to `initPayer` (see *Gas and fees*).
 
 ### Turn advance
 
@@ -438,8 +441,10 @@ Serves intent 3, `architecture.md` intent 2 and principle 6.
 - A **turn message** is a message that can run the turn advance: Join, Leave, Shoot, Pass and Timeout. No game rule limits a chain of rounds with adjacent gates in one turn message. The minimum TON of a turn message covers 5 rounds with adjacent gates in a row.
 - A longer chain can run out of gas. Then the transaction fails and changes nothing (principle 6). A retry of the message draws new cards.
 - A message with less TON than its minimum fails with `NotEnoughTon` and changes nothing.
-- After the effects, the table reserves its TON balance from before the message. It sends the rest to the payer with the body `ReturnExcessesBack` of the jetton (`0xd53276db`). It sends this message with the mode that ignores errors, so a failed excess never fails the action. Withdraw and InitTable are the exceptions, see below.
+- After the effects, the table reserves its TON balance from before the message. It sends the rest to the payer with the body `ReturnExcessesBack` of the jetton (`0xd53276db`). It sends this message with the mode that ignores errors, so a failed excess never fails the action. Withdraw and InitTable are the exceptions, see below. The payer of the wallet reply is the payer of the InitTable, see below.
 - An `InitTable` sends its remaining TON with the `RequestWalletAddress` message of the wallet discovery (`contracts/jetton.md`, *Wallet discovery*, step 2), not back to the payer. The table must know its jetton wallet to check that a deposit is real. The jetton master pays the reply from this TON.
+- A `ResponseWalletAddress` sends its excess with `ReturnExcessesBack` to the address in `initPayer`, not to the jetton master. The jetton master refuses a `ReturnExcessesBack` message. So the TON that is left from the InitTable goes back to the payer of the InitTable. For a table that the lobby opened, `initPayer` is the opener (`contracts/lobby.md`, *Open a table*, step 5).
+- Each accepted InitTable writes `initPayer` again. When two InitTable messages wait for a reply, the first reply returns its excess to the payer of the later InitTable, and the second reply fails with `WalletKnown` when the first reply set the table wallet.
 - A Timeout returns its excess to the maintainer. A Withdraw sends its TON with the jetton transfer, and the player wallet returns the excess (see `contracts/jetton.md`).
 - The minimum TON of a Withdraw also covers both steps of its jetton transfer: the table wallet step and the receiver wallet step (see `contracts/jetton.md`, *Withdraw TON*).
 - A message with an empty body adds its TON to the table balance. This TON pays the storage fee of the table.
@@ -459,6 +464,7 @@ Serves intent 3, `architecture.md` intent 2 and principle 6.
 - [ ] For each message that *Message checks* gives a TON check (`Join`, `Leave`, `Shoot`, `Pass`, `Timeout`, `Withdraw` and `InitTable`), a test sends it with 1 nanoton less than its minimum TON. The message fails with `NotEnoughTon` and changes nothing. `TransferNotificationForRecipient` and `ResponseWalletAddress` are not in this criterion. (intent 3)
 - [ ] For each accepted message other than Withdraw, InitTable and a transfer notification, the TON balance of the table after the message is not less than before it, less the storage fee of that transaction. The payer gets a `ReturnExcessesBack` message. (intent 3)
 - [ ] An accepted `InitTable` sends one `RequestWalletAddress` message to the jetton master. This message carries the TON of the `InitTable` that is left after the reserve, and the payer gets no `ReturnExcessesBack` message. (intent 3)
+- [ ] The lobby opens a table. The `ResponseWalletAddress` of the jetton master sends one `ReturnExcessesBack` message to the opener, and the table sends no message to the jetton master. A direct `InitTable` with `sendExcessesTo` set to an address A gives the same result for A. (intent 3)
 - [ ] A gas test runs the worst path of each message and checks that the minimum TON constant of that message covers it. (intent 3)
 - [ ] A CI test checks that `GameTable.tolk` holds only the contract declaration, the imports, the entry points and the getters. (intent 1)
 - [ ] `get_version()` returns the version that the lobby wrote in the deploy data. (`versioning.md` intent 3)

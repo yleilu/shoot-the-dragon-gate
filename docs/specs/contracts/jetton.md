@@ -49,10 +49,10 @@ Serves intent 1.
 
 The table learns the address of its table wallet through TEP-89:
 
-1. The lobby sends `InitTable` as the body of the deploy message (`contracts/lobby.md`). Each other sender can also send `InitTable`.
-2. While the table wallet is not known, the table accepts `InitTable`. It sends `RequestWalletAddress` (`0x2c76b973`) to the jetton master with `ownerAddress` set to the table address and `includeOwnerAddress` set to false. The message carries the rest of the TON of `InitTable`.
+1. The lobby sends `InitTable` as the body of the deploy message, with `sendExcessesTo` set to the opener (`contracts/lobby.md`). Each other sender can also send `InitTable`, with an address of its choice in `sendExcessesTo`.
+2. While the table wallet is not known, the table accepts `InitTable`. It stores `sendExcessesTo` in `initPayer` (`contracts/table.md`, *Storage layout*). It sends `RequestWalletAddress` (`0x2c76b973`) to the jetton master with `ownerAddress` set to the table address and `includeOwnerAddress` set to false. The message carries the rest of the TON of `InitTable`.
 3. The jetton master replies with `ResponseWalletAddress` (`0xd1735400`).
-4. The table accepts the reply only from the jetton master, and only while the table wallet is not known. When `jettonWalletAddress` is not null, the table stores it and sends the event `TableWalletSet`.
+4. The table accepts the reply only from the jetton master, and only while the table wallet is not known. When `jettonWalletAddress` is not null, the table stores it and sends the event `TableWalletSet`. The table returns the excess TON of the reply to the address in `initPayer`, not to the jetton master (`contracts/table.md`, *Gas and fees*).
 
 After the table stores its table wallet, the table rejects each later `InitTable` and `ResponseWalletAddress`. No message of a player can set or change the table wallet.
 

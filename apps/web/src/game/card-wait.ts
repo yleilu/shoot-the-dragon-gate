@@ -20,6 +20,19 @@ export const pendingNotice = (history: readonly HistoryEntry[], acked: bigint): 
   history.filter(({ outcome, roundId }) => NOTICE_LABELS[outcome] !== undefined && roundId > acked).at(-1) ?? null;
 
 /**
+ * The next player on turn that the Timeout overlay names: the player of the screen that the click
+ * shows next. That is the player of the next notice (an adjacent-gates round or a different
+ * Timeout) when one waits after `notice`, else the player on turn on the chain.
+ *
+ * @param history - The round history of the table, newest first.
+ * @param notice - The Timeout notice that the overlay shows.
+ * @param turn - The turn on the chain, or `null`.
+ * @returns The player name, or `null` when no notice waits and no turn runs.
+ */
+export const overlayNextPlayer = (history: readonly HistoryEntry[], notice: HistoryEntry, turn: TurnView | null): string | null =>
+  pendingNotice(history, notice.roundId)?.player ?? turn?.player ?? null;
+
+/**
  * The state of the Timeout overlay. A Timeout notice gives `timedOut`. An expired turn gives
  * `stuck` when the maintainer cannot pay for the Timeout, else `waiting`.
  *

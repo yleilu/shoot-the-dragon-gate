@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { HistoryEntry, MaintainerStatus, TurnView } from '../chain/types';
-import { overlayState, pendingNotice, waitLabel } from './card-wait';
+import { overlayNextPlayer, overlayState, pendingNotice, waitLabel } from './card-wait';
 
 const DEADLINE = 1000;
 
@@ -76,5 +76,28 @@ describe('waitLabel', () => {
     expect(waitLabel(createEntry())).toBe('No move, next round');
     expect(waitLabel(createEntry({ outcome: 'timeout' }))).toBe('Timed out, next round');
     expect(waitLabel(null)).toBeNull();
+  });
+});
+
+describe('overlayNextPlayer', () => {
+  const timeout = createEntry({ roundId: 3n, player: 'Alice', outcome: 'timeout' });
+
+  test('demo#2 overlayNextPlayer names the player of the adjacent-gates round that waits after the Timeout', () => {
+    const history = [createEntry({ roundId: 5n, player: 'Carol', outcome: 'win' }), createEntry({ roundId: 4n, player: 'Bob' }), timeout];
+
+    expect(overlayNextPlayer(history, timeout, createTurn({ player: 'Carol' }))).toBe('Bob');
+  });
+
+  test('demo#2 overlayNextPlayer names the player of a later Timeout that waits', () => {
+    const history = [createEntry({ roundId: 4n, player: 'Bob', outcome: 'timeout' }), timeout];
+
+    expect(overlayNextPlayer(history, timeout, createTurn({ player: 'Carol' }))).toBe('Bob');
+  });
+
+  test('demo#2 overlayNextPlayer names the player on turn on the chain when no other notice waits', () => {
+    const history = [createEntry({ roundId: 4n, player: 'Bob', outcome: 'win' }), timeout];
+
+    expect(overlayNextPlayer(history, timeout, createTurn({ player: 'Carol' }))).toBe('Carol');
+    expect(overlayNextPlayer(history, timeout, null)).toBeNull();
   });
 });

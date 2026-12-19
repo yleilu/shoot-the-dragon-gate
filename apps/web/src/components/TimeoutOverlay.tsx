@@ -7,7 +7,7 @@ interface TimeoutOverlayProps {
   readonly player: string;
   /** True when the Timeout removed the seat of the player (the second Timeout in a row). */
   readonly seatRemoved: boolean;
-  /** The player on turn now, or `null` with no turn. */
+  /** The player of the screen that the click shows next (`overlayNextPlayer`), or `null` with none. */
   readonly nextPlayer: string | null;
   readonly onNext: () => void;
 }

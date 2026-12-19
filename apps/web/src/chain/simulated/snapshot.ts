@@ -75,14 +75,14 @@ const readTestTable = async (world: SimulatedWorld): Promise<TableView> => {
 };
 
 /** Reads one snapshot of the simulated chain through the getters. */
-export const readSnapshot = async (world: SimulatedWorld): Promise<ChainSnapshot> => {
+export const readSnapshot = async (world: SimulatedWorld, timeOffset: number): Promise<ChainSnapshot> => {
   const { blockchain, maintainer } = world;
   const maintainerTon = await tonOf(world, maintainer.address);
 
   return {
     mode: 'simulated',
     chainTime: blockchain.now ?? 0,
-    timeOffset: 0,
+    timeOffset,
     players: await readPlayers(world),
     maintainer: {
       address: maintainer.address.toRawString(),

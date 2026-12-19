@@ -147,14 +147,17 @@ test('demo#8 case 37: each stepper button at the end of its range is disabled, a
 
 test('demo#8 the open button is disabled while an open waits for the reply of the lobby, and its hint tells why', async ({ page }) => {
   await openConsole(page);
-  await expect(openButton(page).locator('xpath=ancestor::*[@data-hint][1]')).toHaveAttribute('data-hint', '');
+  // The pointer rests on the enabled button: no hint shows.
+  await openButton(page).hover();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
 
   // The click and the read run in one task of the page, before the lobby replies.
   const waiting = await openButton(page).evaluate(async (button: HTMLButtonElement) => {
     button.click();
     await Promise.resolve();
+    const tooltip = document.querySelector<HTMLElement>('[role="tooltip"]');
 
-    return { disabled: button.disabled, hint: button.closest('[data-hint]')?.getAttribute('data-hint') ?? null };
+    return { disabled: button.disabled, hint: tooltip !== null && tooltip.checkVisibility() ? tooltip.textContent : null };
   });
 
   expect(waiting).toEqual({
@@ -163,4 +166,5 @@ test('demo#8 the open button is disabled while an open waits for the reply of th
   });
   await expect(page.getByTestId('open-result')).toHaveText('Table #0 is open');
   await expect(openButton(page)).toBeEnabled();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
 });

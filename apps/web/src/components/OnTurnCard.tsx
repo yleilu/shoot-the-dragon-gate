@@ -188,6 +188,7 @@ export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkip
   return (
     <article
       data-testid="on-turn-card"
+      data-screen-seq={notice === null ? '' : String(notice.seq)}
       aria-label="On-turn card"
       className="flex min-w-[340px] flex-[2_1_0] flex-col overflow-hidden rounded-lg border bg-card"
     >

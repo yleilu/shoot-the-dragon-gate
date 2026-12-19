@@ -84,9 +84,14 @@ Serves intent 4 and principle 2.
 
 Serves intent 5.
 
-- CI runs `acton test --coverage --coverage-format text` in `contracts/`.
-- CI reads the line coverage and the branch coverage of the game contracts from the text report. It ignores the files in `contracts/jetton/`.
+- CI runs coverage in `contracts/` one time for each test file in `contracts/tests/`, except the files of the next item. Each run tests one file with `acton test --coverage --coverage-format text --coverage-file <report>`, so each run writes its own text report.
+- The coverage runs do not include the invariant fuzz tests (`invariants*.test.tolk`). These tests still run in the `acton test` step with no coverage, and in mutation testing.
+- The coverage runs do not include the tests in `contracts/jetton/`. `acton test --exclude` replaces the `[test] exclude` list of `Acton.toml`. So a run that sets `--exclude` must also exclude `jetton/**`.
+- The coverage check reads all the reports and merges them before it checks the thresholds. A line counts as covered when at least one report covers it. A branch outcome of a line counts as covered when at least one report has a hit for it.
+- The coverage check reads the line coverage and the branch coverage of the game contracts from the merged result. It ignores the files in `contracts/jetton/`.
 - CI fails when the line coverage is below 100% or the branch coverage is below 90%.
+
+Reason for one run for each file: with `--coverage`, the memory of Acton 1.2.1 grows with the test work of one run. A run of all test files needs about 24.5 GB at its peak. The `ubuntu-latest` runner has 16 GB, so GitHub stops the job. Under coverage, the invariant fuzz tests alone need about 12.5 GB. Each other test file needs at most about 2.4 GB.
 
 ### Mutation testing
 
@@ -121,6 +126,8 @@ None. Each check of this spec runs in CI with no human step.
 - [ ] A mutant that changes the amount of one balance move fails at least one invariant fuzz test. (intent 4)
 - [ ] The coverage check fails on a fixture text report with 99% line coverage of a game contract. It passes with 100% line coverage and 90% branch coverage. (intent 5)
 - [ ] The coverage check ignores a fixture text report line of a file in `contracts/jetton/`. (intent 5)
+- [ ] The coverage check merges two fixture text reports. A line that only one report covers counts as covered. A branch outcome that only one report hits counts as covered. (intent 5)
+- [ ] No coverage run in CI includes a file `invariants*.test.tolk`. A CI test checks this. (intent 5)
 - [ ] The mutation check fails on a fixture result with 89% killed mutants. It passes with 90%. (intent 5)
 - [ ] The log of the CI run shows the share of killed mutants of each game contract, and the number of excluded survivors. (intent 5)
 - [ ] On a fixture result, a surviving mutant in the jetton copy and a surviving mutant in a function that the contract does not reach change neither the killed count nor the total. A surviving mutant outside every function counts in the total. (intent 5)

@@ -68,32 +68,27 @@ const resolveImport = (
 };
 
 /**
- * Finds the files that hold test code in a contract and in each file it imports.
+ * Lists the files that a contract compiles: the entry file and each file it imports.
  *
- * The search follows each `import` line, relative or alias. The contracts folder is the parent
+ * The walk follows each `import` line, relative or alias. The contracts folder is the parent
  * of the folder that holds the entry file. It holds Acton.toml, whose `[import-mappings]` give the
- * alias folders. The aliases `@stdlib` and `@acton` are library code and the search skips them,
+ * alias folders. The aliases `@stdlib` and `@acton` are library code and the walk skips them,
  * unless Acton.toml maps `acton` to a folder other than `.acton`, or maps `stdlib` to any folder.
  * @throws When an import has an unknown alias, a library alias that maps to the wrong folder or names a file that does not exist.
  *
  * @param contractFile - The entry file, for example `contracts/contracts/GameTable.tolk`.
- * @returns Each file that holds `SetNextCards`, `NextCards` or `queuePick`.
+ * @returns The absolute path of each file, the entry file first.
  */
-export const findTestCodeInGameTable = (contractFile: string): string[] => {
+export const importClosure = (contractFile: string): string[] => {
   const contractsDir = dirname(dirname(resolve(contractFile)));
   const mappings = readMappings(contractsDir);
   const seen = new Set<string>();
-  const found: string[] = [];
   const visit = (file: string): void => {
     if (seen.has(file)) {
       return;
     }
     seen.add(file);
-    const text = readFileSync(file, 'utf8');
-    if (TEST_CODE.test(text)) {
-      found.push(file);
-    }
-    for (const match of text.matchAll(IMPORT_LINE)) {
+    for (const match of readFileSync(file, 'utf8').matchAll(IMPORT_LINE)) {
       const next = resolveImport(file, contractsDir, mappings, match[1] ?? '');
       if (next !== null) {
         visit(next);
@@ -101,8 +96,18 @@ export const findTestCodeInGameTable = (contractFile: string): string[] => {
     }
   };
   visit(resolve(contractFile));
-  return found;
+  return [...seen];
 };
+
+/**
+ * Finds the files that hold test code in a contract and in each file it imports (`importClosure`).
+ * @throws When `importClosure` throws.
+ *
+ * @param contractFile - The entry file, for example `contracts/contracts/GameTable.tolk`.
+ * @returns Each file that holds `SetNextCards`, `NextCards` or `queuePick`.
+ */
+export const findTestCodeInGameTable = (contractFile: string): string[] =>
+  importClosure(contractFile).filter((file) => TEST_CODE.test(readFileSync(file, 'utf8')));
 
 const listFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

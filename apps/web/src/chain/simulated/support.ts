@@ -1,4 +1,6 @@
+import { UNIT } from '../../game/format';
 import type { Clock, Timer } from '../clock';
+import type { ActionResult, PlayerView, TableView } from '../types';
 import { createSimulatedChain } from './chain';
 import type { SimulatedChain } from './chain';
 
@@ -54,11 +56,66 @@ export interface TestChain {
   readonly timer: FakeTimer;
 }
 
+export interface TestChainOptions {
+  readonly maintainerTon?: bigint;
+  readonly testTableVersion?: string;
+}
+
 /** Starts a simulated chain on a fake clock at `START_MS` and a fake timer. */
-export const startTestChain = async (options: { readonly maintainerTon?: bigint } = {}): Promise<TestChain> => {
+export const startTestChain = async (options: TestChainOptions = {}): Promise<TestChain> => {
   const clock = createFakeClock();
   const timer = createFakeTimer();
-  const chain = await createSimulatedChain({ clock, timer, maintainerTon: options.maintainerTon });
+  const chain = await createSimulatedChain({ clock, timer, ...options });
 
   return { chain, clock, timer };
+};
+
+/** The view of the test table in the current snapshot. */
+export const testTableOf = (chain: SimulatedChain): TableView => {
+  const [table] = chain.snapshot().tables;
+  if (table === undefined) {
+    throw new Error('The snapshot has no test table');
+  }
+
+  return table;
+};
+
+/** The wallet view of one player in the current snapshot. */
+export const playerOf = (chain: SimulatedChain, name: string): PlayerView => {
+  const player = chain.snapshot().players.find((candidate) => candidate.name === name);
+  if (player === undefined) {
+    throw new Error(`The snapshot has no player ${name}`);
+  }
+
+  return player;
+};
+
+/** The table balance of one player on the test table. */
+export const tableBalanceOf = (chain: SimulatedChain, name: string): bigint =>
+  testTableOf(chain).balances.get(playerOf(chain, name).address) ?? 0n;
+
+/** Fails the test with the step name when an action is refused. */
+export const expectOk = (step: string, result: ActionResult): void => {
+  if (!result.ok) {
+    throw new Error(`${step} failed with ${result.exitCode} ${result.name}`);
+  }
+};
+
+/**
+ * Bob and Alice each deposit `deposits` on the test table, the queue is set, then Bob joins, then
+ * Alice joins. So Bob is on turn with the first two cards of the queue.
+ */
+export const seatTwo = async (
+  chain: SimulatedChain,
+  options: { readonly queue: readonly number[]; readonly deposits?: bigint },
+): Promise<string> => {
+  const { queue, deposits = 50n * UNIT } = options;
+  const { address } = testTableOf(chain);
+  expectOk('Bob deposit', await chain.deposit('Bob', address, deposits));
+  expectOk('Alice deposit', await chain.deposit('Alice', address, deposits));
+  expectOk('SetNextCards', await chain.testControls.setNextCards(address, queue));
+  expectOk('Bob join', await chain.join('Bob', address));
+  expectOk('Alice join', await chain.join('Alice', address));
+
+  return address;
 };

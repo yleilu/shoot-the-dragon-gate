@@ -1,0 +1,126 @@
+import { Cell } from '@ton/core';
+import type { Address } from '@ton/core';
+import type { SandboxContract, SendMessageResult, TreasuryContract } from '@ton/sandbox';
+import {
+  DEPOSIT_FORWARD_TON,
+  DEPOSIT_TON,
+  JettonWallet,
+  jettonWallet,
+  MIN_TON_JOIN,
+  MIN_TON_LEAVE,
+  MIN_TON_PASS,
+  MIN_TON_SHOOT,
+  MIN_TON_WITHDRAW,
+  testGameTable,
+} from '@stdg/contracts-ts';
+import type { TestGameTable } from '@stdg/contracts-ts';
+import type { SerialRunner } from '../serial';
+import type { ActionResult, ChainConnection, Choice } from '../types';
+import type { SimulatedWorld } from './start';
+import type { TableRegistry } from './tables';
+
+/** The player actions of the chain connection. */
+export type PlayerActions = Pick<ChainConnection, 'deposit' | 'withdraw' | 'join' | 'leave' | 'shoot' | 'pass'>;
+
+export interface ActionContext {
+  readonly world: SimulatedWorld;
+  readonly tables: TableRegistry;
+  readonly run: SerialRunner;
+  /** Reads the getters and gives the new snapshot to the listeners. */
+  readonly publish: () => Promise<void>;
+}
+
+interface Outgoing {
+  readonly to: Address;
+  readonly send: () => Promise<SendMessageResult>;
+}
+
+type BuildMessage = (
+  wallet: SandboxContract<TreasuryContract>,
+  table: SandboxContract<TestGameTable>,
+) => Outgoing | Promise<Outgoing>;
+
+const VERSION_MISMATCH: ActionResult = { ok: false, exitCode: -1, name: 'VersionMismatch' };
+
+const CHOICES: Readonly<Record<Choice, bigint>> = { high: testGameTable.Choice.High, low: testGameTable.Choice.Low };
+
+/**
+ * Creates the player actions. Each runs on the serial runner, sends from the wallet of the player
+ * with the TON of plan ruling 5, logs the message and gives the result of ruling 15. A table whose
+ * MAJOR.MINOR differs from the console gets no message (`versioning.md` *Checks of the web client*).
+ *
+ * @param context - The world, the table registry, the serial runner and the publish step.
+ */
+export const createPlayerActions = (context: ActionContext): PlayerActions => {
+  const { world, tables, run, publish } = context;
+
+  const walletOf = (player: string): SandboxContract<TreasuryContract> => {
+    const found = world.players.find(({ name }) => name === player);
+    if (found === undefined) {
+      throw new Error(`Unknown player ${player}`);
+    }
+
+    return found.wallet;
+  };
+
+  const act = (player: string, table: string, op: string, build: BuildMessage): Promise<ActionResult> =>
+    run(async () => {
+      if (!tables.view(table).compatible) {
+        return VERSION_MISMATCH;
+      }
+      const { to, send } = await build(walletOf(player), tables.contract(table));
+      const result = await tables.send({ table, from: player, to, op, send });
+      await publish();
+
+      return result;
+    });
+
+  const toTable = (contract: SandboxContract<TestGameTable>, send: () => Promise<SendMessageResult>): Outgoing => ({
+    to: contract.address,
+    send,
+  });
+
+  return {
+    deposit: (player, table, amount) =>
+      act(player, table, 'AskToTransfer', async (wallet, contract) => {
+        const walletAddress = await world.minter.getWalletAddress(wallet.address);
+        const jetton = world.blockchain.openContract(JettonWallet.fromAddress(walletAddress));
+
+        return {
+          to: walletAddress,
+          send: () =>
+            jetton.sendAskToTransfer(wallet.getSender(), DEPOSIT_TON, {
+              queryId: 0n,
+              jettonAmount: amount,
+              transferRecipient: contract.address,
+              sendExcessesTo: wallet.address,
+              customPayload: null,
+              forwardTonAmount: DEPOSIT_FORWARD_TON,
+              forwardPayload: jettonWallet.PayloadInline.create({ value: Cell.EMPTY.beginParse() }),
+            }),
+        };
+      }),
+    withdraw: (player, table, amount) =>
+      act(player, table, 'Withdraw', (wallet, contract) =>
+        toTable(contract, () => contract.sendWithdraw(wallet.getSender(), MIN_TON_WITHDRAW, { amount })),
+      ),
+    join: (player, table) =>
+      act(player, table, 'Join', (wallet, contract) =>
+        toTable(contract, () => contract.sendJoin(wallet.getSender(), MIN_TON_JOIN, {})),
+      ),
+    leave: (player, table) =>
+      act(player, table, 'Leave', (wallet, contract) =>
+        toTable(contract, () => contract.sendLeave(wallet.getSender(), MIN_TON_LEAVE, {})),
+      ),
+    shoot: (player, table, bet, choice) =>
+      act(player, table, 'Shoot', (wallet, contract) =>
+        toTable(contract, () =>
+          contract.sendShoot(wallet.getSender(), MIN_TON_SHOOT, { bet, choice: choice === null ? null : CHOICES[choice] }),
+        ),
+      ),
+    pass: (player, table) =>
+      act(player, table, 'Pass', (wallet, contract) =>
+        toTable(contract, () => contract.sendPass(wallet.getSender(), MIN_TON_PASS, {})),
+      ),
+  };
+};

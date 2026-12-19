@@ -42,6 +42,8 @@ export interface SimulatedWorld {
 export interface StartOptions {
   readonly nowSeconds: number;
   readonly maintainerTon?: bigint;
+  /** The version of the test table. The default is the version of the console. */
+  readonly testTableVersion?: string;
 }
 
 export interface FailedTransaction {
@@ -156,10 +158,11 @@ const testTableStorage = (
  * Creates the `@ton/sandbox` chain, the wallets with their start funding, the jetton, GameLobby
  * and the test table.
  *
- * @param options - `nowSeconds` is the first chain time. `maintainerTon` replaces the 1 TON of the maintainer wallet.
+ * @param options - `nowSeconds` is the first chain time. `maintainerTon` replaces the 1 TON of the maintainer
+ *   wallet. `testTableVersion` replaces the version of the test table.
  */
 export const startSimulated = async (options: StartOptions): Promise<SimulatedWorld> => {
-  const { nowSeconds, maintainerTon = MAINTAINER_TON } = options;
+  const { nowSeconds, maintainerTon = MAINTAINER_TON, testTableVersion = CLIENT_VERSION } = options;
   const blockchain = await Blockchain.create();
   blockchain.now = nowSeconds;
 
@@ -198,7 +201,7 @@ export const startSimulated = async (options: StartOptions): Promise<SimulatedWo
   expectSuccess('deploy GameLobby', await lobby.sendDeploy(operator.getSender(), DEPLOY_TON));
 
   const config = testGameTable.TableConfig.create({
-    version: testGameTable.Version.create(version),
+    version: testGameTable.Version.create(parseVersion(testTableVersion)),
     origin: { ref: testGameTable.TableOrigin.create({ lobby: lobby.address, tableIndex: TEST_TABLE_INDEX }) },
     jettonMaster: minter.address,
     maintainer: maintainer.address,

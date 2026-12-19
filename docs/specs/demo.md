@@ -26,6 +26,7 @@ This spec sets the web test console. With the console, one person plays a whole 
 2. The console must first run the contracts on a simulated chain inside the browser (`@ton/sandbox`), with no network and no backend.
 3. The same console must later run against TON testnet and the backend, with only the chain connection changed.
 4. In the simulated-chain mode, the console can set the next cards (through TestGameTable) and move the chain time forward, so that each rule can be shown on demand.
+5. In simulated mode, the console must fund each player wallet with TON and DGS when the simulated chain starts. The tester can add more TON and DGS to each player wallet by hand with a faucet.
 
 ### Mandated mechanism
 - **MM1.** The console uses Vite, React, TypeScript, Tailwind CSS 4, shadcn/ui and Jotai, and the Bun workspace — serves intent 1.
@@ -44,6 +45,8 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **Chain time:** the time of the `@ton/sandbox` chain in simulated mode. Each transaction on that chain uses the chain time as its block time.
 - **Tick:** one update of the chain time from the browser clock.
 - **Time offset:** the total amount by which the chain time control moved the chain time ahead of the browser clock.
+- **DGS:** the table jetton that the console uses (see `gameplay/money.md`).
+- **Start funding:** the TON and the DGS that the chain connection of simulated mode gives each player wallet when the simulated chain starts.
 
 ### Code location
 
@@ -55,12 +58,13 @@ Serves intent 1.
 
 ### Chain connection
 
-Serves intents 2 and 3.
+Serves intents 2, 3 and 5.
 
 - Each part of the console sends messages and reads state only through the chain connection.
 - The chain connection has two versions: one for simulated mode and one for testnet mode. A change of mode changes only the chain connection.
 - The simulated mode version creates a `@ton/sandbox` chain in the browser. It deploys the jetton, GameLobby and TestGameTable on that chain. It uses no network and no backend.
 - The simulated mode version holds the simulated maintainer (see *Simulated maintainer*).
+- After the deploy, the simulated mode version gives each player wallet its start funding. It adds 10 TON to the player wallet. It mints 200 DGS through the jetton master to the jetton wallet of that player. These amounts are design values of the console, not rules of the contracts.
 - The testnet mode version sends messages to TON testnet and reads the state as `architecture.md` sets for a client. It uses production GameTable contracts only (principle 3).
 
 ### Chain time
@@ -92,9 +96,20 @@ The chain connection reads the browser clock through one clock function. It runs
 
 ### Page layout
 
-Serves intent 1.
+Serves intents 1 and 5.
 
-The console has one page for each table. The page shows these areas:
+The console has one lobby page and one page for each table.
+
+The lobby page shows these areas:
+
+1. **Tables:** a list of the tables of the lobby. Each entry opens the page of that table.
+2. **Open a table:** a form that sends `OpenTable` to GameLobby (see `contracts/lobby.md`). When the lobby refuses the open, the form shows the `TableOpenRefused` code.
+3. **Open log:** a list of each `OpenTable` request that the console sent, with its result.
+4. **Player wallets:** one row for each player wallet, with its TON balance and its DGS balance. In simulated mode, each row also has the faucet buttons (see *Test controls*).
+
+The lobby checks each open (principle 1). The console decides no result.
+
+The page of a table shows these areas:
 
 1. **Round area:** the gate cards, the hit card and the result of the current round.
 2. **Seated players:** one row for each seated player, in the seat order.
@@ -141,14 +156,15 @@ In simulated mode, a turn expires in one of two ways. In both ways, only the sim
 
 ### Test controls
 
-Serves intent 4.
+Serves intents 4 and 5.
 
-In simulated mode only, the console shows two more controls:
+In simulated mode only, the console shows three more controls:
 
 - **Next cards:** sends `SetNextCards` to TestGameTable (see `contracts/test-table.md`).
 - **Chain time:** moves the chain time forward by an amount that the tester chooses, for example past the turn deadline (see *Chain time*). It sends no message.
+- **Faucet:** two buttons in each player wallet row of the lobby page, "+10 TON" and "+100 DGS". "+10 TON" adds 10 TON to that player wallet on the simulated chain. "+100 DGS" mints 100 DGS through the jetton master to the jetton wallet of that player. These amounts are design values of the console, not rules of the contracts. The faucet sends no message to a table. It never uses the maintainer wallet.
 
-In testnet mode, the console shows neither control.
+In testnet mode, the console shows none of these controls.
 
 ### Wallets
 
@@ -186,6 +202,7 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] An automated browser test in simulated mode moves the chain time past the turn deadline with the chain time control. The chain connection records no message from the control. The simulated maintainer then sends a Timeout with the current round id, and the Timeout succeeds. The status bar shows the Timeout state "confirmed", and the turn moves to the next player. (intent 4)
 - [ ] A test of the chain connection with a fake clock moves the chain time forward 60 s with the chain time control. After each later tick, the chain time equals the fake clock plus 60 s. (intent 4)
 - [ ] In testnet mode, the console shows no next-cards control and no chain-time control. (intent 4)
+- [ ] In simulated mode, each player wallet holds TON and DGS after the simulated chain starts. A press of "+10 TON" raises the TON balance of that wallet. A press of "+100 DGS" raises its DGS balance by 100. In testnet mode, the lobby page shows no faucet buttons. (intent 5)
 - [ ] In testnet mode, the status bar shows the Timeout state of the current turn from the turn deadline and the send state of the backend. (intent 3)
 
 ## Open questions

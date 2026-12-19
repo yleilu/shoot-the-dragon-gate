@@ -1,11 +1,14 @@
 import { MIN_TON_TIMEOUT, TIMEOUT_RESERVE } from '@stdg/contracts-ts';
 import type { LastTimeout } from '../types';
+import type { FillerGuard } from './next-cards';
 import type { SimulatedWorld } from './start';
 import type { TableRegistry } from './tables';
 
 export interface MaintainerContext {
   readonly world: SimulatedWorld;
   readonly tables: TableRegistry;
+  /** Drops the filler before each Timeout (`demo.md` *Next cards control*). */
+  readonly fillerGuard: FillerGuard;
 }
 
 /** The simulated maintainer (`demo.md` *Simulated maintainer*). The page cannot reach it. */
@@ -25,7 +28,7 @@ export interface Maintainer {
  * @param context - The world with the maintainer wallet, and the table registry.
  */
 export const createMaintainer = (context: MaintainerContext): Maintainer => {
-  const { world, tables } = context;
+  const { world, tables, fillerGuard } = context;
   const { blockchain, maintainer } = world;
   const lastTimeouts = new Map<string, LastTimeout>();
   let sent = 0;
@@ -44,14 +47,16 @@ export const createMaintainer = (context: MaintainerContext): Maintainer => {
     const previous = lastTimeouts.get(table);
     lastTimeouts.set(table, { roundId, state: 'sent' });
     sent += 1;
-    const result = await tables.send({
-      table,
-      from: 'maintainer',
-      to: contract.address,
-      op: 'Timeout',
-      roundId,
-      send: () => contract.sendTimeout(maintainer.getSender(), MIN_TON_TIMEOUT, { roundId }),
-    });
+    const result = await fillerGuard(table, null, () =>
+      tables.send({
+        table,
+        from: 'maintainer',
+        to: contract.address,
+        op: 'Timeout',
+        roundId,
+        send: () => contract.sendTimeout(maintainer.getSender(), MIN_TON_TIMEOUT, { roundId }),
+      }),
+    );
     if (result.ok) {
       lastTimeouts.set(table, { roundId, state: 'confirmed' });
     } else if (previous === undefined) {

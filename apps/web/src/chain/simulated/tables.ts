@@ -50,8 +50,11 @@ export interface TableRegistry {
   readonly sendLogged: (message: LoggedSend) => Promise<LoggedResult>;
   /** Reads the getter parts of each table view. */
   readonly refresh: () => Promise<void>;
-  /** Replaces the queue copy of a table (`demo.md` *Queue copy*, step 1). */
-  readonly setQueueCopy: (table: string, values: readonly number[]) => void;
+  /**
+   * Records the result of a `SetNextCards`. When the table accepts it, the queue copy becomes
+   * `values`, and `filler` marks its first card (`demo.md` *Queue copy*, step 1).
+   */
+  readonly recordNextCards: (table: string, values: readonly number[], filler: boolean, result: ActionResult) => void;
   readonly log: () => readonly LoggedMessage[];
 }
 
@@ -114,9 +117,11 @@ export const createTableRegistry = (world: SimulatedWorld): TableRegistry => {
         }),
       );
     },
-    setQueueCopy: (table, values) => {
+    recordNextCards: (table, values, filler, result) => {
       const entry = entryOf(table);
-      entry.view = { ...entry.view, queueCopy: [...values] };
+      entry.view = result.ok
+        ? { ...entry.view, queueCopy: [...values], queueFiller: filler && values.length > 0, nextCardsResult: result }
+        : { ...entry.view, nextCardsResult: result };
     },
     log: () => [...log],
   };

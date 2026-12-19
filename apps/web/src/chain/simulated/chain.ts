@@ -6,7 +6,7 @@ import { createPlayerActions } from './actions';
 import { createFaucets } from './faucet';
 import { createLobby } from './lobby';
 import { createMaintainer } from './maintainer';
-import { createSetNextCards } from './next-cards';
+import { createFillerGuard, createSendList, createSendNextCards, createSetNextCards } from './next-cards';
 import { readSnapshot } from './snapshot';
 import { startSimulated } from './start';
 import type { SimulatedWorld } from './start';
@@ -74,7 +74,8 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
   const tables = createTableRegistry(world);
   await tables.add(world.testTable, { label: TEST_TABLE_LABEL, isTestTable: true });
   const chainTime = createChainTime(world.blockchain, clock);
-  const maintainer = createMaintainer({ world, tables });
+  const fillerGuard = createFillerGuard(createSendList(world, tables), tables);
+  const maintainer = createMaintainer({ world, tables, fillerGuard });
   const views = (): readonly TableView[] =>
     tables.views().map((view) => ({ ...view, lastTimeout: maintainer.lastTimeout(view.address) }));
   const lobby = createLobby({ world, tables });
@@ -89,7 +90,7 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
     current = await read();
     listeners.forEach((listener) => listener(current));
   };
-  const context = { world, tables, run, publish };
+  const context = { world, tables, run, publish, fillerGuard };
 
   const tick = async (): Promise<void> => {
     chainTime.tick();
@@ -120,6 +121,7 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
     testControls: {
       ...createFaucets(context),
       setNextCards: createSetNextCards(context),
+      sendNextCards: createSendNextCards(context),
       moveChainTime: (seconds) =>
         run(async () => {
           chainTime.moveBy(seconds);

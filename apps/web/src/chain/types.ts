@@ -141,7 +141,10 @@ export interface ChainSnapshot {
 }
 
 export interface TestControls {
+  /** Sends `SetNextCards` with the card `values` as they are, with no filler. */
   readonly setNextCards: (table: string, values: readonly number[]) => Promise<ActionResult>;
+  /** The Send of the next cards control: the cards of the `ranks`, with the filler during a waiting turn. */
+  readonly sendNextCards: (table: string, ranks: readonly number[]) => Promise<ActionResult>;
   readonly moveChainTime: (seconds: number) => Promise<void>;
   readonly faucetTon: (player: string) => Promise<ActionResult>;
   readonly faucetDgs: (player: string) => Promise<ActionResult>;

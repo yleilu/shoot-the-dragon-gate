@@ -16,6 +16,7 @@ import {
 import type { TestGameTable } from '@stdg/contracts-ts';
 import type { SerialRunner } from '../serial';
 import type { ActionResult, ChainConnection, Choice } from '../types';
+import type { FillerGuard } from './next-cards';
 import type { SimulatedWorld } from './start';
 import type { TableRegistry } from './tables';
 
@@ -28,6 +29,8 @@ export interface ActionContext {
   readonly run: SerialRunner;
   /** Reads the getters and gives the new snapshot to the listeners. */
   readonly publish: () => Promise<void>;
+  /** Drops the filler before a Pass or a Leave of the player on turn. */
+  readonly fillerGuard: FillerGuard;
 }
 
 interface Outgoing {
@@ -52,7 +55,7 @@ const CHOICES: Readonly<Record<Choice, bigint>> = { high: testGameTable.Choice.H
  * @param context - The world, the table registry, the serial runner and the publish step.
  */
 export const createPlayerActions = (context: ActionContext): PlayerActions => {
-  const { world, tables, run, publish } = context;
+  const { world, tables, run, publish, fillerGuard } = context;
 
   const walletOf = (player: string): SandboxContract<TreasuryContract> => {
     const found = world.players.find(({ name }) => name === player);
@@ -63,13 +66,15 @@ export const createPlayerActions = (context: ActionContext): PlayerActions => {
     return found.wallet;
   };
 
-  const act = (player: string, table: string, op: string, build: BuildMessage): Promise<ActionResult> =>
+  // `endsTurn`: a Pass or a Leave, which ends the turn of the player on turn with no hit draw.
+  const act = (player: string, table: string, op: string, build: BuildMessage, endsTurn = false): Promise<ActionResult> =>
     run(async () => {
       if (!tables.view(table).compatible) {
         return VERSION_MISMATCH;
       }
       const { to, send } = await build(walletOf(player), tables.contract(table));
-      const result = await tables.send({ table, from: player, to, op, send });
+      const sendLogged = (): Promise<ActionResult> => tables.send({ table, from: player, to, op, send });
+      const result = endsTurn ? await fillerGuard(table, player, sendLogged) : await sendLogged();
       await publish();
 
       return result;
@@ -109,8 +114,12 @@ export const createPlayerActions = (context: ActionContext): PlayerActions => {
         toTable(contract, () => contract.sendJoin(wallet.getSender(), MIN_TON_JOIN, {})),
       ),
     leave: (player, table) =>
-      act(player, table, 'Leave', (wallet, contract) =>
-        toTable(contract, () => contract.sendLeave(wallet.getSender(), MIN_TON_LEAVE, {})),
+      act(
+        player,
+        table,
+        'Leave',
+        (wallet, contract) => toTable(contract, () => contract.sendLeave(wallet.getSender(), MIN_TON_LEAVE, {})),
+        true,
       ),
     shoot: (player, table, bet, choice) =>
       act(player, table, 'Shoot', (wallet, contract) =>
@@ -119,8 +128,12 @@ export const createPlayerActions = (context: ActionContext): PlayerActions => {
         ),
       ),
     pass: (player, table) =>
-      act(player, table, 'Pass', (wallet, contract) =>
-        toTable(contract, () => contract.sendPass(wallet.getSender(), MIN_TON_PASS, {})),
+      act(
+        player,
+        table,
+        'Pass',
+        (wallet, contract) => toTable(contract, () => contract.sendPass(wallet.getSender(), MIN_TON_PASS, {})),
+        true,
       ),
   };
 };

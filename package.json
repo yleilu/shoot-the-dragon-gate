@@ -8,6 +8,7 @@
     "source-check": "bun run packages/ci-checks/src/source-search.ts",
     "jetton-check": "bun run packages/ci-checks/src/jetton-hash.ts",
     "abi-check": "bun run packages/ci-checks/src/abi-diff.ts",
+    "version-check": "bun run packages/ci-checks/src/version-check.ts",
     "coverage-check": "bun run packages/ci-checks/src/coverage.ts",
     "mutation-report": "bun run packages/ci-checks/src/mutation.ts",
     "checks:test": "bun test packages/ci-checks",

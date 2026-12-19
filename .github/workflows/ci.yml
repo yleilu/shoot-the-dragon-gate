@@ -14,6 +14,8 @@ jobs:
     steps:
       # actions/checkout v6.1.0
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2
       # ton-blockchain/setup-acton v1.2.0
       - uses: ton-blockchain/setup-acton@0f9f436843d740466cae2d7411ff59072dde942e
         with:
@@ -46,6 +48,8 @@ jobs:
       - run: bun run jetton-check contracts
         working-directory: .
       - run: bun run abi-check contracts/build/abi
+        working-directory: .
+      - run: bun run version-check
         working-directory: .
       - run: acton test --coverage --coverage-format text
       - run: bun run coverage-check contracts/coverage.txt

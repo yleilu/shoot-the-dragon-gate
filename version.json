@@ -1,0 +1,8 @@
+{
+  "version": "0.1.0",
+  "hashes": {
+    "GameLobby": "ee401295c9023771930d43e2ff083ded992c57ac8a05a89319f3face3f63d544",
+    "GameTable": "965c41654e4f7d9fdc48512071958849b1d98b325b35aab3927ccf801909e14c",
+    "upkeep": "d0daedf2bcaa1cace072e843836714b637921cedf0d4122cbf1f375c8d373dd8"
+  }
+}

@@ -184,7 +184,7 @@ The round area shows no turn deadline. The on-turn card and the status bar show 
 
 Serves intent 1, and `gameplay/round.md` intents 3, 4 and 6.
 
-The on-turn card follows the player on turn. After a Shoot, a Pass or a Timeout, the card shows the next player on turn by itself. When a round has adjacent gates, the card waits for the tester (see **Adjacent gates** below).
+The on-turn card follows the player on turn. After a Shoot or a Pass, the card shows the next player on turn by itself. After a round with adjacent gates and after a Timeout, the card waits for a click of the tester (see **Adjacent gates** and **Timeout overlay** below).
 
 The table charges the pot blind when the first turn of a player in a pot starts (`gameplay/table-flow.md` intent 2). So the readouts already show the values after the pot blind of the current turn.
 
@@ -245,8 +245,18 @@ The chance of a tile is a fraction of the shoe copy: the cards that give the out
 - The card stays until the tester clicks the button. Then the card shows the next player on turn.
 - The button sends no message. The table already moved the turn in the same message that drew the gate cards.
 - While the card waits, the turn of the next player already runs on the chain. The status bar shows its turn deadline.
+- The console does not pause the chain time while the card waits, also in simulated mode.
 
-**Timeout overlay.** After a valid Timeout, a dim overlay covers the card. The overlay shows the text "<name> has timed out", with the player name in place of `<name>`. It also tells the tester that the console waits for the next round.
+**Timeout overlay.** When the turn is expired, a dim overlay covers the card. The tester must see what happened before the card moves on. The overlay has these states:
+
+1. **Waiting:** the simulated maintainer or the backend did not send the Timeout yet, or sent it and the table did not confirm it yet. The overlay tells the tester that the turn is expired and that the console waits for the Timeout. It shows no button.
+2. **Stuck:** the maintainer state is too low, so the maintainer sends no Timeout (see *Simulated maintainer*). The overlay tells the tester that the maintainer TON is too low. It shows no button.
+3. **Timed out:** the table confirmed the Timeout. The overlay shows these lines and one button, "Timed out, next round":
+   - The text "<name> has timed out", with the player name in place of `<name>`.
+   - At the second Timeout in a row for the player, a line that tells the tester that the player leaves the seat.
+   - The player name of the next player on turn.
+
+The card moves to the next player on turn only when the tester clicks "Timed out, next round". The button sends no message. The table already moved the turn in the Timeout message. The console does not pause the chain time while the card waits.
 
 ### Shoe copy
 
@@ -441,7 +451,9 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] An automated browser test in simulated mode sets a queue. The button "Next cards…" shows a mark, and the queue status line shows the state set with the number of cards. After the rounds draw all queued cards, the line shows the state empty. (intent 4)
 - [ ] An automated browser test with a fake browser clock starts a turn in simulated mode. 3 s before the turn deadline, the bet controls are enabled. 2 s before the turn deadline, the bet controls and the High or Low choice are disabled, and Pass and Shoot are enabled. (intent 1)
 - [ ] An automated browser test in simulated mode sets adjacent gate ranks with the next cards control. The on-turn card shows the button "No move, next round" and no bet control, no Pass and no Shoot. The card stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. (intent 4)
-- [ ] An automated browser test in simulated mode lets a turn expire. After the Timeout succeeds, a dim overlay covers the on-turn card with the text "<name> has timed out", with the player name of that player. (intent 2)
+- [ ] An automated browser test in simulated mode lets a turn expire. Before the Timeout succeeds, a dim overlay covers the on-turn card and shows no button. After the Timeout succeeds, the overlay shows the text "<name> has timed out" with the player name, the player name of the next player on turn, and the button "Timed out, next round". The card stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. (intent 2)
+- [ ] At the second Timeout in a row for the same player, the overlay also tells the tester that the player leaves the seat. (intent 2)
+- [ ] With the maintainer state too low and an expired turn, the overlay shows no button. (intent 6)
 - [ ] An automated browser test in simulated mode sets equal gate ranks with the next cards control. At the start of the turn, the High or Low choice has a value, and Shoot is enabled. The selected side is the side with more cards in the shoe copy, or High when the counts are equal. With a pot of 10 blinds and a player balance of 6 blinds, the max bet is 2 blinds. Each quick step above 2 blinds is disabled. (intent 1)
 - [ ] A test of the chain connection of simulated mode uses a fake clock and a fake timer. The test moves the fake clock forward 1 s at a time. After each tick, the chain time equals the fake clock plus the time offset. (intent 2)
 - [ ] The same test then moves the fake clock back 10 s. After the next tick, the chain time is unchanged. (intent 2)
@@ -457,5 +469,4 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 ## Open questions
 
 - How does the console store the custodial test keys in testnet mode?
-- How long does the on-turn card show the Timeout overlay before it shows the next player on turn? The table starts the next turn in the same message.
 - Which backend message gives the status bar the send state of a Timeout ("sent"), the address of the maintainer wallet and the number of Timeouts that it sent? The backend API does not set them yet.

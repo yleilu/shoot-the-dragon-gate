@@ -69,7 +69,7 @@ Serves intent 3.
 
 1. The deploy of GameLobby sets the version in the data of the lobby. The deploy script reads the version from `version.json`.
 2. When GameLobby deploys a GameTable, it writes its own version into the data of the new table.
-3. GameLobby and GameTable each have a getter that returns MAJOR, MINOR and PATCH as three integers. The getter of GameTable, `get_version`, is part of the upkeep interface, so its layout never changes (see *Timeout across versions*).
+3. GameLobby and GameTable each have a getter `get_version` that returns MAJOR, MINOR and PATCH as three integers. The getter of GameTable is part of the upkeep interface, so its layout never changes (see *Timeout across versions*).
 
 So a table always carries the version of the lobby that deployed it. A client reads the version of each table through its getter.
 
@@ -117,6 +117,19 @@ Serves intents 2, 3 and 4.
 - CI computes one hash of the layout of the upkeep interface, from the ABI of GameTable. The hash covers the Timeout message, the upkeep getter, the upkeep event and the version getter.
 - `version.json` stores each hash together with the version.
 
+The file `version.json` is at the root of the repo. It has two fields. The field `version` holds MAJOR.MINOR.PATCH. The field `hashes` holds one hash for each of the keys `GameLobby`, `GameTable` and `upkeep`. The key `upkeep` is the hash of the layout of the upkeep interface.
+
+The ABI of GameTable holds each part of the upkeep layout. The ABI lists the emitted events, and it gives the return type of each getter as a type index. So CI builds the layout from the ABI of GameTable alone. The layout holds these parts:
+
+- The Timeout message: its opcode and its fields.
+- The UpkeepState struct: its fields, and its entry in the list of emitted events.
+- The name, the parameters and the return type of `get_upkeep_state`.
+- The name, the parameters and the return type of `get_version`.
+
+CI writes each type in full, not as a type index. So a type index that moves because an unrelated type enters the ABI does not change the hash.
+
+CI reads the previous `version.json` from the parent commit, with `git show HEAD^:version.json`. The first commit has no parent commit and no previous file. For that commit, only case 1 below applies.
+
 CI fails in each of these cases:
 
 1. A computed hash is not equal to the hash that `version.json` stores.
@@ -148,5 +161,3 @@ TestGameTable is not a production contract. CI computes no hash for it.
 ## Open questions
 
 - What is the file of the backend API schema, and which format does it use?
-- What is the getter name for the version of GameLobby? `contracts/table.md` names the version getter of GameTable `get_version`.
-- Does the ABI that the Acton build writes describe the upkeep event and the return type of the upkeep getter? When it does not, from which source does CI compute the hash of the upkeep interface?

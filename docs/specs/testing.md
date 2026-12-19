@@ -93,8 +93,11 @@ Serves intent 5.
 Serves intent 5.
 
 - CI runs `acton test --mutate --mutate-contract <Name> --mutation-levels critical,major` in `contracts/` one time for each game contract.
-- The mutator also reports surviving mutants in shared code that the named contract does not call. These mutants are noise. CI excludes them from the result of that contract.
-- CI reports the share of killed mutants of each game contract in the log of the CI run.
+- The mutator also reports surviving mutants in shared code that the named contract does not call. These mutants are noise. CI excludes them from the result of that contract, with the rule below.
+- **Reachable functions.** CI reads the import closure of the contract file. The roots are `onInternalMessage`, `onBouncedMessage` and each `get fun` of the contract file. A function is reachable when the body of a reachable function holds its name as a whole word. A call holds the name. A function that a body passes as a value holds it too. The search reads names, not types. So the result can hold too many functions, but never too few.
+- **Excluded survivors.** A surviving mutant does not count, neither as killed nor in the total, in two cases. In the first case, its source path is in the copied jetton. In the second case, its line is inside a function that the contract does not reach. A survivor outside every function counts. A killed mutant always counts.
+- CI runs one mutation job for each game contract (GameTable, TestGameTable and GameLobby). Each job runs after the main checks pass.
+- CI reports the share of killed mutants of each game contract in the log of the CI run. The report line also states the number of excluded survivors.
 - CI fails when the share of killed mutants of a game contract is below 90%.
 
 ### Exceptions to full automation
@@ -119,11 +122,11 @@ None. Each check of this spec runs in CI with no human step.
 - [ ] The coverage check fails on a fixture text report with 99% line coverage of a game contract. It passes with 100% line coverage and 90% branch coverage. (intent 5)
 - [ ] The coverage check ignores a fixture text report line of a file in `contracts/jetton/`. (intent 5)
 - [ ] The mutation check fails on a fixture result with 89% killed mutants. It passes with 90%. (intent 5)
-- [ ] The log of the CI run shows the share of killed mutants of each game contract. (intent 5)
+- [ ] The log of the CI run shows the share of killed mutants of each game contract, and the number of excluded survivors. (intent 5)
+- [ ] On a fixture result, a surviving mutant in the jetton copy and a surviving mutant in a function that the contract does not reach change neither the killed count nor the total. A surviving mutant outside every function counts in the total. (intent 5)
 
 ## Open questions
 
 - Can an Acton test set the emulator time? The Timeout tests need it (principle 5).
 - How does the check script read the intents of a spec?
 - Can the name of a Tolk test hold the character `#`?
-- How does CI find the shared code that a contract does not call, so that it excludes those surviving mutants?

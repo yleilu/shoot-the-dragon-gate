@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { DEPOSIT_TON, MIN_TON_JOIN, MIN_TON_OPEN_TABLE } from '@stdg/contracts-ts';
 import { UNIT } from '../../game/format';
-import { WALLET_FEE_RESERVE } from './wallet-ton';
+import { WALLET_FEE_RESERVE } from '../../game/wallet-fee';
 import { expectOk, seatTwo, startTestChain, testTableOf } from './support';
 
 const TON = UNIT;

@@ -5,6 +5,7 @@ import { RANK_NAMES, rankOf } from './cards';
 import { refusedReaction } from './error-texts';
 import type { RefusedReaction, SlotValues } from './error-texts';
 import { formatClock, formatDgs } from './format';
+import { WALLET_FEE_RESERVE } from './wallet-fee';
 
 /** The reaction next to a control (demo.md *Reactions*). `text` replaces "ok", for example "accepted". */
 export type Reaction = { readonly kind: 'sending' } | { readonly kind: 'ok'; readonly text?: string } | RefusedReaction;
@@ -30,9 +31,6 @@ export const sendingReaction = (): Reaction => SENDING;
 const formatTon = formatDgs;
 
 const positive = (amount: bigint): bigint => (amount > 0n ? amount : 0n);
-
-// The wallet fee reserve of demo.md *Terms*: 0.01 TON.
-const WALLET_FEE_RESERVE = 10_000_000n;
 
 const consoleSlots = (refusal: ConsoleRefusal): SlotValues =>
   refusal.code === 'C5'

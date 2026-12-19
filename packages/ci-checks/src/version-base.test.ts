@@ -73,6 +73,8 @@ const fixtureRepo = (): Fixture => {
 const devAfterMain = (headHashes: Readonly<Record<string, string>>, headVersion: string): Fixture & { readonly main: string } => {
   const fixture = fixtureRepo();
   const main = fixture.commit({ 'version.json': { version: '0.1.0', hashes: baseHashes } }, 'M: main');
+  // The release tag turns on case 2 and case 3 of the check (versioning.md, Before the first release).
+  fixture.git('tag', 'v0.1.0', main);
   fixture.git('update-ref', 'refs/remotes/origin/main', main);
   fixture.git('checkout', '-q', '-b', 'dev');
   fixture.commit({ 'version.json': { version: headVersion, hashes: headHashes } }, 'D: dev');
@@ -129,7 +131,7 @@ describe('versioning#4 CI finds the base commit of the version check', () => {
     expect(result.base).toBe(main);
   });
 
-  test('versioning#4 after a force push the check compares HEAD with the merge base, and the absent commit alone does not fail', () => {
+  test('versioning#4 with the release tag v0.1.0 after a force push the check compares HEAD with the merge base, and the absent commit alone does not fail', () => {
     // HEAD raises MINOR with the new hash, so the comparison with the merge base passes.
     const { repo, abi } = devAfterMain(changedHashes, '0.2.0');
     const { base } = findBase(repo, { EVENT_NAME: 'push', PUSH_BEFORE: ABSENT });
@@ -138,7 +140,7 @@ describe('versioning#4 CI finds the base commit of the version check', () => {
     expect(result.exitCode).toBe(0);
   });
 
-  test('versioning#4 after a force push an interface change since the merge base with no MINOR increase fails', () => {
+  test('versioning#4 with the release tag v0.1.0 after a force push an interface change since the merge base with no MINOR increase fails', () => {
     const { repo, abi } = devAfterMain(changedHashes, '0.1.0');
     const { base } = findBase(repo, { EVENT_NAME: 'push', PUSH_BEFORE: ABSENT });
     const result = runCheck(repo, abi, base);

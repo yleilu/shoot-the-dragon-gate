@@ -19,6 +19,8 @@ const hashesWith = (tableFile: string): Record<string, string> =>
 const base = hashesWith('base/GameTable.json');
 const previous: VersionFile = { version: '0.1.0', hashes: base };
 const file = (version: string, hashes: Record<string, string>): VersionFile => ({ version, hashes });
+// The tests below run the check as on a repo with the release tag v0.1.0.
+const RELEASED = true;
 
 describe('version check', () => {
   test('versioning#1 the version in version.json matches MAJOR.MINOR.PATCH', () => {
@@ -27,8 +29,8 @@ describe('version check', () => {
   });
 
   test('versioning#1 a version that does not match MAJOR.MINOR.PATCH fails', () => {
-    expect(checkVersion(file('0.1', base), base, null)).toEqual(['Version 0.1 does not match MAJOR.MINOR.PATCH']);
-    expect(checkVersion(file('0.1.0', base), base, null)).toEqual([]);
+    expect(checkVersion(file('0.1', base), base, null, RELEASED)).toEqual(['Version 0.1 does not match MAJOR.MINOR.PATCH']);
+    expect(checkVersion(file('0.1.0', base), base, null, RELEASED)).toEqual([]);
   });
 
   test('versioning#1 the version check never writes version.json', () => {
@@ -43,44 +45,44 @@ describe('version check', () => {
     expect(statSync(path).mtimeMs).toBe(mtime);
   });
 
-  test('versioning#2 versioning#4 a changed ABI hash of GameTable with no MAJOR or MINOR increase fails', () => {
+  test('versioning#2 versioning#4 with the release tag v0.1.0 a changed ABI hash of GameTable with no MAJOR or MINOR increase fails', () => {
     const changed = hashesWith('GameTable-extra-getter.json');
     expect(changed.GameTable).not.toBe(base.GameTable);
-    expect(checkVersion(file('0.1.1', changed), changed, previous)).toEqual([
+    expect(checkVersion(file('0.1.1', changed), changed, previous, RELEASED)).toEqual([
       'The hash GameTable changed and neither MAJOR nor MINOR increased'
     ]);
   });
 
-  test('versioning#2 versioning#4 a changed backend API hash with no MAJOR or MINOR increase fails', () => {
+  test('versioning#2 versioning#4 with the release tag v0.1.0 a changed backend API hash with no MAJOR or MINOR increase fails', () => {
     const before = file('0.1.0', { ...base, backendApi: 'aa' });
     const after = { ...base, backendApi: 'bb' };
-    expect(checkVersion(file('0.1.1', after), after, before)).toEqual([
+    expect(checkVersion(file('0.1.1', after), after, before, RELEASED)).toEqual([
       'The hash backendApi changed and neither MAJOR nor MINOR increased'
     ]);
   });
 
-  test('versioning#4 a changed ABI hash with a MINOR increase passes', () => {
+  test('versioning#4 with the release tag v0.1.0 a changed ABI hash with a MINOR increase passes', () => {
     const changed = hashesWith('GameTable-extra-getter.json');
-    expect(checkVersion(file('0.2.0', changed), changed, previous)).toEqual([]);
+    expect(checkVersion(file('0.2.0', changed), changed, previous, RELEASED)).toEqual([]);
   });
 
-  test('versioning#4 a changed ABI hash with a MAJOR increase and MINOR 0 passes', () => {
+  test('versioning#4 with the release tag v0.1.0 a changed ABI hash with a MAJOR increase and MINOR 0 passes', () => {
     const changed = hashesWith('GameTable-extra-getter.json');
     const before = file('0.3.2', base);
-    expect(checkVersion(file('1.0.0', changed), changed, before)).toEqual([]);
+    expect(checkVersion(file('1.0.0', changed), changed, before, RELEASED)).toEqual([]);
   });
 
   test('versioning#4 a hash key that only one of the two files holds counts as a changed hash', () => {
     const added = { ...base, backendApi: 'aa' };
-    expect(checkVersion(file('0.1.1', added), added, previous)).toEqual([
+    expect(checkVersion(file('0.1.1', added), added, previous, RELEASED)).toEqual([
       'The hash backendApi changed and neither MAJOR nor MINOR increased'
     ]);
-    expect(checkVersion(file('0.2.0', added), added, previous)).toEqual([]);
+    expect(checkVersion(file('0.2.0', added), added, previous, RELEASED)).toEqual([]);
   });
 
   test('versioning#4 versioning#2 with no previous file only a hash mismatch can fail', () => {
     const changed = hashesWith('GameTable-extra-getter.json');
-    expect(checkVersion(file('0.1.0', changed), changed, null)).toEqual([]);
+    expect(checkVersion(file('0.1.0', changed), changed, null, RELEASED)).toEqual([]);
   });
 
   describe('versioning#3 the upkeep layout', () => {
@@ -91,10 +93,10 @@ describe('version check', () => {
       ['the name of get_version of GameTable', 'GameTable-version-renamed.json'],
       ['the return type of get_version of GameTable', 'GameTable-version-return-changed.json']
     ] as const) {
-      test(`versioning#3 a changed ${name} with a MINOR increase fails`, () => {
+      test(`versioning#3 with the release tag v0.1.0 a changed ${name} with a MINOR increase fails`, () => {
         const changed = hashesWith(fixture);
         expect(changed.upkeep).not.toBe(base.upkeep);
-        expect(checkVersion(file('0.2.0', changed), changed, previous)).toEqual([
+        expect(checkVersion(file('0.2.0', changed), changed, previous, RELEASED)).toEqual([
           'The hash upkeep of the upkeep interface changed'
         ]);
       });
@@ -196,8 +198,22 @@ describe('version check', () => {
 
   test('versioning#4 a computed hash that differs from the stored hash fails', () => {
     const stored = file('0.1.0', { ...base, GameTable: 'stale' });
-    expect(checkVersion(stored, base, null)).toEqual(['The computed hash GameTable differs from the hash in version.json']);
-    expect(checkVersion(file('0.1.0', base), base, null)).toEqual([]);
+    expect(checkVersion(stored, base, null, RELEASED)).toEqual(['The computed hash GameTable differs from the hash in version.json']);
+    expect(checkVersion(file('0.1.0', base), base, null, RELEASED)).toEqual([]);
+  });
+
+  test('versioning#2 versioning#4 with no release tag a changed hash with the same version passes', () => {
+    const changed = hashesWith('GameTable-timeout-changed.json');
+    expect(checkVersion(file('0.1.0', changed), changed, previous, false)).toEqual([]);
+    // The same files with the release tag fail.
+    expect(checkVersion(file('0.1.0', changed), changed, previous, RELEASED)).not.toEqual([]);
+  });
+
+  test('versioning#4 with no release tag a stored hash that differs from the computed hash fails', () => {
+    const changed = hashesWith('GameTable-extra-getter.json');
+    expect(checkVersion(file('0.1.0', base), changed, previous, false)).toEqual([
+      'The computed hash GameTable differs from the hash in version.json'
+    ]);
   });
 
   test('versioning#4 the ABI hash does not depend on the order of the keys', () => {

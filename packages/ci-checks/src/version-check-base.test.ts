@@ -13,7 +13,9 @@ const fixtures = fileURLToPath(new URL('../fixtures/version', import.meta.url));
 const readAbi = (file: string): VersionAbi => JSON.parse(readFileSync(join(fixtures, file), 'utf8')) as VersionAbi;
 
 const baseHashes = computeHashes({ GameLobby: readAbi('base/GameLobby.json'), GameTable: readAbi('base/GameTable.json') });
-const changedHashes = computeHashes({ GameLobby: readAbi('base/GameLobby.json'), GameTable: readAbi('GameTable-extra-getter.json') });
+const hashesOf = (tableFile: string): Record<string, string> =>
+  computeHashes({ GameLobby: readAbi('base/GameLobby.json'), GameTable: readAbi(tableFile) });
+const changedHashes = hashesOf('GameTable-extra-getter.json');
 
 // The global git config can sign commits or run hooks. The fixture repo ignores it.
 const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
@@ -25,8 +27,10 @@ afterEach(() => {
   }
 });
 
-/** A temporary git repo, and an ABI folder outside it with the changed GameTable ABI. */
-const fixtureRepo = (): { readonly repo: string; readonly abi: string; readonly git: (...args: string[]) => string } => {
+/** A temporary git repo, and an ABI folder outside it with a changed GameTable ABI. */
+const fixtureRepo = (
+  tableFile = 'GameTable-extra-getter.json'
+): { readonly repo: string; readonly abi: string; readonly git: (...args: string[]) => string } => {
   const folder = mkdtempSync(join(tmpdir(), 'version-check-'));
   folders.push(folder);
   const repo = join(folder, 'repo');
@@ -34,7 +38,7 @@ const fixtureRepo = (): { readonly repo: string; readonly abi: string; readonly 
   mkdirSync(repo);
   mkdirSync(abi);
   cpSync(join(fixtures, 'base/GameLobby.json'), join(abi, 'GameLobby.json'));
-  cpSync(join(fixtures, 'GameTable-extra-getter.json'), join(abi, 'GameTable.json'));
+  cpSync(join(fixtures, tableFile), join(abi, 'GameTable.json'));
   const git = (...args: string[]): string => {
     const result = Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: repo, env: gitEnv });
     if (result.exitCode !== 0) {
@@ -61,16 +65,18 @@ const runCheck = (repo: string, ...args: string[]): { readonly exitCode: number;
 };
 
 describe('versioning#4 the version check compares with the base commit', () => {
-  // Commit A changes the ABI hash of GameTable with no MINOR increase. Commit B is a doc fix.
+  // The base carries the release tag v0.1.0. Commit A changes the ABI hash of GameTable with no
+  // MINOR increase. Commit B is a doc fix.
   const twoCommitPush = (): { readonly repo: string; readonly abi: string; readonly before: string } => {
     const { repo, abi, git } = fixtureRepo();
     const before = commit(repo, git, { 'version.json': { version: '0.1.0', hashes: baseHashes } }, 'base');
+    git('tag', 'v0.1.0');
     commit(repo, git, { 'version.json': { version: '0.1.0', hashes: changedHashes } }, 'A: change the ABI');
     commit(repo, git, { 'README.md': 'doc fix\n' }, 'B: doc fix');
     return { repo, abi, before };
   };
 
-  test('versioning#4 a push of two commits fails when the base is the commit before the push', () => {
+  test('versioning#4 with the release tag v0.1.0 a push of two commits fails when the base is the commit before the push', () => {
     const { repo, abi, before } = twoCommitPush();
     const result = runCheck(repo, abi, '--base', before);
     expect(result.out).toContain('The hash GameTable changed and neither MAJOR nor MINOR increased');
@@ -101,5 +107,56 @@ describe('versioning#4 the version check compares with the base commit', () => {
     expect(stale.out).toContain('The computed hash GameTable differs from the hash in version.json');
     expect(stale.out).not.toContain('neither MAJOR nor MINOR increased');
     expect(stale.exitCode).toBe(1);
+  });
+});
+
+describe('versioning#2 versioning#4 before the first release tag', () => {
+  // The base commit has the version 0.1.0 and the base hashes. The repo has no tag that starts with v.
+  const noTagRepo = (
+    tableFile: string,
+    after: unknown
+  ): { readonly repo: string; readonly abi: string; readonly before: string; readonly git: (...args: string[]) => string } => {
+    const { repo, abi, git } = fixtureRepo(tableFile);
+    const before = commit(repo, git, { 'version.json': { version: '0.1.0', hashes: baseHashes } }, 'base');
+    git('tag', 'build-1');
+    commit(repo, git, { 'version.json': after, 'README.md': 'change\n' }, 'change');
+    return { repo, abi, before, git };
+  };
+
+  test('versioning#2 versioning#4 a changed ABI hash of GameTable with the same version passes', () => {
+    const { repo, abi, before } = noTagRepo('GameTable-extra-getter.json', { version: '0.1.0', hashes: changedHashes });
+    const result = runCheck(repo, abi, '--base', before);
+    expect(result.out).toContain('No release tag exists, so the check skips case 2 and case 3');
+    expect(result.exitCode).toBe(0);
+  });
+
+  test('versioning#2 versioning#4 a changed upkeep layout with new hashes and the same version passes', () => {
+    const upkeepChanged = hashesOf('GameTable-timeout-changed.json');
+    expect(upkeepChanged.upkeep).not.toBe(baseHashes.upkeep);
+    const { repo, abi, before } = noTagRepo('GameTable-timeout-changed.json', { version: '0.1.0', hashes: upkeepChanged });
+    expect(runCheck(repo, abi, '--base', before).exitCode).toBe(0);
+  });
+
+  test('versioning#4 a computed hash that differs from the stored hash fails', () => {
+    const { repo, abi, before } = noTagRepo('GameTable-extra-getter.json', { version: '0.1.0', hashes: baseHashes });
+    const result = runCheck(repo, abi, '--base', before);
+    expect(result.out).toContain('The computed hash GameTable differs from the hash in version.json');
+    expect(result.exitCode).toBe(1);
+  });
+
+  test('versioning#1 versioning#4 the version 0.1 fails', () => {
+    const { repo, abi, before } = noTagRepo('GameTable-extra-getter.json', { version: '0.1', hashes: changedHashes });
+    const result = runCheck(repo, abi, '--base', before);
+    expect(result.out).toContain('Version 0.1 does not match MAJOR.MINOR.PATCH');
+    expect(result.exitCode).toBe(1);
+  });
+
+  test('versioning#4 a tag v0.1.0 in the same repo turns case 2 back on', () => {
+    const { repo, abi, before, git } = noTagRepo('GameTable-extra-getter.json', { version: '0.1.0', hashes: changedHashes });
+    git('tag', 'v0.1.0', before);
+    const result = runCheck(repo, abi, '--base', before);
+    expect(result.out).toContain('The hash GameTable changed and neither MAJOR nor MINOR increased');
+    expect(result.out).not.toContain('No release tag exists');
+    expect(result.exitCode).toBe(1);
   });
 });

@@ -178,9 +178,16 @@ const parse = (version: string): readonly [number, number] | null => {
  * @param current - The `version.json` of this commit.
  * @param computed - The hashes that CI computed from the build.
  * @param previous - The `version.json` of the base commit, or null when the base commit has none.
+ * @param released - True when the repo has a release tag. With no release tag, the check runs only the form check
+ * and case 1 (`versioning.md` *Before the first release*).
  * @returns One message for each failure. An empty list means the check passes.
  */
-export const checkVersion = (current: VersionFile, computed: Readonly<Record<string, string>>, previous: VersionFile | null): string[] => {
+export const checkVersion = (
+  current: VersionFile,
+  computed: Readonly<Record<string, string>>,
+  previous: VersionFile | null,
+  released: boolean
+): string[] => {
   const keys = (...maps: readonly Readonly<Record<string, string>>[]): string[] => [...new Set(maps.flatMap((map) => Object.keys(map)))].sort();
   const messages: string[] = [];
 
@@ -196,7 +203,7 @@ export const checkVersion = (current: VersionFile, computed: Readonly<Record<str
   }
 
   const before = previous === null ? null : parse(previous.version);
-  if (previous === null || before === null) {
+  if (!released || previous === null || before === null) {
     return messages;
   }
 
@@ -236,6 +243,20 @@ const readBase = (base: string): VersionFile | null | 'unreadable' => {
   return result.exitCode === 0 ? (JSON.parse(result.stdout.toString()) as VersionFile) : 'unreadable';
 };
 
+/**
+ * Tells whether the repo has a release tag (`versioning.md` *Before the first release*).
+ *
+ * @returns True when `git tag --list 'v*'` lists a tag.
+ */
+const hasReleaseTag = (): boolean => {
+  const result = git('tag', '--list', 'v*');
+  if (result.exitCode !== 0) {
+    console.error('Cannot list the tags of the repo');
+    process.exit(2);
+  }
+  return result.stdout.toString().trim() !== '';
+};
+
 if (import.meta.main) {
   const { values, positionals } = parseArgs({
     args: process.argv.slice(2),
@@ -267,7 +288,11 @@ if (import.meta.main) {
     console.error(`Cannot read the base commit ${base}, so the check cannot compare version.json with it`);
     process.exit(2);
   }
-  const messages = checkVersion(readJson<VersionFile>('version.json'), computed, previous);
+  const released = hasReleaseTag();
+  if (!released) {
+    console.log('No release tag exists, so the check skips case 2 and case 3');
+  }
+  const messages = checkVersion(readJson<VersionFile>('version.json'), computed, previous, released);
   for (const message of messages) {
     console.log(message);
   }

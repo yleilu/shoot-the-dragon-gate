@@ -17,6 +17,8 @@ jobs:
         with:
           # The version check reads version.json at the base commit of the push or the pull request.
           fetch-depth: 0
+          # The version check runs case 2 and case 3 only when a release tag exists.
+          fetch-tags: true
       # ton-blockchain/setup-acton v1.2.0
       - uses: ton-blockchain/setup-acton@0f9f436843d740466cae2d7411ff59072dde942e
         with:

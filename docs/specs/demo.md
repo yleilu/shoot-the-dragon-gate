@@ -29,11 +29,11 @@ This spec sets the web test console. With the console, one person plays a whole 
 5. In simulated mode, the console must fund each player wallet with TON and DGS when the simulated chain starts. The tester can add more TON and DGS to each player wallet by hand with a faucet.
 6. The lobby page and each table page must show the status of the maintainer: its TON balance and whether it can pay for a Timeout. In simulated mode, the tester can add TON to the maintainer wallet with a faucet.
 7. Each table event that changes a seat or a turn (a skip, a seat removal, a Timeout and a round with adjacent gates) must leave a trace in the console that the tester can see.
-8. *(proposed)* Each unexpected result of an action of the tester should show a reaction on the page, so that the tester understands that the action is wrong. Preferably, the reaction also tells the tester why. Automated tests must check the unpredicted uses of the console and their behavior.
+8. Each unexpected result of an action of the tester should show a reaction on the page, so that the tester understands that the action is wrong. Preferably, the reaction also tells the tester why. Automated tests must check the unpredicted uses of the console and their behavior.
 
 ### Mandated mechanism
 - **MM1.** The console uses Vite, React, TypeScript, Tailwind CSS 4, shadcn/ui and Jotai, and the Bun workspace — serves intent 1.
-- **MM2.** *(proposed)* The tests of intent 8 use a list of misuse cases, with one test for each case. They are not random tests (monkey tests) — serves intent 8.
+- **MM2.** The tests of intent 8 use a list of misuse cases, with one test for each case. They are not random tests (monkey tests) — serves intent 8.
 
 ## Design
 

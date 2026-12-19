@@ -1,0 +1,75 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+import type { HandleTable } from '../../src/chain/simulated/test-handle';
+import { messageLog } from './console';
+import { tableState } from './flow';
+
+/**
+ * The reaction that a misuse test expects (demo.md *Reactions*). `code` is the code and its name,
+ * for example `1203 JoinBelowBlind`. `why` and `fix` are the lines with no "Why: " and "Fix: ".
+ * The coverage test of the error table reads `code` from the misuse tests.
+ */
+export interface ExpectedReaction {
+  readonly code: string;
+  readonly why: string;
+  readonly fix: string;
+}
+
+/** Checks the three lines of a refusal in the reaction with the `data-testid` `testId`. */
+export const expectReaction = async (scope: Page | Locator, testId: string, { code, why, fix }: ExpectedReaction): Promise<void> => {
+  await expect(scope.getByTestId(testId)).toHaveText(code);
+  await expect(scope.getByTestId(`${testId}-why`)).toHaveText(`Why: ${why}`);
+  await expect(scope.getByTestId(`${testId}-fix`)).toHaveText(`Fix: ${fix}`);
+};
+
+/** Waits until the reaction with the `data-testid` `testId` shows a result, not "sending". */
+export const settledReaction = async (scope: Page | Locator, testId: string): Promise<void> => {
+  await expect(scope.getByTestId(testId)).not.toHaveText(/^(sending)?$/);
+};
+
+/** The parts of the table state that a refused action must not change. */
+export const stateOf = async (page: Page, table: string): Promise<Pick<HandleTable, 'seats' | 'balances' | 'pot' | 'roundId' | 'turn'>> => {
+  const { seats, balances, pot, roundId, turn } = await tableState(page, table);
+
+  return { seats, balances, pot, roundId, turn };
+};
+
+/** Gives the number of messages in the log, so that a test can check that a console refusal sends nothing. */
+export const logLength = async (page: Page): Promise<number> => (await messageLog(page)).length;
+
+/**
+ * Points at the holder of a disabled control and checks its hint (demo.md *Disabled controls*).
+ * The control is disabled and gets no pointer events, so the pointer goes to the holder.
+ */
+export const expectHint = async (page: Page, control: Locator, text: string): Promise<void> => {
+  await expect(control).toBeDisabled();
+  await control.locator('xpath=ancestor::*[@data-hint][1]').hover();
+  await expect(page.getByRole('tooltip')).toHaveText(text);
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+};
+
+export type BalanceAction = 'Deposit' | 'Withdraw';
+
+const POPOVER_TRIGGERS: Readonly<Record<BalanceAction, string>> = { Deposit: 'wallet-balance', Withdraw: 'table-balance' };
+
+/**
+ * Opens the balance popover of `name` for `action`, types `text` and presses the action. Waits for
+ * the reaction in the popover and leaves the popover open. Gives the popover.
+ */
+export const submitAmount = async (page: Page, name: string, action: BalanceAction, text: string): Promise<Locator> => {
+  const popover = page.getByRole('dialog');
+  if ((await popover.count()) === 0) {
+    await page.getByTestId(`${POPOVER_TRIGGERS[action]}-${name}`).click();
+  }
+  await popover.getByRole('textbox').fill(text);
+  await popover.getByRole('button', { name: action, exact: true }).click();
+  await settledReaction(popover, 'popover-result');
+
+  return popover;
+};
+
+/** Closes the open popover. */
+export const closePopover = async (page: Page): Promise<void> => {
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+};

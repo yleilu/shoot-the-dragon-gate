@@ -1,8 +1,12 @@
 import { useId, useState } from 'react';
+import { ReactionLines } from '@/components/ReactionLines';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { formatDgs, parseDgs } from '@/game/format';
+import { checkAmountText } from '@/game/amount-text';
+import { formatDgs } from '@/game/format';
+import { amountReaction } from '@/game/reactions';
+import type { Reaction } from '@/game/reactions';
 
 interface BalancePopoverProps {
   /** The `data-testid` of the trigger. */
@@ -11,23 +15,28 @@ interface BalancePopoverProps {
   readonly label: string;
   readonly balance: bigint;
   /** The action of the popover: "Deposit" or "Withdraw". */
-  readonly action: string;
+  readonly action: 'Deposit' | 'Withdraw';
+  /** The reaction to the last action of the popover, or `null` when the last action of the row was another one. */
+  readonly reaction: Reaction | null;
   readonly onSend: (amount: bigint) => void;
+  /** Records a console refusal of the amount text. The popover sends nothing for it. */
+  readonly onRefuse: (reaction: Reaction) => void;
 }
 
 /**
- * A balance of a player row with a popover that sends one action with a DGS amount. A text that
- * is not a DGS amount shows a warning and sends nothing. The table checks each other amount.
+ * A balance of a player row with a popover that sends one action with a DGS amount. A text that no
+ * message can carry gets a console refusal and sends nothing (demo.md *Console refusals*, kind 1).
+ * The table checks each other amount. The reaction shows below the amount field.
  */
-export const BalancePopover = ({ testId, label, balance, action, onSend }: BalancePopoverProps): React.JSX.Element => {
+export const BalancePopover = ({ testId, label, balance, action, reaction, onSend, onRefuse }: BalancePopoverProps): React.JSX.Element => {
   const inputId = useId();
   const [text, setText] = useState('');
-  const [invalid, setInvalid] = useState(false);
   const send = (): void => {
-    const amount = parseDgs(text.trim());
-    setInvalid(amount === null);
-    if (amount !== null) {
-      onSend(amount);
+    const checked = checkAmountText(text, { zeroCheck: true });
+    if (checked.ok) {
+      onSend(checked.amount);
+    } else {
+      onRefuse(amountReaction(checked, action));
     }
   };
 
@@ -60,7 +69,7 @@ export const BalancePopover = ({ testId, label, balance, action, onSend }: Balan
             {action}
           </Button>
         </form>
-        {invalid ? <span className="text-xs">⚠ not a DGS amount</span> : null}
+        <ReactionLines reaction={reaction} testId="popover-result" />
       </PopoverContent>
     </Popover>
   );

@@ -36,18 +36,6 @@ test('demo#1 a table page shows the player rows with each action and the status 
   expect(await chainTime(page)).toBe(startTime);
 });
 
-test('demo#1 a balance popover warns on a text that is not a DGS amount and sends nothing', async ({ page }) => {
-  await openTestTable(page);
-  await page.getByTestId('wallet-balance-Alice').click();
-  const popover = page.getByRole('dialog');
-
-  await popover.getByRole('textbox').fill('1.5.0');
-  await popover.getByRole('button', { name: 'Deposit', exact: true }).click();
-
-  await expect(popover).toContainText('⚠ not a DGS amount');
-  await expect(page.getByTestId('row-result-Alice')).toBeEmpty();
-});
-
 test('table-flow#1 a Join seats the player and a Leave removes the seat', async ({ page }) => {
   await openTestTable(page);
   await deposit(page, 'Alice', '1');

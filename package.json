@@ -14,6 +14,7 @@
     "coverage-runs": "bun run packages/ci-checks/src/coverage-runs.ts",
     "coverage-check": "bun run packages/ci-checks/src/coverage.ts",
     "mutation-report": "bun run packages/ci-checks/src/mutation.ts",
+    "web:test": "bun test apps/web packages/contracts-ts",
     "checks:test": "bun test packages/ci-checks",
     "typecheck": "tsc --noEmit -p packages/ci-checks && tsc --noEmit -p packages/contracts-ts && tsc --noEmit -p apps/web"
   },

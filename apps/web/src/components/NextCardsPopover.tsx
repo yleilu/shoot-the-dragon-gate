@@ -8,7 +8,8 @@ import { cardLabel, isAdjacent, RANK_NAMES } from '@/game/cards';
 import { hintOf } from '@/game/hints';
 import { queueText, resultLineText } from '@/game/next-cards-text';
 import { resultLine, resultText } from '@/game/outcome';
-import { nextCardsReaction } from '@/game/reactions';
+import { nextCardsReaction, sendingReaction } from '@/game/reactions';
+import type { Reaction } from '@/game/reactions';
 import { pickCardValues } from '@/game/suits';
 import { cn } from '@/lib/utils';
 
@@ -106,11 +107,23 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
   const result = resultText(resultLine(gate1, gate2, adjacent ? null : hit));
   // The ranks of the last Send of the popover. A refusal with 1702 names the rank that the shoe no longer holds.
   const [sentRanks, setSentRanks] = useState<readonly number[]>([]);
-  const message = table.nextCardsResult === null ? null : nextCardsReaction(table.nextCardsResult, sentRanks, table.shoeCopy);
+  // The number of sends that wait for their result. While one waits, the message result shows "sending".
+  const [waiting, setWaiting] = useState(0);
+  const messageOf = (): Reaction | null => {
+    if (waiting > 0) {
+      return sendingReaction();
+    }
+
+    return table.nextCardsResult === null ? null : nextCardsReaction(table.nextCardsResult, sentRanks, table.shoeCopy);
+  };
+  const message = messageOf();
   const report = (sent: Promise<ActionResult>): void => {
-    sent.catch((error: unknown) => {
-      console.error('The SetNextCards of the next cards control failed: %o', error);
-    });
+    setWaiting((count) => count + 1);
+    sent
+      .catch((error: unknown) => {
+        console.error('The SetNextCards of the next cards control failed: %o', error);
+      })
+      .finally(() => setWaiting((count) => count - 1));
   };
 
   return (

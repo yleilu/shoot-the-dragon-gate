@@ -1,3 +1,5 @@
+import type { Locator, Page } from '@playwright/test';
+import type { LoggedMessage } from '../src/chain/simulated/chain';
 import { openConsole } from './support/console';
 import { ranksOf, sendRanks, tableState } from './support/flow';
 import { openTablePage, openTable } from './support/lobby';
@@ -24,11 +26,15 @@ test('demo#8 case 38: on the page of a lobby table, "Next cards…" is disabled,
   await expect(nextCardsPopover(page)).toHaveCount(0);
 });
 
-test('demo#8 case 39: Send with a rank that the 1-deck shoe no longer holds is refused with 1702 and the rank', async ({ page }) => {
+/**
+ * Seats Bob and Alice on a 1-deck test table. The gates of the rounds of Bob and Alice draw the 4
+ * cards of rank 6, so the shoe holds no 6 at the turn of Alice. Gives the table address.
+ */
+const drawEachSix = async (page: Page): Promise<string> => {
   const table = await openTestTable(page);
   await deposit(page, 'Bob', '50');
   await deposit(page, 'Alice', '50');
-  // The gates of the rounds of Bob and Alice draw the 4 cards of rank 6. A Pass draws no hit card.
+  // A Pass draws no hit card.
   const first = await sendRanks(page, ['6', '6', '2']);
   await rowAction(page, 'Bob', 'Join');
   await rowAction(page, 'Alice', 'Join');
@@ -40,12 +46,37 @@ test('demo#8 case 39: Send with a rank that the 1-deck shoe no longer holds is r
   const { turn } = await tableState(page, table);
   expect(turn === null ? null : [turn.gate1, turn.gate2].map((card) => card % 13)).toEqual([SIX, SIX]);
 
-  const before = await tableState(page, table);
-  const popover = await openNextCards(page);
+  return table;
+};
+
+/** Selects Gate 1 6, Gate 2 2 and Hit card 9 in the open popover, and presses Send. Gives the logged `SetNextCards`. */
+const sendWithSix = async (page: Page): Promise<LoggedMessage> => {
   await selectRank(page, 'Gate 1', '6');
   await selectRank(page, 'Gate 2', '2');
   await selectRank(page, 'Hit card', '9');
-  const sent = await sendFromPopover(page, 'Send');
+
+  return sendFromPopover(page, 'Send');
+};
+
+/** Clicks a button of the popover and reads the message result in the same task, before the result of the send comes. */
+const clickAndReadMessage = (popover: Locator, button: 'Send' | 'Clear'): Promise<{ readonly text: string; readonly lines: number }> =>
+  popover.getByRole('button', { name: button, exact: true }).evaluate(async (element: HTMLElement) => {
+    element.click();
+    await Promise.resolve();
+    const message = document.querySelector('[data-testid="next-cards-message"]');
+
+    return {
+      text: message?.textContent ?? '',
+      lines: document.querySelectorAll('[data-testid^="next-cards-message-"]').length,
+    };
+  });
+
+test('demo#8 case 39: Send with a rank that the 1-deck shoe no longer holds is refused with 1702 and the rank', async ({ page }) => {
+  const table = await drawEachSix(page);
+  const before = await tableState(page, table);
+  const popover = await openNextCards(page);
+
+  const sent = await sendWithSix(page);
 
   expect(sent.ok).toBe(false);
   await expectReaction(popover, 'next-cards-message', {
@@ -55,6 +86,23 @@ test('demo#8 case 39: Send with a rank that the 1-deck shoe no longer holds is r
   });
   // The refusal changes nothing: no seat, balance, turn, round, history entry or queue.
   expect(await tableState(page, table)).toEqual(before);
+});
+
+test('demo#8 a Send and a Clear show "sending" in place of the old message result until their result comes', async ({ page }) => {
+  await drawEachSix(page);
+  const popover = await openNextCards(page);
+  await sendWithSix(page);
+  await expect(popover.getByTestId('next-cards-message')).toHaveText('1702 NotInShoe');
+  await selectRank(page, 'Gate 1', '3');
+  await selectRank(page, 'Gate 2', '9');
+  await selectRank(page, 'Hit card', '5');
+
+  expect(await clickAndReadMessage(popover, 'Send')).toEqual({ text: 'sending', lines: 0 });
+  await expect(popover.getByTestId('next-cards-message')).toHaveText('accepted');
+
+  expect(await clickAndReadMessage(popover, 'Clear')).toEqual({ text: 'sending', lines: 0 });
+  await expect(popover.getByTestId('next-cards-message')).toHaveText('accepted');
+  await expect(popover.getByTestId('queue-status')).toHaveText('empty · the draws use random()');
 });
 
 test('demo#8 case 40: with adjacent gate ranks, the Hit card select is disabled, and its hint tells why', async ({ page }) => {

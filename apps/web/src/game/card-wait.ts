@@ -1,36 +1,60 @@
-import type { HistoryEntry, MaintainerStatus, Outcome, TurnView } from '../chain/types';
+import type { HistoryEntry, MaintainerStatus, RemovalEntry, RoundEntry, TurnView } from '../chain/types';
 
 /** The state of the Timeout overlay of the on-turn card (demo.md *On-turn card*, **Timeout overlay**). */
 export type OverlayState = 'none' | 'waiting' | 'stuck' | 'timedOut';
 
-const NOTICE_LABELS: Readonly<Partial<Record<Outcome, string>>> = {
+/**
+ * A waiting screen (demo.md *Terms*): a round with adjacent gates, a Timeout, or a seat removal at
+ * a turn start. Each one waits for a click of the tester.
+ */
+export type WaitingScreen = RoundEntry | RemovalEntry;
+
+const ROUND_LABELS: Readonly<Partial<Record<RoundEntry['outcome'], string>>> = {
   adjacent: 'No move, next round',
   timeout: 'Timed out, next round',
 };
 
-/**
- * The oldest ended round that the on-turn card must show until a click: a round with adjacent
- * gates or a Timeout, with a round id above the last acknowledged round id.
- *
- * @param history - The round history of the table, newest first.
- * @param acked - The last round id that the tester acknowledged.
- * @returns The round of the notice, or `null` when no notice waits.
- */
-export const pendingNotice = (history: readonly HistoryEntry[], acked: bigint): HistoryEntry | null =>
-  history.filter(({ outcome, roundId }) => NOTICE_LABELS[outcome] !== undefined && roundId > acked).at(-1) ?? null;
+const REMOVAL_LABEL = 'Seat removed, next round';
+
+const isWaitingScreen = (entry: HistoryEntry): entry is WaitingScreen => {
+  if (entry.kind === 'round') {
+    return ROUND_LABELS[entry.outcome] !== undefined;
+  }
+
+  return entry.kind === 'removal' && entry.reason === 'shortTurn';
+};
 
 /**
- * The next player on turn that the Timeout overlay names: the player of the screen that the click
- * shows next. That is the player of the next notice (an adjacent-gates round or a different
- * Timeout) when one waits after `notice`, else the player on turn on the chain.
+ * The waiting screens after the entry `acked`, oldest first (the `lt` order of their events).
  *
  * @param history - The round history of the table, newest first.
- * @param notice - The Timeout notice that the overlay shows.
- * @param turn - The turn on the chain, or `null`.
- * @returns The player name, or `null` when no notice waits and no turn runs.
+ * @param acked - The `seq` of the last entry that the tester acknowledged.
  */
-export const overlayNextPlayer = (history: readonly HistoryEntry[], notice: HistoryEntry, turn: TurnView | null): string | null =>
-  pendingNotice(history, notice.roundId)?.player ?? turn?.player ?? null;
+const waitingScreens = (history: readonly HistoryEntry[], acked: number): WaitingScreen[] =>
+  history.filter((entry): entry is WaitingScreen => isWaitingScreen(entry) && entry.seq > acked).reverse();
+
+/**
+ * The oldest waiting screen that the on-turn card must show until a click.
+ *
+ * @param history - The round history of the table, newest first.
+ * @param acked - The `seq` of the last entry that the tester acknowledged.
+ * @returns The screen, or `null` when no screen waits.
+ */
+export const pendingNotice = (history: readonly HistoryEntry[], acked: number): WaitingScreen | null =>
+  waitingScreens(history, acked)[0] ?? null;
+
+/**
+ * The next player on turn that a waiting screen names: the player of the screen that the click shows
+ * next. That is the player of the next waiting screen when one waits after `notice`, else the player
+ * on turn on the chain.
+ *
+ * @param history - The round history of the table, newest first.
+ * @param notice - The waiting screen that the card shows.
+ * @param turn - The turn on the chain, or `null`.
+ * @returns The player name, or `null` when no screen waits and no turn runs.
+ */
+export const overlayNextPlayer = (history: readonly HistoryEntry[], notice: WaitingScreen, turn: TurnView | null): string | null =>
+  pendingNotice(history, notice.seq)?.player ?? turn?.player ?? null;
 
 /**
  * The state of the Timeout overlay. A Timeout notice gives `timedOut`. An expired turn gives
@@ -46,9 +70,9 @@ export const overlayState = (
   turn: TurnView | null,
   chainTime: number,
   maintainer: MaintainerStatus,
-  notice: HistoryEntry | null,
+  notice: WaitingScreen | null,
 ): OverlayState => {
-  if (notice !== null && notice.outcome === 'timeout') {
+  if (notice !== null && notice.kind === 'round' && notice.outcome === 'timeout') {
     return 'timedOut';
   }
   if (turn === null || chainTime < turn.deadline) {
@@ -59,5 +83,36 @@ export const overlayState = (
 };
 
 /** The label of the button that acknowledges a notice, or `null` with no notice. */
-export const waitLabel = (notice: HistoryEntry | null): string | null =>
-  notice === null ? null : (NOTICE_LABELS[notice.outcome] ?? null);
+export const waitLabel = (notice: WaitingScreen | null): string | null => {
+  if (notice === null) {
+    return null;
+  }
+
+  return notice.kind === 'removal' ? REMOVAL_LABEL : (ROUND_LABELS[notice.outcome] ?? null);
+};
+
+/** The values of the lag line (demo.md *On-turn card*, **Lag line**). */
+export interface LagLine {
+  /** The round id of the current round on the chain. */
+  readonly roundId: bigint;
+  /** The number of waiting screens after the shown screen. */
+  readonly left: number;
+}
+
+/**
+ * The lag line of the on-turn card.
+ *
+ * @param history - The round history of the table, newest first.
+ * @param acked - The `seq` of the last entry that the tester acknowledged.
+ * @param roundId - The round id of the current round on the chain.
+ * @returns The lag line, or `null` when no waiting screen waits after the shown screen.
+ */
+export const lagLine = (history: readonly HistoryEntry[], acked: number, roundId: bigint): LagLine | null => {
+  const left = waitingScreens(history, acked).length - 1;
+
+  return left < 1 ? null : { roundId, left };
+};
+
+/** The text of the lag line: "Chain is at round <N>, <K> screens left". */
+export const lagText = ({ roundId, left }: LagLine): string =>
+  `Chain is at round ${roundId}, ${left} ${left === 1 ? 'screen' : 'screens'} left`;

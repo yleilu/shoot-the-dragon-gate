@@ -16,7 +16,7 @@ const roundCards = ({ turn, history }: TableView): RoundCards => {
   if (turn !== null) {
     return { gate1: turn.gate1, gate2: turn.gate2, hitCard: null };
   }
-  const [last] = history;
+  const last = history.find((entry) => entry.kind === 'round');
 
   return last === undefined
     ? { gate1: null, gate2: null, hitCard: null }

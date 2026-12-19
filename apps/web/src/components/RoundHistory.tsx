@@ -1,4 +1,4 @@
-import type { HistoryEntry, Outcome } from '@/chain/types';
+import type { HistoryEntry, Outcome, RemovalEntry, RoundEntry } from '@/chain/types';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cardLabel } from '@/game/cards';
 import { formatAmount, formatDgs } from '@/game/format';
@@ -19,12 +19,32 @@ const CELL = 'border-t px-2 py-[7px]';
 
 const HEAD = 'sticky top-0 bg-card px-2 py-1.5 text-left font-medium text-muted-foreground shadow-[inset_0_-1px_0_var(--line)]';
 
-const HistoryRow = ({ entry }: { readonly entry: HistoryEntry }): React.JSX.Element => {
+const REMOVAL_TEXT: Readonly<Record<RemovalEntry['reason'], string>> = {
+  shortTurn: 'seat removed · balance below one blind at two turns in a row',
+  timeout: 'seat removed · second Timeout in a row',
+};
+
+const SKIP_TEXT = 'turn skipped · balance below one blind';
+
+/** The row of a skip or a seat removal: no round id, no cards and no money change. */
+const EventRow = ({ entry, text }: { readonly entry: HistoryEntry; readonly text: string }): React.JSX.Element => (
+  <tr data-testid="history-entry" data-kind={entry.kind} data-player={entry.player}>
+    <td className={`${CELL} font-mono text-muted-foreground`}>—</td>
+    <td className={CELL}>{entry.player}</td>
+    <td colSpan={6} className={CELL}>
+      <span aria-hidden="true">⚠ </span>
+      {text}
+    </td>
+  </tr>
+);
+
+const RoundRow = ({ entry }: { readonly entry: RoundEntry }): React.JSX.Element => {
   const { roundId, player, gate1, gate2, hitCard, choice, bet, outcome, amount, seatRemoved } = entry;
 
   return (
     <tr
       data-testid="history-entry"
+      data-kind="round"
       data-round-id={roundId.toString()}
       data-outcome={outcome}
       data-player={player}
@@ -48,11 +68,22 @@ const HistoryRow = ({ entry }: { readonly entry: HistoryEntry }): React.JSX.Elem
   );
 };
 
-/** The round history of the round area: one entry for each ended round, newest first. */
+const HistoryRow = ({ entry }: { readonly entry: HistoryEntry }): React.JSX.Element => {
+  switch (entry.kind) {
+    case 'round':
+      return <RoundRow entry={entry} />;
+    case 'skip':
+      return <EventRow entry={entry} text={SKIP_TEXT} />;
+    case 'removal':
+      return <EventRow entry={entry} text={REMOVAL_TEXT[entry.reason]} />;
+  }
+};
+
+/** The round history of the round area: one entry for each ended round, each skip and each seat removal, newest first. */
 export const RoundHistory = ({ history }: { readonly history: readonly HistoryEntry[] }): React.JSX.Element => (
   <div className="flex flex-col gap-1.5 border-t pt-3.5">
     <h3 className="text-[13px] font-semibold text-muted-foreground">
-      Round history <span className="font-normal text-[var(--dim)]">· {history.length} rounds · newest first</span>
+      Round history <span className="font-normal text-[var(--dim)]">· {history.length} entries · newest first</span>
     </h3>
     <ScrollArea className="h-[220px]" aria-label="Round history, scrollable">
       <table data-testid="history" className="w-full border-collapse text-[13px]">
@@ -70,7 +101,7 @@ export const RoundHistory = ({ history }: { readonly history: readonly HistoryEn
         </thead>
         <tbody>
           {history.map((entry) => (
-            <HistoryRow key={entry.roundId.toString()} entry={entry} />
+            <HistoryRow key={entry.seq} entry={entry} />
           ))}
         </tbody>
       </table>

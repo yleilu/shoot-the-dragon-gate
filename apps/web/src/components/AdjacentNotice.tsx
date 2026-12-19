@@ -1,9 +1,9 @@
-import type { HistoryEntry } from '@/chain/types';
+import type { RoundEntry } from '@/chain/types';
 import { CardFace } from '@/components/CardFace';
 import { Button } from '@/components/ui/button';
 
 interface NoticeRoundProps {
-  readonly entry: HistoryEntry;
+  readonly entry: RoundEntry;
   readonly children?: React.ReactNode;
 }
 
@@ -28,7 +28,7 @@ export const NoticeRound = ({ entry, children }: NoticeRoundProps): React.JSX.El
 );
 
 interface AdjacentNoticeProps {
-  readonly entry: HistoryEntry;
+  readonly entry: RoundEntry;
   readonly onNext: () => void;
 }
 

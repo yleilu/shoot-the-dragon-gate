@@ -8,7 +8,11 @@ import { seatTwo, startTestChain, testTableOf } from './support';
 import { foldEvents } from './table-view';
 
 const BOB = new Address(0, Buffer.alloc(32, 1));
-const NAMES = new Map([[BOB.toRawString(), 'Bob']]);
+const CAROL = new Address(0, Buffer.alloc(32, 3));
+const NAMES = new Map([
+  [BOB.toRawString(), 'Bob'],
+  [CAROL.toRawString(), 'Carol'],
+]);
 
 /** A table view of a 1-deck table with Bob on turn in round 3 with the gates 2 and 8. */
 const createTableView = (overrides: Partial<TableView> = {}): TableView => ({
@@ -25,9 +29,12 @@ const createTableView = (overrides: Partial<TableView> = {}): TableView => ({
   roundId: 3n,
   turn: { seatKey: 1, player: 'Bob', gate1: 2, gate2: 8, deadline: 0 },
   history: [],
+  skipMarks: new Set(),
   shoeCopy: fullShoe(1),
   cardsLeft: 50,
   queueCopy: [],
+  queueFiller: false,
+  nextCardsResult: null,
   lastTimeout: null,
   ...overrides,
 });
@@ -42,6 +49,45 @@ const timeoutEnded = gameTable.RoundEnded.create({
   amount: 0n,
 });
 
+const skipped = (player: Address): gameTable.TurnSkipped => gameTable.TurnSkipped.create({ player });
+const started = (roundId: bigint, player: Address): gameTable.RoundStarted =>
+  gameTable.RoundStarted.create({ roundId, player, gate1: 4n, gate2: 9n });
+
+describe('demo#7 the round history and the skip mark show each skip and each seat removal', () => {
+  test('demo#7 a TurnSkipped adds a skip entry and sets the skip mark', () => {
+    const view = foldEvents(createTableView(), [skipped(CAROL)], NAMES);
+
+    expect(view.history).toEqual([{ kind: 'skip', seq: 1, player: 'Carol' }]);
+    expect([...view.skipMarks]).toEqual(['Carol']);
+  });
+
+  test('demo#7 a RoundStarted of the player removes the skip mark, and one of a different player keeps it', () => {
+    const marked = foldEvents(createTableView(), [skipped(CAROL)], NAMES);
+
+    expect([...foldEvents(marked, [started(4n, BOB)], NAMES).skipMarks]).toEqual(['Carol']);
+    expect([...foldEvents(marked, [started(4n, CAROL)], NAMES).skipMarks]).toEqual([]);
+  });
+
+  test('demo#7 a SeatRemoved with the reason ShortTurn adds a removal entry and removes the skip mark', () => {
+    const marked = foldEvents(createTableView(), [skipped(CAROL)], NAMES);
+    const removed = gameTable.SeatRemoved.create({ player: CAROL, reason: gameTable.SeatRemovedReason.ShortTurn });
+
+    const view = foldEvents(marked, [removed], NAMES);
+
+    expect(view.history).toEqual([
+      { kind: 'removal', seq: 2, player: 'Carol', reason: 'shortTurn' },
+      { kind: 'skip', seq: 1, player: 'Carol' },
+    ]);
+    expect([...view.skipMarks]).toEqual([]);
+  });
+
+  test('demo#7 a Leave adds no history entry', () => {
+    const left = gameTable.SeatRemoved.create({ player: CAROL, reason: gameTable.SeatRemovedReason.Leave });
+
+    expect(foldEvents(createTableView(), [left], NAMES).history).toEqual([]);
+  });
+});
+
 describe('table view', () => {
   test('demo#2 a Shoot adds one history entry with the outcome', async () => {
     const { chain } = await startTestChain();
@@ -52,6 +98,8 @@ describe('table view', () => {
     const { history, roundId } = testTableOf(chain);
     expect(history).toEqual([
       {
+        kind: 'round',
+        seq: 1,
         roundId: roundId - 1n,
         player: 'Bob',
         gate1: 2,
@@ -81,7 +129,11 @@ describe('table view', () => {
     expect(await chain.shoot('Bob', address, UNIT, null)).toEqual({ ok: true });
     expectCopyMatches();
 
-    expect(testTableOf(chain).history.map(({ outcome }) => outcome)).toEqual(['lose', 'pass', 'win']);
+    expect(testTableOf(chain).history.map((entry) => (entry.kind === 'round' ? entry.outcome : entry.kind))).toEqual([
+      'lose',
+      'pass',
+      'win',
+    ]);
   });
 
   test('demo#4 the queue copy loses its first card for each drawn card', async () => {
@@ -99,7 +151,10 @@ describe('table view', () => {
 
     const { history } = foldEvents(createTableView(), [timeoutEnded, removed], NAMES);
 
-    expect(history).toMatchObject([{ roundId: 3n, player: 'Bob', gate1: 2, gate2: 8, outcome: 'timeout', seatRemoved: true }]);
+    expect(history).toMatchObject([
+      { kind: 'removal', seq: 2, player: 'Bob', reason: 'timeout' },
+      { kind: 'round', seq: 1, roundId: 3n, player: 'Bob', gate1: 2, gate2: 8, outcome: 'timeout', seatRemoved: true },
+    ]);
   });
 
   test('demo#2 round#6 a Timeout with no seat removal for the timeout leaves the seat mark off', () => {
@@ -120,7 +175,7 @@ describe('table view', () => {
     expect(await chain.pass('Alice', address)).toEqual({ ok: true });
 
     expect(before.potNumber).toBe(1);
-    expect(afterWin.history.map(({ outcome, amount }) => ({ outcome, amount }))).toEqual([{ outcome: 'win', amount: UNIT }]);
+    expect(afterWin.history).toMatchObject([{ outcome: 'win', amount: UNIT }]);
     expect(afterWin.potNumber).toBe(2);
     const { pot, potNumber, lastPotChange } = testTableOf(chain);
     expect(pot).toBe(2n * UNIT);

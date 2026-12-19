@@ -253,5 +253,5 @@ test('demo#4 the button "Next cards…" opens the popover below it on the test t
   await nextCardsButton(page).click();
 
   await expect(page.getByTestId('next-cards-popover')).toBeVisible();
-  await expect(page.getByTestId('next-cards-hint')).toHaveCount(0);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
 });

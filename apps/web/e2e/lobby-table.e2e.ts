@@ -1,5 +1,6 @@
 import { openConsole } from './support/console';
 import { nextCardsButton, nextCardsPopover } from './support/next-cards';
+import { expectHint } from './support/reaction';
 import { expect, test } from './support/test';
 
 test('demo#4 a lobby table disables the next cards control', async ({ page }) => {
@@ -15,8 +16,11 @@ test('demo#4 a lobby table disables the next cards control', async ({ page }) =>
 
   await nextCardsButton(page).click({ force: true });
 
-  await expect(nextCardsButton(page)).toBeDisabled();
-  await expect(page.getByTestId('next-cards-hint')).toHaveText('Production build: this table has no next-card queue');
+  await expectHint(
+    page,
+    nextCardsButton(page),
+    'This table runs the production build, which has no next-card queue. Open the page of the test table to set the next cards.',
+  );
   await expect(nextCardsPopover(page)).toHaveCount(0);
   await expect(controls.getByRole('button', { name: '+10 s', exact: true })).toBeEnabled();
   await expect(controls.getByRole('button', { name: '+60 s', exact: true })).toBeEnabled();

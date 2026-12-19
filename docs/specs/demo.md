@@ -576,6 +576,8 @@ The reaction stays until the next action of the same row, card, popover or form.
 
 The chain connection records no message for a console refusal.
 
+**Version mismatch.** Before each send to a table, the chain connection compares the MAJOR.MINOR of the table with the MAJOR.MINOR of the console (`versioning.md`, *Checks of the web client*). When they differ, it sends nothing and returns `-1 VersionMismatch`. The chain connection records no message.
+
 ### Error texts
 
 Serves intent 8.
@@ -592,9 +594,11 @@ This table holds one row for each code that an action of the console can cause. 
 - `<text>`: the text of the amount field. `<decimals>`: the number of digits after the point.
 - `<ton>`: the TON balance of the player wallet. `<action>`: the name of the action. `<messageTon>`: the TON of the message. `<need>`: `<messageTon>` plus the wallet fee reserve.
 - `<shown>`: the round id of the turn screen. `<round>`: the current round id of the table.
+- `<tableVersion>`: the MAJOR.MINOR of the table, from its version getter. `<consoleVersion>`: the MAJOR.MINOR of the console build (`versioning.md`, *Checks of the web client*).
 
 | Code | Name | From | Why | Fix |
 |---|---|---|---|---|
+| -1 | `VersionMismatch` | console | The table has version `<tableVersion>`. The console has version `<consoleVersion>`. The console sends no message to a table with a different MAJOR.MINOR. | Use a table of version `<consoleVersion>`. Or use a console build of version `<tableVersion>` for this table. |
 | 47 | `BalanceError` | jetton wallet | The wallet of `<player>` holds `<wallet>` DGS. The Deposit asks for `<amount>` DGS. | Deposit `<wallet>` DGS or less. Or press "+100 DGS" for `<player>` on the lobby page. |
 | 1000 | `DeckCount` | lobby | The deck count is `<deckCount>`. The lobby accepts 1 to 15. | Set the deck count to a value from 1 to 15. |
 | 1001 | `MinPlayers` | lobby | Min players is `<minPlayers>`. The lobby accepts 2 or more. | Set min players to 2 or more. |
@@ -624,7 +628,7 @@ This table holds one row for each code that an action of the console can cause. 
 
 In testnet mode, the page has no faucet. So a fix text leaves out each faucet step. The fix text of `C5 WalletTonLow` is then "Send TON to `<address>`", with the address of the player wallet.
 
-The console reads the name of a code of the jetton wallet from `contracts/jetton/contracts/errors.tolk`. Each other name comes from *Error codes* of `contracts/table.md` and from `contracts/test-table.md`.
+The console reads the name of a code of the jetton wallet from `contracts/jetton/contracts/errors.tolk`. The name of each console code (`-1` and `C1` to `C7`) comes from this table. Each other name comes from *Error codes* of `contracts/table.md` and from `contracts/test-table.md`.
 
 No action of the console can cause the other codes of the contracts. The console adds the minimum TON to each message (`1100`, `1800`). Only the maintainer sends a Timeout (`1303`, `1304`, `1305`). The High or Low choice always has a value (`1403`). The form offers no turn time above 3600 s (`1006`). The next cards control sends at most 4 cards, each with a rank from A to K (`1700`, `1701`). When such a code shows, the reaction shows the code and its name, the why line "No action of the console causes this code." and the fix line "Report it as a defect, with the code."
 
@@ -691,6 +695,7 @@ Each row is one misuse case of a person at the console. "Refused" names the code
 | 38 | Next cards control | A press of "Next cards…" on the page of a lobby table | Nothing changes. The button is disabled, and its hint shows. |
 | 39 | Next cards control | Send with a rank that the shoe no longer holds | Refused: `1702 NotInShoe`. |
 | 40 | Next cards control | A Hit card rank with adjacent gate ranks | Nothing changes. The Hit card select is disabled, and its hint shows. |
+| 41 | Each action of a player wallet | An action to a table whose MAJOR.MINOR differs from the MAJOR.MINOR of the console | Refused: `-1 VersionMismatch`. |
 
 ### Exceptions to full automation
 
@@ -776,6 +781,7 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] A misuse test covers case 29. It sets the start funding of one player wallet to 0.05 TON. A press of Join on the row of that player shows `C5 WalletTonLow`, with 0.05 TON and the TON that a Join needs in the why line. After one press of "+10 TON" for that player and a deposit of one blind, a press of Join seats the player. (intent 8)
 - [ ] A misuse test of the Open a table form covers cases 30 to 37. For each refused case, the result line of the form shows the reaction with the values of the form, and the open log shows the same code and name. The table list gets no new entry. For case 35, the turn time select offers only 5 s, 15 s, 30 s and 60 s. For case 37, each stepper button at the end of its range is disabled, and its hint shows. (intent 8)
 - [ ] A misuse test of the next cards control covers cases 38 to 40. For case 39, the test table has 1 deck, and the rounds draw each card of rank 6 before the test presses Send with a rank 6. The message result shows `1702 NotInShoe` with the rank 6. (intent 8)
+- [ ] A misuse test covers case 41. The test starts the simulated chain with a test table whose MINOR is one above the MINOR of the console. A press of Join on a player row of that table shows `-1 VersionMismatch`, with both versions in the why line. The chain connection records no message, and the seats stay unchanged. (intent 8)
 - [ ] A misuse test reads the hint of each control of *Disabled controls* while it is disabled. Each hint shows its text, with the current values in its value slots. (intent 8)
 - [ ] A bun test reads the codes of the table of *Error texts* from this spec and the codes that the misuse tests check. It fails when a code of the table has no misuse test that shows it. (intent 8)
 

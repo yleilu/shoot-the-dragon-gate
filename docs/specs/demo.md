@@ -576,7 +576,12 @@ The reaction stays until the next action of the same row, card, popover or form.
 
 The chain connection records no message for a console refusal.
 
-**Version mismatch.** Before each send to a table, the chain connection compares the MAJOR.MINOR of the table with the MAJOR.MINOR of the console (`versioning.md`, *Checks of the web client*). When they differ, it sends nothing and returns `-1 VersionMismatch`. The chain connection records no message.
+**Version mismatch.** The version check applies to each action of a player wallet: Join, Leave, Shoot, Pass, Deposit and Withdraw. Before each such send, the chain connection compares the MAJOR.MINOR of the table with the MAJOR.MINOR of the console (`versioning.md`, *Checks of the web client*). When they differ, it sends nothing and returns `-1 VersionMismatch`. The chain connection records no message.
+
+Two sends have no version check:
+
+- The next cards control sends `SetNextCards` to the test table with no version check.
+- The simulated maintainer sends each Timeout with no version check, also to a table with a different MAJOR.MINOR (`versioning.md`, *Timeout across versions*).
 
 ### Error texts
 
@@ -598,7 +603,7 @@ This table holds one row for each code that an action of the console can cause. 
 
 | Code | Name | From | Why | Fix |
 |---|---|---|---|---|
-| -1 | `VersionMismatch` | console | The table has version `<tableVersion>`. The console has version `<consoleVersion>`. The console sends no message to a table with a different MAJOR.MINOR. | Use a table of version `<consoleVersion>`. Or use a console build of version `<tableVersion>` for this table. |
+| -1 | `VersionMismatch` | console | The table has version `<tableVersion>`. The console has version `<consoleVersion>`. The console sends no action of a player wallet to a table with a different MAJOR.MINOR. | Use a table of version `<consoleVersion>`. Or use a console build of version `<tableVersion>` for this table. |
 | 47 | `BalanceError` | jetton wallet | The wallet of `<player>` holds `<wallet>` DGS. The Deposit asks for `<amount>` DGS. | Deposit `<wallet>` DGS or less. Or press "+100 DGS" for `<player>` on the lobby page. |
 | 1000 | `DeckCount` | lobby | The deck count is `<deckCount>`. The lobby accepts 1 to 15. | Set the deck count to a value from 1 to 15. |
 | 1001 | `MinPlayers` | lobby | Min players is `<minPlayers>`. The lobby accepts 2 or more. | Set min players to 2 or more. |

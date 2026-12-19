@@ -1,6 +1,6 @@
 import { UNIT } from '../../game/format';
 import type { Clock, Timer } from '../clock';
-import type { ActionResult, ChainSnapshot, PlayerView, TableView } from '../types';
+import type { ChainSnapshot, OpenLogEntry, PlayerResult, PlayerView, TableParamsInput, TableView } from '../types';
 import { createSimulatedChain } from './chain';
 import type { SimulatedChain } from './chain';
 import { startSimulated } from './start';
@@ -62,6 +62,7 @@ export interface TestChain {
 
 export interface TestChainOptions {
   readonly maintainerTon?: bigint;
+  readonly playerTon?: Readonly<Partial<Record<string, bigint>>>;
   readonly testTableVersion?: string;
 }
 
@@ -113,11 +114,21 @@ export const playerOf = (chain: SimulatedChain, name: string): PlayerView => {
 export const tableBalanceOf = (chain: SimulatedChain, name: string): bigint =>
   testTableOf(chain).balances.get(playerOf(chain, name).address) ?? 0n;
 
-/** Fails the test with the step name when an action is refused. */
-export const expectOk = (step: string, result: ActionResult): void => {
+/** Fails the test with the step name when an action is refused, by a contract or by the console. */
+export const expectOk = (step: string, result: PlayerResult): void => {
   if (!result.ok) {
-    throw new Error(`${step} failed with ${result.exitCode} ${result.name}`);
+    throw new Error(`${step} failed with ${'exitCode' in result ? result.exitCode : result.code} ${result.name}`);
   }
+};
+
+/** Sends an open and gives its log entry. Fails the test on a console refusal, which sends no open. */
+export const openSent = async (chain: SimulatedChain, opener: string, params: TableParamsInput): Promise<OpenLogEntry> => {
+  const entry = await chain.openTable(opener, params);
+  if (!('result' in entry)) {
+    throw new Error(`The open of ${opener} got the console refusal ${entry.code} ${entry.name}`);
+  }
+
+  return entry;
 };
 
 /**

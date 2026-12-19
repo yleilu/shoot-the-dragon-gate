@@ -1,7 +1,9 @@
 import { RadioGroup as RadioGroupPrimitive } from 'radix-ui';
 import type { Choice } from '@/chain/types';
+import { Hint } from '@/components/Hint';
 import { RadioGroup } from '@/components/ui/radio-group';
 import { RANK_NAMES } from '@/game/cards';
+import { hintOf } from '@/game/hints';
 import { cn } from '@/lib/utils';
 
 interface ChoicePickerProps {
@@ -43,20 +45,21 @@ export const ChoicePicker = ({ gateRank, choice, locked, onChoice }: ChoicePicke
       className={cn('grid grid-cols-2 gap-0 overflow-hidden rounded-lg border border-input bg-secondary', locked && 'opacity-50')}
     >
       {sides.map(({ value, label, ranks }) => (
-        <RadioGroupPrimitive.Item
-          key={value}
-          value={value}
-          aria-label={label}
-          className={cn(
-            'flex h-10 flex-col items-center justify-center gap-0.5 border-r border-input leading-none last:border-r-0',
-            'hover:enabled:bg-[#202024] disabled:cursor-not-allowed disabled:text-[var(--dim)]',
-            'data-[state=checked]:bg-[var(--acc-soft)] data-[state=checked]:text-[var(--acc)]',
-            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acc)]',
-          )}
-        >
-          <span className="text-sm font-bold">{label}</span>
-          <span className="text-[11px] opacity-85">{ranks}</span>
-        </RadioGroupPrimitive.Item>
+        <Hint key={value} text={locked ? hintOf('deadlineLock') : null} className="border-r border-input last:border-r-0">
+          <RadioGroupPrimitive.Item
+            value={value}
+            aria-label={label}
+            className={cn(
+              'flex h-10 flex-auto flex-col items-center justify-center gap-0.5 leading-none',
+              'hover:enabled:bg-[#202024] disabled:cursor-not-allowed disabled:text-[var(--dim)]',
+              'data-[state=checked]:bg-[var(--acc-soft)] data-[state=checked]:text-[var(--acc)]',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acc)]',
+            )}
+          >
+            <span className="text-sm font-bold">{label}</span>
+            <span className="text-[11px] opacity-85">{ranks}</span>
+          </RadioGroupPrimitive.Item>
+        </Hint>
       ))}
     </RadioGroup>
   );

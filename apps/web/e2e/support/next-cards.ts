@@ -52,7 +52,8 @@ export const sendFromPopover = async (page: Page, button: 'Send' | 'Clear'): Pro
   await popover.getByRole('button', { name: button, exact: true }).click();
 
   await expect.poll(async () => (await setNextCardsMessages(page)).length).toBe(before + 1);
-  await expect(popover.getByTestId('next-cards-message')).not.toBeEmpty();
+  // The message result shows "sending" until the result of the send comes.
+  await expect(popover.getByTestId('next-cards-message')).not.toHaveText(/^(sending)?$/);
 
   return lastSetNextCards(page);
 };

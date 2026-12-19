@@ -3,6 +3,7 @@ import type { Atom, PrimitiveAtom, Store, WritableAtom } from 'jotai';
 import type { ChainConnection, ChainSnapshot, Choice, TableView } from '@/chain/types';
 import { defaultSide } from '@/game/bet';
 import { rankOf } from '@/game/cards';
+import type { Reaction } from '@/game/reactions';
 import { parseRoute, routeHash } from './route';
 import type { Route } from './route';
 
@@ -60,6 +61,19 @@ export const routeAtom: WritableAtom<Route, [Route], void> = atom(
  * the waiting screens of older entries do not show (`pendingNotice`).
  */
 export const ackAtom: PrimitiveAtom<ReadonlyMap<string, number>> = atom<ReadonlyMap<string, number>>(new Map());
+
+/** The result line of the Open a table form: the reaction to the last open, and the query id of a sent open. */
+export interface OpenResult {
+  readonly reaction: Reaction;
+  /** The query id of the sent open, or `null` for a console refusal and while it waits. */
+  readonly queryId: bigint | null;
+}
+
+/**
+ * The result of the last open of the Open a table form, or `null` before the first open. It lives
+ * in the store, so that it stays when the tester visits a table page (demo.md *Reactions*).
+ */
+export const openResultAtom: PrimitiveAtom<OpenResult | null> = atom<OpenResult | null>(null);
 
 /** The bet and the High or Low choice of the on-turn card of a table. */
 export interface TurnInput {

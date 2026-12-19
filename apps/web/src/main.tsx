@@ -15,14 +15,27 @@ if (root === null) {
   throw new Error('The page has no root element');
 }
 
-// A test sets a smaller maintainer start funding with ?maintainerTon= (demo.md *Chain connection*).
-const maintainerTonText = new URLSearchParams(window.location.search).get('maintainerTon');
+// A test sets a smaller start funding with ?maintainerTon=0.05 for the maintainer wallet and with
+// ?playerTon=Carol:0.05 for a player wallet, and the version of the test table with
+// ?testTableVersion=0.2.0 (demo.md *Chain connection*).
+const search = new URLSearchParams(window.location.search);
+const maintainerTonText = search.get('maintainerTon');
 const maintainerTon = maintainerTonText === null ? null : parseTon(maintainerTonText);
+const playerTon = Object.fromEntries(
+  search.getAll('playerTon').flatMap((pair) => {
+    const [name = '', text = ''] = pair.split(':');
+    const ton = parseTon(text);
+
+    return ton === null ? [] : [[name, ton]];
+  }),
+);
 
 const chain = await createSimulatedChain({
   clock: browserClock,
   timer: browserTimer,
   maintainerTon: maintainerTon === null ? undefined : maintainerTon,
+  playerTon,
+  testTableVersion: search.get('testTableVersion') ?? undefined,
 });
 installTestHandle(chain);
 const store = createAppStore(chain);

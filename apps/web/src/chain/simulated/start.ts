@@ -41,6 +41,8 @@ export interface SimulatedWorld {
 export interface StartOptions {
   readonly nowSeconds: number;
   readonly maintainerTon?: bigint;
+  /** The start TON of some player wallets, by player name. The other player wallets get 10 TON. */
+  readonly playerTon?: Readonly<Partial<Record<string, bigint>>>;
   /** The version of the test table. The default is the version of the console. */
   readonly testTableVersion?: string;
 }
@@ -135,17 +137,21 @@ const testTableStorage = (
  * and the test table.
  *
  * @param options - `nowSeconds` is the first chain time. `maintainerTon` replaces the 1 TON of the maintainer
- *   wallet. `testTableVersion` replaces the version of the test table.
+ *   wallet. `playerTon` replaces the 10 TON of the player wallets that it names. `testTableVersion`
+ *   replaces the version of the test table.
  */
 export const startSimulated = async (options: StartOptions): Promise<SimulatedWorld> => {
-  const { nowSeconds, maintainerTon = MAINTAINER_TON, testTableVersion = CLIENT_VERSION } = options;
+  const { nowSeconds, maintainerTon = MAINTAINER_TON, playerTon = {}, testTableVersion = CLIENT_VERSION } = options;
   const blockchain = await Blockchain.create();
   blockchain.now = nowSeconds;
 
   const operator = await blockchain.treasury('operator', { balance: OPERATOR_TON });
   const maintainer = await blockchain.treasury('maintainer', { balance: maintainerTon });
   const players = await Promise.all(
-    PLAYER_NAMES.map(async (name) => ({ name, wallet: await blockchain.treasury(name, { balance: PLAYER_TON }) })),
+    PLAYER_NAMES.map(async (name) => ({
+      name,
+      wallet: await blockchain.treasury(name, { balance: playerTon[name] ?? PLAYER_TON }),
+    })),
   );
 
   const minter = blockchain.openContract(

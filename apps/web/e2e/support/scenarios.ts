@@ -45,15 +45,19 @@ export const lowerBetTo = (page: Page, amount: string): Promise<void> => pressBe
 
 /**
  * Clicks Shoot on the on-turn card and waits for the result of that Shoot: a new history entry
- * when the round ends, or a result on the card when the table refuses the Shoot. The card clears
- * its result at a new round, so an accepted Shoot leaves no result.
+ * when the round ends, or a refusal on the card. The card shows "sending" until the result, and a
+ * card with a waiting screen after the round shows no reaction.
  */
 export const cardShoot = async (page: Page): Promise<void> => {
   const entries = page.getByTestId('history-entry');
   const before = await entries.count();
   await cardButton(page, 'Shoot').click();
   await expect
-    .poll(async () => (await entries.count()) > before || (await page.getByTestId('card-result').allTextContents()).join('') !== '')
+    .poll(async () => {
+      const shown = (await page.getByTestId('card-result').allTextContents()).join('');
+
+      return (await entries.count()) > before || (shown !== '' && shown !== 'sending' && shown !== 'ok');
+    })
     .toBe(true);
 };
 

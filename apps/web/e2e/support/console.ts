@@ -9,6 +9,10 @@ const ONE_SECOND_MS = 1000;
 
 export interface OpenConsoleOptions {
   readonly maintainerTon?: string;
+  /** The start TON of one player wallet, for example `{ player: 'Carol', ton: '0.05' }`. */
+  readonly playerTon?: { readonly player: string; readonly ton: string };
+  /** The version of the test table, for example `0.2.0`. */
+  readonly testTableVersion?: string;
 }
 
 /**
@@ -16,8 +20,19 @@ export interface OpenConsoleOptions {
  * The fake time never moves by itself, only through `tick`.
  */
 export const openConsole = async (page: Page, options: OpenConsoleOptions = {}): Promise<void> => {
-  const { maintainerTon } = options;
-  const path = maintainerTon === undefined ? '/' : `/?maintainerTon=${encodeURIComponent(maintainerTon)}`;
+  const { maintainerTon, playerTon, testTableVersion } = options;
+  const search = new URLSearchParams();
+  if (maintainerTon !== undefined) {
+    search.set('maintainerTon', maintainerTon);
+  }
+  if (playerTon !== undefined) {
+    search.set('playerTon', `${playerTon.player}:${playerTon.ton}`);
+  }
+  if (testTableVersion !== undefined) {
+    search.set('testTableVersion', testTableVersion);
+  }
+  const query = search.toString();
+  const path = query === '' ? '/' : `/?${query}`;
 
   await page.clock.install({ time: new Date(START_TIME.getTime() - ONE_SECOND_MS) });
   await page.clock.pauseAt(START_TIME);

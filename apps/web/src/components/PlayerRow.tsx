@@ -1,32 +1,34 @@
 import { useAtomValue } from 'jotai';
-import type { ActionResult, PlayerView, SeatView, TableView } from '@/chain/types';
+import type { PlayerResult, PlayerView, SeatView, TableView } from '@/chain/types';
 import { BalancePopover } from '@/components/BalancePopover';
+import { ReactionLines } from '@/components/ReactionLines';
 import { Button } from '@/components/ui/button';
 import { rankOf } from '@/game/cards';
 import { formatDgs } from '@/game/format';
+import type { Reaction, TableActionInput } from '@/game/reactions';
 import { cn } from '@/lib/utils';
 import { chainAtom, turnInputAtom } from '@/state/atoms';
 
-/** The result of the last action of a row: `null` while none is known. */
-export type RowResult = ActionResult | null;
+/** The reaction to the last action of a row, with the action that caused it. */
+export interface RowReaction {
+  readonly input: TableActionInput;
+  readonly reaction: Reaction;
+}
 
 interface PlayerRowProps {
   readonly player: PlayerView;
   readonly table: TableView;
   /** The seat of the player, or `null` for a bench player. */
   readonly seat: SeatView | null;
-  readonly result: RowResult;
-  /** Runs one action of the row and records its result. */
-  readonly onAction: (player: string, run: () => Promise<ActionResult>) => void;
+  /** The reaction to the last action of the row, or `null` before the first action. */
+  readonly reaction: RowReaction | null;
+  /** Runs one action of the row and records its reaction. */
+  readonly onAction: (input: TableActionInput, run: () => Promise<PlayerResult>) => void;
+  /** Records the reaction to a console refusal of a balance popover, which sends nothing. */
+  readonly onRefuse: (reaction: RowReaction) => void;
 }
 
-const resultText = (result: RowResult): string => {
-  if (result === null) {
-    return '';
-  }
-
-  return result.ok ? 'ok' : `${result.exitCode} ${result.name}`;
-};
+const POPOVER_ACTIONS: ReadonlySet<string> = new Set(['Deposit', 'Withdraw']);
 
 /**
  * The skip mark of a seated player with a pending skip (demo.md *Skip mark*). Its hint shows the
@@ -47,14 +49,17 @@ const SkipMark = ({ needed }: { readonly needed: bigint }): React.JSX.Element =>
  * The row of one player on a table page: the two balance popovers and the actions Join, Leave,
  * Shoot and Pass. Each action goes to the table, and the table checks it (principle 1).
  */
-export const PlayerRow = ({ player, table, seat, result, onAction }: PlayerRowProps): React.JSX.Element => {
+export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse }: PlayerRowProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const { bet, choice } = useAtomValue(turnInputAtom(table.address));
   const { name, address, dgs } = player;
   const { turn } = table;
   const onTurn = turn !== null && turn.player === name;
   const equalGates = turn !== null && rankOf(turn.gate1) === rankOf(turn.gate2);
-  const run = (action: () => Promise<ActionResult>): void => onAction(name, action);
+  const run = (input: Omit<TableActionInput, 'player'>, action: () => Promise<PlayerResult>): void =>
+    onAction({ player: name, ...input }, action);
+  const popoverReaction = (action: string): Reaction | null =>
+    reaction === null || reaction.input.action !== action ? null : reaction.reaction;
   const place = seat === null ? null : table.seats.indexOf(seat) + 1;
   const balance = table.balances.get(address) ?? 0n;
 
@@ -92,37 +97,43 @@ export const PlayerRow = ({ player, table, seat, result, onAction }: PlayerRowPr
         label="wallet"
         balance={dgs}
         action="Deposit"
-        onSend={(amount) => run(() => chain.deposit(name, table.address, amount))}
+        reaction={popoverReaction('Deposit')}
+        onSend={(amount) => run({ action: 'Deposit', amount }, () => chain.deposit(name, table.address, amount))}
+        onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Deposit' }, reaction: refused })}
       />
       <BalancePopover
         testId={`table-balance-${name}`}
         label="balance"
         balance={balance}
         action="Withdraw"
-        onSend={(amount) => run(() => chain.withdraw(name, table.address, amount))}
+        reaction={popoverReaction('Withdraw')}
+        onSend={(amount) => run({ action: 'Withdraw', amount }, () => chain.withdraw(name, table.address, amount))}
+        onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Withdraw' }, reaction: refused })}
       />
       <div className="flex gap-1.5">
-        <Button variant="outline" size="sm" onClick={() => run(() => chain.join(name, table.address))}>
+        <Button variant="outline" size="sm" onClick={() => run({ action: 'Join' }, () => chain.join(name, table.address))}>
           Join
         </Button>
-        <Button variant="outline" size="sm" onClick={() => run(() => chain.leave(name, table.address))}>
+        <Button variant="outline" size="sm" onClick={() => run({ action: 'Leave' }, () => chain.leave(name, table.address))}>
           Leave
         </Button>
         <Button
           variant="outline"
           size="sm"
-          onClick={() => run(() => chain.shoot(name, table.address, bet, equalGates ? choice : null))}
+          onClick={() => run({ action: 'Shoot', bet }, () => chain.shoot(name, table.address, bet, equalGates ? choice : null))}
         >
           Shoot
         </Button>
-        <Button variant="outline" size="sm" onClick={() => run(() => chain.pass(name, table.address))}>
+        <Button variant="outline" size="sm" onClick={() => run({ action: 'Pass' }, () => chain.pass(name, table.address))}>
           Pass
         </Button>
       </div>
-      <span className="min-w-[120px] font-mono text-xs">
-        {result === null || result.ok ? null : <span aria-hidden="true">⚠ </span>}
-        <span data-testid={`row-result-${name}`}>{resultText(result)}</span>
-      </span>
+      <ReactionLines
+        reaction={reaction === null ? null : reaction.reaction}
+        testId={`row-result-${name}`}
+        compact={reaction !== null && POPOVER_ACTIONS.has(reaction.input.action)}
+        className="max-w-[360px] min-w-[120px]"
+      />
     </div>
   );
 };

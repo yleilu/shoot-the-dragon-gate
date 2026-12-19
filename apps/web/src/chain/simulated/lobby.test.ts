@@ -3,7 +3,7 @@ import { Address } from '@ton/core';
 import { buildHash } from '@stdg/contracts-ts';
 import { UNIT } from '../../game/format';
 import type { TableParamsInput } from '../types';
-import { startTestChain } from './support';
+import { openSent, startTestChain } from './support';
 
 const createParams = (overrides: Partial<TableParamsInput> = {}): TableParamsInput => ({
   blind: UNIT,
@@ -18,7 +18,7 @@ describe('open a table through the lobby', () => {
   test('table-flow#7 the lobby refuses a table with a minimum of 1 player', async () => {
     const { chain } = await startTestChain();
 
-    const entry = await chain.openTable('Carol', createParams({ minPlayers: 1 }));
+    const entry = await openSent(chain, 'Carol', createParams({ minPlayers: 1 }));
 
     expect(entry.result).toEqual({ ok: false, exitCode: 1001, name: 'MinPlayers' });
     expect(entry).toMatchObject({ queryId: 1n, opener: 'Carol' });
@@ -28,7 +28,7 @@ describe('open a table through the lobby', () => {
   test('table-flow#7 the lobby opens a table with a minimum of 2 and a maximum of 10', async () => {
     const { chain, world } = await startTestChain();
 
-    const entry = await chain.openTable('Carol', createParams());
+    const entry = await openSent(chain, 'Carol', createParams());
 
     if (!entry.result.ok) {
       throw new Error(`The open failed with ${entry.result.exitCode} ${entry.result.name}`);
@@ -51,8 +51,8 @@ describe('open a table through the lobby', () => {
   test('demo#1 the open log holds each open, newest first', async () => {
     const { chain } = await startTestChain();
 
-    const refused = await chain.openTable('Carol', createParams({ minPlayers: 1 }));
-    const opened = await chain.openTable('Dave', createParams());
+    const refused = await openSent(chain, 'Carol', createParams({ minPlayers: 1 }));
+    const opened = await openSent(chain, 'Dave', createParams());
 
     const { openLog } = chain.snapshot();
     expect(openLog.map(({ queryId }) => queryId)).toEqual([2n, 1n]);

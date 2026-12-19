@@ -4,9 +4,10 @@ import { describe, expect, test } from 'bun:test';
 import { errorName } from './errors';
 
 const contractsDir = join(import.meta.dir, '../../../contracts/contracts');
+const jettonDir = join(import.meta.dir, '../../../contracts/jetton/contracts');
 
-const enumEntries = (file: string, enumName: string): readonly (readonly [string, number])[] => {
-  const source = readFileSync(join(contractsDir, file), 'utf8');
+const enumEntries = (file: string, enumName: string, dir = contractsDir): readonly (readonly [string, number])[] => {
+  const source = readFileSync(join(dir, file), 'utf8');
   const body = source.match(new RegExp(`enum ${enumName} \\{([^}]*)\\}`))?.[1] ?? '';
 
   return [...body.matchAll(/^\s*(\w+) = (\d+)/gm)].map(([, name, code]) => [name, Number(code)]);
@@ -14,6 +15,7 @@ const enumEntries = (file: string, enumName: string): readonly (readonly [string
 
 const tableErrors = enumEntries('table-errors.tolk', 'TableError');
 const testTableErrors = enumEntries('test-cards.tolk', 'TestTableError');
+const jettonErrors = enumEntries('errors.tolk', 'Errors', jettonDir);
 
 describe('errorName', () => {
   test('demo#1 the Tolk sources hold the table error enums', () => {
@@ -27,6 +29,14 @@ describe('errorName', () => {
 
   test.each([...tableErrors, ...testTableErrors])('demo#1 errorName gives the name of table error %s %d', (name, code) => {
     expect(errorName(code)).toBe(name);
+  });
+
+  test.each(jettonErrors)('demo#8 errorName gives the name of jetton wallet error %s %d', (name, code) => {
+    expect(errorName(code)).toBe(name);
+  });
+
+  test('demo#8 the jetton source holds BalanceError 47', () => {
+    expect(jettonErrors).toContainEqual(['BalanceError', 47]);
   });
 
   test('demo#1 errorName names the lobby code and the unknown opcode', () => {

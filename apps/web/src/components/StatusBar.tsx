@@ -19,7 +19,9 @@ const Label = ({ children }: { readonly children: React.ReactNode }): React.JSX.
   <span className="shrink-0 text-muted-foreground">{children}</span>
 );
 
-const Divider = (): React.JSX.Element => <Separator orientation="vertical" className="h-[18px]! shrink-0 bg-input" />;
+const Divider = ({ className = '' }: { readonly className?: string }): React.JSX.Element => (
+  <Separator orientation="vertical" className={`h-[18px]! shrink-0 bg-input ${className}`} />
+);
 
 interface BoundedProps {
   readonly testId: string;
@@ -90,7 +92,7 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
   return (
     <footer
       data-testid="status-bar"
-      className="sticky bottom-0 z-20 flex h-(--status-bar-height) flex-nowrap items-center gap-x-4 overflow-hidden border-t bg-card/95 px-8 text-[13px] whitespace-nowrap"
+      className="sticky bottom-0 z-20 flex h-(--status-bar-height) flex-nowrap items-center gap-x-2 overflow-hidden border-t bg-card/95 px-3 text-[13px] whitespace-nowrap"
     >
       <Label>Chain time</Label>
       <span className="shrink-0 font-mono" data-testid="chain-time">
@@ -100,8 +102,8 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
         offset +<span data-testid="time-offset">{timeOffset}</span> s
       </span>
       {tableView === undefined ? null : <TimeoutStatus table={tableView} />}
-      <div className="min-w-0 flex-auto" />
-      <Divider />
+      {/* The margin moves the maintainer status to the end of the bar, with no gap for a spacer. */}
+      <Divider className="ml-auto" />
       <Label>Maintainer</Label>
       <span className="shrink-0 font-mono text-xs text-muted-foreground" title={address} data-testid="maintainer-address">
         {shortAddress(address)}

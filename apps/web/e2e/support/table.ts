@@ -52,7 +52,7 @@ export const openTestTable = async (page: Page, options: OpenConsoleOptions = {}
 /** Clicks a row action of a player and waits for the result of that action in the row. */
 export const rowAction = async (page: Page, name: string, action: RowAction): Promise<void> => {
   await playerRow(page, name).getByRole('button', { name: action, exact: true }).click();
-  await expect(page.getByTestId(`row-result-${name}`)).not.toBeEmpty();
+  await expect(page.getByTestId(`row-result-${name}`)).not.toHaveText(/^(sending)?$/);
 };
 
 const sendFromPopover = async (page: Page, trigger: string, name: string, label: string, amount: string): Promise<void> => {

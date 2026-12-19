@@ -1,13 +1,20 @@
-import { useAtomValue } from 'jotai';
+import { useAtom, useAtomValue } from 'jotai';
 import { useState } from 'react';
-import type { OpenLogEntry, TableView } from '@/chain/types';
+import type { ConsoleRefusal, OpenLogEntry } from '@/chain/types';
+import { Hint } from '@/components/Hint';
 import { openedTableLabel } from '@/components/OpenLog';
+import { ReactionLines } from '@/components/ReactionLines';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { formatTon, parseDgs } from '@/game/format';
+import { checkAmountText } from '@/game/amount-text';
+import { formatTon } from '@/game/format';
+import { hintOf } from '@/game/hints';
+import { amountReaction, openReaction, sendingReaction } from '@/game/reactions';
+import type { Reaction } from '@/game/reactions';
 import { cn } from '@/lib/utils';
-import { chainAtom, snapshotAtom } from '@/state/atoms';
+import { chainAtom, openResultAtom, snapshotAtom } from '@/state/atoms';
+import type { OpenResult } from '@/state/atoms';
 
 // Design values of the console (demo.md *Open a table form*).
 const TURN_TIMES = [5, 15, 30, 60] as const;
@@ -37,49 +44,51 @@ interface StepperProps {
   readonly onChange: (value: number) => void;
 }
 
+// A stepper button at the end of its range is disabled, and its hint tells why (demo.md *Disabled controls*).
+const stepperHint = (label: string, value: number, atEnd: boolean): string | null =>
+  atEnd ? hintOf('stepper', { label, value: String(value) }) : null;
+
 const Stepper = ({ label, value, min, max, onChange }: StepperProps): React.JSX.Element => (
   <div className="grid grid-cols-[120px_minmax(0,1fr)] items-center gap-2.5">
     <span className={LABEL}>{label}</span>
     <div role="group" aria-label={label} className="grid grid-cols-[32px_minmax(0,1fr)_32px] overflow-hidden rounded-md border border-input">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="rounded-none border-r border-input"
-        aria-label="Decrease"
-        disabled={value <= min}
-        onClick={() => onChange(value - 1)}
-      >
-        −
-      </Button>
+      <Hint text={stepperHint(label, value, value <= min)} className="border-r border-input">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="flex-auto rounded-none"
+          aria-label="Decrease"
+          disabled={value <= min}
+          onClick={() => onChange(value - 1)}
+        >
+          −
+        </Button>
+      </Hint>
       <output className="flex items-center justify-center bg-secondary font-mono text-[13px]">{value}</output>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="rounded-none border-l border-input"
-        aria-label="Increase"
-        disabled={value >= max}
-        onClick={() => onChange(value + 1)}
-      >
-        +
-      </Button>
+      <Hint text={stepperHint(label, value, value >= max)} className="border-l border-input">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="flex-auto rounded-none"
+          aria-label="Increase"
+          disabled={value >= max}
+          onClick={() => onChange(value + 1)}
+        >
+          +
+        </Button>
+      </Hint>
     </div>
   </div>
 );
 
-const OpenResult = ({ entry, tables }: { readonly entry: OpenLogEntry; readonly tables: readonly TableView[] }): React.JSX.Element => {
-  const { result, queryId } = entry;
-
-  return (
-    <p className="flex items-baseline gap-2.5 text-[13px]">
-      <span data-testid="open-result" className="font-mono font-bold">
-        {result.ok
-          ? `${openedTableLabel(result.table, tables)} is open`
-          : `TableOpenRefused · ${result.exitCode} ${result.name}`}
-      </span>
-      <span className="text-muted-foreground">query {queryId.toString()}</span>
-    </p>
-  );
-};
+/** The result line of the form: the reaction to the last open, and the query id of a sent open. */
+const OpenResultLine = ({ reaction, queryId }: { readonly reaction: Reaction; readonly queryId: bigint | null }): React.JSX.Element => (
+  <div className="flex items-baseline gap-2.5 text-[13px]">
+    {reaction.kind === 'refused' && queryId !== null ? <span className="font-mono font-bold">TableOpenRefused ·</span> : null}
+    <ReactionLines reaction={reaction} testId="open-result" />
+    {queryId === null ? null : <span className="ml-auto text-muted-foreground">query {queryId.toString()}</span>}
+  </div>
+);
 
 /**
  * The Open a table area of the lobby page (demo.md *Open a table form*). It sends each value as the
@@ -87,26 +96,40 @@ const OpenResult = ({ entry, tables }: { readonly entry: OpenLogEntry; readonly 
  */
 export const OpenTableForm = (): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
-  const { players, openLog, tables } = useAtomValue(snapshotAtom);
+  const { players } = useAtomValue(snapshotAtom);
   const [opener, setOpener] = useState(() => (players.length === 0 ? '' : players[0].name));
   const [blindText, setBlindText] = useState(DEFAULT_BLIND);
   const [turnTime, setTurnTime] = useState(DEFAULT_TURN_TIME);
   const [counts, setCounts] = useState(DEFAULT_COUNTS);
-  const [sending, setSending] = useState(false);
-  const blind = parseDgs(blindText.trim());
-  const [lastOpen] = openLog;
+  const [open, setOpen] = useAtom(openResultAtom);
+  const sending = open !== null && open.reaction.kind === 'sending';
 
+  const resultOf = (sent: OpenLogEntry | ConsoleRefusal): OpenResult => {
+    if ('result' in sent && sent.result.ok) {
+      const label = openedTableLabel(sent.result.table, chain.snapshot().tables);
+
+      return { reaction: { kind: 'ok', text: `${label} is open` }, queryId: sent.queryId };
+    }
+
+    return { reaction: openReaction(sent, opener), queryId: 'result' in sent ? sent.queryId : null };
+  };
+
+  // The blind field follows the amount rules of demo.md *Reactions*, with no zero check.
   const send = (): void => {
-    if (blind === null) {
+    const blind = checkAmountText(blindText, { zeroCheck: false });
+    if (!blind.ok) {
+      setOpen({ reaction: amountReaction(blind, 'open'), queryId: null });
+
       return;
     }
-    setSending(true);
-    chain
-      .openTable(opener, { blind, turnTime, ...counts })
-      .catch((error: unknown) => {
+    setOpen({ reaction: sendingReaction(), queryId: null });
+    chain.openTable(opener, { blind: blind.amount, turnTime, ...counts }).then(
+      (sent) => setOpen(resultOf(sent)),
+      (error: unknown) => {
+        setOpen(null);
         console.error('The open of a table failed: %o', error);
-      })
-      .finally(() => setSending(false));
+      },
+    );
   };
 
   return (
@@ -151,11 +174,6 @@ export const OpenTableForm = (): React.JSX.Element => {
             value={blindText}
             onChange={(event) => setBlindText(event.target.value)}
           />
-          {blind === null ? (
-            <span className="col-start-2 text-xs text-muted-foreground">
-              <span className="text-foreground">⚠</span> not a DGS amount
-            </span>
-          ) : null}
         </div>
         <div className="grid grid-cols-[120px_minmax(0,1fr)] items-center gap-2.5">
           <span id="open-turn-time" className={LABEL}>
@@ -196,11 +214,13 @@ export const OpenTableForm = (): React.JSX.Element => {
         <p className="text-xs text-muted-foreground">
           The console sends each value as it is. The lobby checks it and refuses a bad value with its code.
         </p>
-        {lastOpen === undefined ? null : <OpenResult entry={lastOpen} tables={tables} />}
+        {open === null ? null : <OpenResultLine reaction={open.reaction} queryId={open.queryId} />}
         <div className="mt-auto pt-1">
-          <Button size="lg" className="w-full font-semibold" disabled={sending} onClick={send}>
-            Open table
-          </Button>
+          <Hint text={sending ? hintOf('openButton') : null} className="flex w-full">
+            <Button size="lg" className="w-full font-semibold" disabled={sending} onClick={send}>
+              Open table
+            </Button>
+          </Hint>
         </div>
       </div>
     </article>

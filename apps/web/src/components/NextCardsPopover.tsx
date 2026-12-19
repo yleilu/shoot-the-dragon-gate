@@ -1,10 +1,15 @@
 import { useId, useState } from 'react';
 import type { ActionResult, TableView, TestControls } from '@/chain/types';
+import { Hint } from '@/components/Hint';
+import { ReactionLines } from '@/components/ReactionLines';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cardLabel, isAdjacent, RANK_NAMES } from '@/game/cards';
+import { hintOf } from '@/game/hints';
 import { queueText, resultLineText } from '@/game/next-cards-text';
 import { resultLine, resultText } from '@/game/outcome';
+import { nextCardsReaction, sendingReaction } from '@/game/reactions';
+import type { Reaction } from '@/game/reactions';
 import { pickCardValues } from '@/game/suits';
 import { cn } from '@/lib/utils';
 
@@ -38,8 +43,6 @@ const SLOTS = [
   { label: 'Hit card', key: 'hit' },
 ] as const;
 
-const HINT = 'Production build: this table has no next-card queue';
-
 const isPreset = ({ gate1, gate2, hit }: Ranks, preset: Preset): boolean =>
   preset.gate1 === gate1 && preset.gate2 === gate2 && (preset.hit === null || preset.hit === hit);
 
@@ -48,8 +51,6 @@ const applyPreset = ({ hit }: Ranks, preset: Preset): Ranks => ({
   gate2: preset.gate2,
   hit: preset.hit ?? hit,
 });
-
-const messageText = (sent: ActionResult): string => (sent.ok ? 'accepted' : `${sent.exitCode} ${sent.name}`);
 
 interface RankSelectProps {
   readonly label: string;
@@ -66,19 +67,21 @@ const RankSelect = ({ label, rank, disabled, onChange }: RankSelectProps): React
       <label htmlFor={id} className="text-[11px] text-muted-foreground">
         {label}
       </label>
-      <select
-        id={id}
-        value={rank}
-        disabled={disabled}
-        className="h-8 rounded-md border border-input bg-input/30 px-2 font-mono text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-40"
-        onChange={(event) => onChange(Number(event.target.value))}
-      >
-        {RANK_NAMES.map((name, index) => (
-          <option key={name} value={index} className="bg-popover">
-            {name}
-          </option>
-        ))}
-      </select>
+      <Hint text={disabled ? hintOf('hitCard') : null} className="flex">
+        <select
+          id={id}
+          value={rank}
+          disabled={disabled}
+          className="h-8 flex-auto rounded-md border border-input bg-input/30 px-2 font-mono text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-40"
+          onChange={(event) => onChange(Number(event.target.value))}
+        >
+          {RANK_NAMES.map((name, index) => (
+            <option key={name} value={index} className="bg-popover">
+              {name}
+            </option>
+          ))}
+        </select>
+      </Hint>
     </div>
   );
 };
@@ -91,7 +94,8 @@ interface NextCardsPopoverProps {
 /**
  * The next cards control (demo.md *Next cards control*): the button "Next cards…" with a popover
  * below it. The popover sets the cards of the next round through `SetNextCards`. On the page of a
- * lobby table, the button is disabled and a hint shows why.
+ * lobby table, the button is disabled, and its hint shows why. The message result shows "accepted"
+ * or the reaction to the refusal.
  */
 export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps): React.JSX.Element => {
   const [ranks, setRanks] = useState<Ranks>({ gate1: 2, gate2: 8, hit: 4 });
@@ -101,26 +105,42 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
   // The suit of each card is the lowest suit that the shoe copy holds, in the order of the draws.
   const values = pickCardValues(drawRanks, table.shoeCopy);
   const result = resultText(resultLine(gate1, gate2, adjacent ? null : hit));
-  const message = table.nextCardsResult;
+  // The ranks of the last Send of the popover. A refusal with 1702 names the rank that the shoe no longer holds.
+  const [sentRanks, setSentRanks] = useState<readonly number[]>([]);
+  // The number of sends that wait for their result. While one waits, the message result shows "sending".
+  const [waiting, setWaiting] = useState(0);
+  const messageOf = (): Reaction | null => {
+    if (waiting > 0) {
+      return sendingReaction();
+    }
+
+    return table.nextCardsResult === null ? null : nextCardsReaction(table.nextCardsResult, sentRanks, table.shoeCopy);
+  };
+  const message = messageOf();
   const report = (sent: Promise<ActionResult>): void => {
-    sent.catch((error: unknown) => {
-      console.error('The SetNextCards of the next cards control failed: %o', error);
-    });
+    setWaiting((count) => count + 1);
+    sent
+      .catch((error: unknown) => {
+        console.error('The SetNextCards of the next cards control failed: %o', error);
+      })
+      .finally(() => setWaiting((count) => count - 1));
   };
 
   return (
     <div className="flex items-center gap-2">
       <Popover>
-        <PopoverTrigger asChild>
-          <Button variant="outline" size="sm" disabled={!table.isTestTable}>
-            Next cards…
-            {table.queueCopy.length > 0 ? (
-              <span data-testid="next-cards-mark" className="font-mono text-[11px] text-muted-foreground">
-                · set
-              </span>
-            ) : null}
-          </Button>
-        </PopoverTrigger>
+        <Hint text={table.isTestTable ? null : hintOf('nextCards')}>
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" disabled={!table.isTestTable}>
+              Next cards…
+              {table.queueCopy.length > 0 ? (
+                <span data-testid="next-cards-mark" className="font-mono text-[11px] text-muted-foreground">
+                  · set
+                </span>
+              ) : null}
+            </Button>
+          </PopoverTrigger>
+        </Hint>
         <PopoverContent
           data-testid="next-cards-popover"
           aria-label="Next cards"
@@ -161,12 +181,7 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
               {resultLineText(values.map(cardLabel).join(' '), result, table.turn !== null)}
             </span>
           </p>
-          {message === null ? null : (
-            <p className="font-mono text-xs">
-              {message.ok ? null : '⚠ '}
-              <span data-testid="next-cards-message">{messageText(message)}</span>
-            </p>
-          )}
+          {message === null ? null : <ReactionLines reaction={message} testId="next-cards-message" />}
           <div className="flex items-center gap-2">
             <span data-testid="queue-status" className="text-xs text-muted-foreground">
               {queueText(table.queueCopy, table.queueFiller)}
@@ -175,17 +190,18 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
             <Button variant="outline" size="sm" onClick={() => report(testControls.setNextCards(table.address, []))}>
               Clear
             </Button>
-            <Button size="sm" onClick={() => report(testControls.sendNextCards(table.address, drawRanks))}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setSentRanks(drawRanks);
+                report(testControls.sendNextCards(table.address, drawRanks));
+              }}
+            >
               Send
             </Button>
           </div>
         </PopoverContent>
       </Popover>
-      {table.isTestTable ? null : (
-        <span data-testid="next-cards-hint" className="text-xs text-muted-foreground">
-          {HINT}
-        </span>
-      )}
     </div>
   );
 };

@@ -1,5 +1,5 @@
-import type { Locator, Page } from '@playwright/test';
 import { openConsole } from './support/console';
+import { openTable, setStepper, tableRows } from './support/lobby';
 import { expect, test } from './support/test';
 
 // The TON of a wallet shows 2 decimals, so the test compares whole cents. The brief allows ± 0.01.
@@ -7,25 +7,7 @@ const TON_TOLERANCE_CENTS = 1;
 
 const FAUCET_TON_CENTS = 1000;
 
-const tableRows = (page: Page): Locator => page.locator('[data-testid^="table-row-"]');
 
-/** Clicks the − or + button of the stepper `label` in the open form until it shows `value`. */
-const setStepper = async (page: Page, label: string, value: number): Promise<void> => {
-  const stepper = page.getByTestId('open-form').getByRole('group', { name: label });
-  const shown = stepper.getByRole('status');
-  const current = Number(await shown.textContent());
-  const button = stepper.getByRole('button', { name: value < current ? 'Decrease' : 'Increase' });
-  const clicks = Array.from({ length: Math.abs(value - current) });
-
-  await clicks.reduce<Promise<void>>(async (previous) => {
-    await previous;
-    await button.click();
-  }, Promise.resolve());
-  await expect(shown).toHaveText(String(value));
-};
-
-const openTable = (page: Page): Promise<void> =>
-  page.getByTestId('open-form').getByRole('button', { name: 'Open table' }).click();
 
 test('demo#5 the faucet raises the TON and the DGS of a wallet', async ({ page }) => {
   await openConsole(page);
@@ -88,14 +70,3 @@ test('demo#1 the Open button opens the page of the table', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/^#\/table\//);
 });
 
-test('demo#1 the open form warns on a blind that is not a DGS amount and sends nothing', async ({ page }) => {
-  await openConsole(page);
-  const form = page.getByTestId('open-form');
-
-  await form.getByLabel('Blind (DGS)').fill('1.5.0');
-  await openTable(page);
-
-  await expect(form).toContainText('⚠ not a DGS amount');
-  await expect(page.getByTestId('open-log').locator('[data-query-id]')).toHaveCount(0);
-  await expect(tableRows(page)).toHaveCount(1);
-});

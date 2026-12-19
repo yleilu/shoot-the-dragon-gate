@@ -213,14 +213,18 @@ test('demo#1 demo#4 the adjacent-gates card waits through a Timeout with the lag
   await expect.poll(async () => (await messageLog(page)).slice(start).some(({ op, ok }) => op === 'Timeout' && ok)).toBe(true);
 
   const { roundId, history } = await tableState(page, table);
-  const aliceSeq = Number(history.find(({ kind, player }) => kind === 'round' && player === 'Alice')?.seq);
-  // The screens after the adjacent round of Alice: the Timeout, and an adjacent round of random gates before it, when one came.
+  // The history is newest first. Random gates can give Alice a second round, so the test takes her oldest round: the adjacent one.
+  const aliceRound = history.filter(({ kind, player }) => kind === 'round' && player === 'Alice').at(-1);
+  expect(aliceRound?.outcome).toBe('adjacent');
+  const aliceSeq = Number(aliceRound?.seq);
+  // The screens after the adjacent round of Alice: the Timeout, and each adjacent round of random gates before it.
   const later = history.filter(
     ({ kind, outcome, seq }) => kind === 'round' && Number(seq) > aliceSeq && (outcome === 'timeout' || outcome === 'adjacent'),
   ).length;
   await expect(notice).toBeVisible();
   await expect(page.getByTestId('lag-line')).toHaveText(`Chain is at round ${roundId}, ${later} ${later === 1 ? 'screen' : 'screens'} left`);
-  expect(later).toBe(waiting === 'Carol' ? 1 : 2);
+  // After the round of Alice, the turn goes to Carol, then Bob, then Alice. Each adjacent round on the way adds one screen.
+  expect(later).toBe(['Carol', 'Bob', 'Alice'].indexOf(waiting) + 1);
   const sent = (await messageLog(page)).length;
 
   await page.getByRole('button', { name: 'Skip to now' }).click();

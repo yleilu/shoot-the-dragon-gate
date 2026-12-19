@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { openConsole } from './support/console';
+import { openTable, setStepper } from './support/lobby';
 import { CENTS, expectMoney, tableBalance } from './support/money';
 import type { Money } from './support/money';
 import { cardButton, cardShoot } from './support/scenarios';
@@ -49,23 +50,6 @@ const joinThree = async (page: Page, queue: readonly number[]): Promise<void> =>
   await expect(page.getByTestId('seated-row-Carol')).toBeVisible();
 };
 
-/** Clicks the − or + button of the stepper `label` in the open form until it shows `value`. */
-const setStepper = async (page: Page, label: string, value: number): Promise<void> => {
-  const stepper = page.getByTestId('open-form').getByRole('group', { name: label });
-  const shown = stepper.getByRole('status');
-  const current = Number(await shown.textContent());
-  const button = stepper.getByRole('button', { name: value < current ? 'Decrease' : 'Increase' });
-  const clicks = Array.from({ length: Math.abs(value - current) });
-
-  await clicks.reduce<Promise<void>>(async (previous) => {
-    await previous;
-    await button.click();
-  }, Promise.resolve());
-  await expect(shown).toHaveText(String(value));
-};
-
-const openTable = (page: Page): Promise<void> =>
-  page.getByTestId('open-form').getByRole('button', { name: 'Open table' }).click();
 
 test('table-flow#1 the contract keeps the seats through Join and Leave', async ({ page }) => {
   await openTestTable(page);

@@ -53,7 +53,8 @@ const signedAmount = (outcome: Outcome, amount: bigint): bigint => {
   return LOSSES.has(outcome) ? -amount : 0n;
 };
 
-const majorMinor = (version: string): string => version.split('.').slice(0, 2).join('.');
+/** The MAJOR.MINOR of a version, for example `0.1` of `0.1.7` (`versioning.md` *Checks of the web client*). */
+export const majorMinor = (version: string): string => version.split('.').slice(0, 2).join('.');
 
 interface Fold {
   readonly view: TableView;

@@ -83,7 +83,7 @@ describe('player actions', () => {
     const result = await chain.join('Bob', address);
 
     expect(compatible).toBe(false);
-    expect(result).toEqual({ ok: false, exitCode: -1, name: 'VersionMismatch' });
+    expect(result).toEqual({ ok: false, code: '-1', name: 'VersionMismatch', tableVersion: '0.2', consoleVersion: '0.1' });
     expect(chain.messageLog()).toHaveLength(logLength);
   });
 });

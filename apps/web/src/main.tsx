@@ -1,3 +1,4 @@
+import { Provider } from 'jotai';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from '@/App';
@@ -5,6 +6,7 @@ import { browserClock, browserTimer } from '@/chain/clock';
 import { createSimulatedChain } from '@/chain/simulated/chain';
 import { installTestHandle } from '@/chain/simulated/test-handle';
 import { parseTon } from '@/game/format';
+import { createAppStore } from '@/state/atoms';
 import '@/index.css';
 
 const root = document.getElementById('root');
@@ -23,9 +25,12 @@ const chain = await createSimulatedChain({
   maintainerTon: maintainerTon === null ? undefined : maintainerTon,
 });
 installTestHandle(chain);
+const store = createAppStore(chain);
 
 createRoot(root).render(
   <StrictMode>
-    <App chain={chain} />
+    <Provider store={store}>
+      <App />
+    </Provider>
   </StrictMode>,
 );

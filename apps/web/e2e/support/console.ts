@@ -1,4 +1,6 @@
 import { expect, type Page } from '@playwright/test';
+import type { LoggedMessage } from '../../src/chain/simulated/chain';
+import type { ActionResult } from '../../src/chain/types';
 
 /** The fake time that each browser test starts at. */
 export const START_TIME = new Date('2026-12-19T12:00:00Z');
@@ -27,3 +29,14 @@ export const openConsole = async (page: Page, options: OpenConsoleOptions = {}):
 export const tick = async (page: Page, seconds = 1): Promise<void> => {
   await page.clock.runFor(seconds * ONE_SECOND_MS);
 };
+
+/** Reads the message log of the simulated chain connection through `window.__stdgSim`. */
+export const messageLog = (page: Page): Promise<readonly LoggedMessage[]> =>
+  page.evaluate(() => window.__stdgSim.messageLog());
+
+/** Reads the chain time in Unix seconds through `window.__stdgSim`. */
+export const chainTime = (page: Page): Promise<number> => page.evaluate(() => window.__stdgSim.chainTime());
+
+/** Sets the next-card queue of `table` to the card `values` through `window.__stdgSim`. */
+export const setNextCards = (page: Page, table: string, values: readonly number[]): Promise<ActionResult> =>
+  page.evaluate(([address, cards]) => window.__stdgSim.setNextCards(address, cards), [table, values] as const);

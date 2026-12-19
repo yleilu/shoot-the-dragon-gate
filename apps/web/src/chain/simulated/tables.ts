@@ -15,14 +15,19 @@ interface TableEntry {
   view: TableView;
 }
 
-/** One message that the chain connection sends to a table or for a table. */
-export interface TableSend {
-  readonly table: string;
+/** One message that the chain connection sends. */
+export interface LoggedSend {
   readonly from: string;
   readonly to: Address;
   readonly op: string;
   readonly cards?: readonly number[];
+  readonly roundId?: bigint;
   readonly send: () => Promise<SendMessageResult>;
+}
+
+/** One message that the chain connection sends to a table or for a table. */
+export interface TableSend extends LoggedSend {
+  readonly table: string;
 }
 
 /** The tables of the simulated chain with their views, and the message log. */
@@ -33,6 +38,8 @@ export interface TableRegistry {
   readonly views: () => readonly TableView[];
   /** Sends one message, logs it, folds the events of the table and gives the result of ruling 15. */
   readonly send: (message: TableSend) => Promise<ActionResult>;
+  /** Sends one message that no table event follows, logs it and gives the result of ruling 15. */
+  readonly sendOther: (message: LoggedSend) => Promise<ActionResult>;
   /** Reads the getter parts of each table view. */
   readonly refresh: () => Promise<void>;
   /** Replaces the queue copy of a table (`demo.md` *Queue copy*, step 1). */
@@ -59,6 +66,23 @@ export const createTableRegistry = (world: SimulatedWorld): TableRegistry => {
     return entry;
   };
 
+  const sendLogged = async ({
+    from,
+    to,
+    op,
+    cards,
+    roundId,
+    send,
+  }: LoggedSend): Promise<{ readonly result: SendMessageResult; readonly outcome: ActionResult }> => {
+    const result = await send();
+    const failure = firstFailedTransaction(result, (transaction) => isExcessRefusal(transaction, world.minter.address));
+    log.push({ from, to: to.toRawString(), op, cards: cards ?? null, roundId: roundId ?? null, ok: failure === null });
+    const outcome: ActionResult =
+      failure === null ? { ok: true } : { ok: false, exitCode: failure.exitCode, name: errorName(failure.exitCode) };
+
+    return { result, outcome };
+  };
+
   return {
     add: async (contract, identity) => {
       entries.set(contract.address.toRawString(), { contract, view: await openTableView(contract, identity, names) });
@@ -66,17 +90,14 @@ export const createTableRegistry = (world: SimulatedWorld): TableRegistry => {
     view: (table) => entryOf(table).view,
     contract: (table) => entryOf(table).contract,
     views: () => [...entries.values()].map(({ view }) => view),
-    send: async ({ table, from, to, op, cards = null, send }) => {
+    send: async ({ table, ...message }) => {
       const entry = entryOf(table);
-      const result = await send();
-      const failure = firstFailedTransaction(result, (transaction) =>
-        isExcessRefusal(transaction, world.minter.address),
-      );
-      log.push({ from, to: to.toRawString(), op, cards, roundId: null, ok: failure === null });
+      const { result, outcome } = await sendLogged(message);
       entry.view = foldEvents(entry.view, decodeEvents(result.transactions, entry.contract.address), names);
 
-      return failure === null ? { ok: true } : { ok: false, exitCode: failure.exitCode, name: errorName(failure.exitCode) };
+      return outcome;
     },
+    sendOther: async (message) => (await sendLogged(message)).outcome,
     refresh: async () => {
       await Promise.all(
         [...entries.values()].map(async (entry) => {

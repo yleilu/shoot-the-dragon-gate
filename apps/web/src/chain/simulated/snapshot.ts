@@ -39,11 +39,13 @@ const readPlayers = (world: SimulatedWorld): Promise<PlayerView[]> =>
  * @param world - The simulated world.
  * @param timeOffset - The time offset of the chain time control.
  * @param tables - The table views, the test table first.
+ * @param timeoutsSent - The number of Timeouts that the simulated maintainer sent.
  */
 export const readSnapshot = async (
   world: SimulatedWorld,
   timeOffset: number,
   tables: readonly TableView[],
+  timeoutsSent: number,
 ): Promise<ChainSnapshot> => {
   const { blockchain, maintainer } = world;
   const maintainerTon = await tonOf(world, maintainer.address);
@@ -56,7 +58,7 @@ export const readSnapshot = async (
     maintainer: {
       address: maintainer.address.toRawString(),
       ton: maintainerTon,
-      timeoutsSent: 0,
+      timeoutsSent,
       state: maintainerState(maintainerTon, TIMEOUT_RESERVE),
     },
     tables,

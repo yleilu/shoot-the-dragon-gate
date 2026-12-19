@@ -1,6 +1,6 @@
 import { UNIT } from '../../game/format';
 import type { Clock, Timer } from '../clock';
-import type { ActionResult, PlayerView, TableView } from '../types';
+import type { ActionResult, ChainSnapshot, PlayerView, TableView } from '../types';
 import { createSimulatedChain } from './chain';
 import type { SimulatedChain } from './chain';
 
@@ -68,6 +68,20 @@ export const startTestChain = async (options: TestChainOptions = {}): Promise<Te
   const chain = await createSimulatedChain({ clock, timer, ...options });
 
   return { chain, clock, timer };
+};
+
+/** Sets the fake clock to `ms`, fires the timer and waits for the snapshot of that tick. */
+export const tickAt = ({ chain, clock, timer }: TestChain, ms: number): Promise<ChainSnapshot> => {
+  const published = new Promise<ChainSnapshot>((resolve) => {
+    const stop = chain.subscribe((snapshot) => {
+      stop();
+      resolve(snapshot);
+    });
+  });
+  clock.set(ms);
+  timer.fire();
+
+  return published;
 };
 
 /** The view of the test table in the current snapshot. */

@@ -1,8 +1,10 @@
 import type { Clock, Timer } from '../clock';
 import { createSerialRunner } from '../serial';
 import type { SerialRunner } from '../serial';
-import type { ActionResult, ChainConnection, ChainSnapshot, OpenLogEntry, TableParamsInput, TestControls } from '../types';
+import type { ActionResult, ChainConnection, ChainSnapshot, OpenLogEntry, TableParamsInput, TableView, TestControls } from '../types';
 import { createPlayerActions } from './actions';
+import { createFaucets } from './faucet';
+import { createMaintainer } from './maintainer';
 import { createSetNextCards } from './next-cards';
 import { readSnapshot } from './snapshot';
 import { startSimulated } from './start';
@@ -42,16 +44,10 @@ const secondsOf = (ms: number): number => Math.floor(ms / 1e3);
 
 const TEST_TABLE_LABEL = 'Test table';
 
-// WIP not final: docs/specs/demo.md Chain connection, tracked in M3 — the open of a table and the faucets arrive in Tasks 8 and 9
+// WIP not final: docs/specs/demo.md Chain connection, tracked in M3 — the open of a table arrives in Task 9
 const NOT_BUILT: ActionResult = { ok: false, exitCode: -1, name: 'NotBuilt' };
-const notBuilt = (): Promise<ActionResult> => Promise.resolve(NOT_BUILT);
 const openNotBuilt = (opener: string, params: TableParamsInput): Promise<OpenLogEntry> =>
   Promise.resolve({ queryId: 0n, opener, params, result: NOT_BUILT });
-const testControlsNotBuilt: Omit<TestControls, 'moveChainTime' | 'setNextCards'> = {
-  faucetTon: notBuilt,
-  faucetDgs: notBuilt,
-  faucetMaintainer: notBuilt,
-};
 // WIP end: docs/specs/demo.md Chain connection
 
 /**
@@ -74,11 +70,18 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
   const tables = createTableRegistry(world);
   await tables.add(world.testTable, { label: TEST_TABLE_LABEL, isTestTable: true });
   const chainTime = createChainTime(world.blockchain, clock);
-  let current = await readSnapshot(world, chainTime.offset(), tables.views());
+  const maintainer = createMaintainer({ world, tables });
+  const views = (): readonly TableView[] =>
+    tables.views().map((view) => ({ ...view, lastTimeout: maintainer.lastTimeout(view.address) }));
+  const read = (): Promise<ChainSnapshot> =>
+    readSnapshot(world, chainTime.offset(), views(), maintainer.timeoutsSent());
+  let current = await read();
 
+  // Runs inside each serial job, after its transaction or its tick (demo.md, Simulated maintainer).
   const publish = async (): Promise<void> => {
+    await maintainer.check();
     await tables.refresh();
-    current = await readSnapshot(world, chainTime.offset(), tables.views());
+    current = await read();
     listeners.forEach((listener) => listener(current));
   };
   const context = { world, tables, run, publish };
@@ -104,7 +107,7 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
     ...createPlayerActions(context),
     openTable: openNotBuilt,
     testControls: {
-      ...testControlsNotBuilt,
+      ...createFaucets(context),
       setNextCards: createSetNextCards(context),
       moveChainTime: (seconds) =>
         run(async () => {

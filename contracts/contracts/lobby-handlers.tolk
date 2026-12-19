@@ -15,7 +15,7 @@ enum LobbyError {
 // The open minimum: 1.5 times the bound, rounded up to 0.01 TON (see fees.tolk). The bound is the
 // fees of the lobby step (it removes 4 expired pending opens and sends the deploy with the state
 // init) plus MIN_TON_INIT_TABLE, because the table rejects an InitTable with less TON.
-// covers the worst path (tests/lobby.test.tolk): 45334 gas, measured with Acton 1.2.1
+// covers the worst path (tests/lobby.test.tolk): 45053 gas, measured with Acton 1.2.1
 const MIN_TON_OPEN_TABLE: coins = ton("0.03")
 
 // The address of a GameTable with `config` and the initial state: the hash of its state init.
@@ -57,8 +57,9 @@ fun refuseOpen(opener: address, queryId: uint64, exitCode: int, received: coins)
 }
 
 // Reserves the balance from before the message. Sends the rest with the state init of a new
-// GameTable and the body InitTable. The deploy is bounceable, so a failed deploy comes back.
-fun deployTable(config: TableConfig, received: coins) {
+// GameTable and the body InitTable. `sendExcessesTo` is the opener, so the table returns the excess
+// of its wallet discovery to the opener. The deploy is bounceable, so a failed deploy comes back.
+fun deployTable(config: TableConfig, opener: address, received: coins) {
     reserveToncoinsOnBalance(
         excessReserve(contract.getOriginalBalance(), received),
         RESERVE_MODE_AT_MOST,
@@ -67,7 +68,7 @@ fun deployTable(config: TableConfig, received: coins) {
         bounce: BounceMode.Only256BitsOfBody,
         dest: { stateInit: { code: gameTableCompiledCode(), data: tableInitialRoot(config) } },
         value: 0,
-        body: InitTable {},
+        body: InitTable { sendExcessesTo: opener },
     });
     deploy.send(SEND_MODE_CARRY_ALL_BALANCE);
 }
@@ -93,7 +94,7 @@ fun handleOpenTable(in: LobbyInMessage, mutate storage: LobbyStorage) {
     };
     storage.addPendingOpen(lobbyTableAddress(config), pending);
     storage.nextTableIndex += 1;
-    deployTable(config, in.valueCoins);
+    deployTable(config, in.senderAddress, in.valueCoins);
 }
 
 // Reserves the balance from before the message. Sends the rest to the opener with

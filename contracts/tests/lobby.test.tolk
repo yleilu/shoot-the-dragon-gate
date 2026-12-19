@@ -162,6 +162,20 @@ get fun `test lobby#1 an open with exactly its minimum TON deploys a table that 
     expect(MIN_TON_OPEN_TABLE >= bound).toBeTrue();
 }
 
+// The lobby sets sendExcessesTo of the InitTable to the opener. So the ResponseWalletAddress of the
+// jetton master returns its excess to the opener, and the table sends the jetton master no message
+// other than the RequestWalletAddress.
+get fun `test table#3 the wallet reply of a table that the lobby opened returns one ReturnExcessesBack to the opener and no message to the jetton master`() {
+    val lobby = deployLobby(V010);
+    val result = openTable(lobby, opener(), validParams(), grams("1"));
+    val table = openedTable(lobby, validParams(), 0);
+    val minter = jettonMinter();
+    expect(result).toHaveSuccessfulTx<ResponseWalletAddress>({ to: table.address });
+    expect(excessReturnCount(result, table.address, opener().address)).toEqual(1);
+    expect(excessReturnCount(result, table.address, minter.address)).toEqual(0);
+    expect(internalMessageCount(result, table.address, minter.address, null)).toEqual(1);
+}
+
 get fun `test lobby#1 a message with an unknown opcode fails with 0xFFFF and changes nothing`() {
     val lobby = deployLobby(V010);
     val before = lobby.snapshot();

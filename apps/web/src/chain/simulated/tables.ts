@@ -5,7 +5,7 @@ import { errorName } from '@stdg/contracts-ts';
 import type { ActionResult, TableView } from '../types';
 import type { LoggedMessage } from './chain';
 import { decodeEvents } from './events';
-import { firstFailedTransaction, isExcessRefusal } from './start';
+import { firstFailedTransaction } from './start';
 import type { SimulatedWorld } from './start';
 import { foldEvents, openTableView, readTableView } from './table-view';
 import type { PlayerNames, TableIdentity } from './table-view';
@@ -83,7 +83,7 @@ export const createTableRegistry = (world: SimulatedWorld): TableRegistry => {
     send,
   }: LoggedSend): Promise<LoggedResult> => {
     const result = await send();
-    const failure = firstFailedTransaction(result, (transaction) => isExcessRefusal(transaction, world.minter.address));
+    const failure = firstFailedTransaction(result);
     log.push({ from, to: to.toRawString(), op, cards: cards ?? null, roundId: roundId ?? null, ok: failure === null });
     const outcome: ActionResult =
       failure === null ? { ok: true } : { ok: false, exitCode: failure.exitCode, name: errorName(failure.exitCode) };

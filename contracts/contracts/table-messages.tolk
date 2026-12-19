@@ -17,7 +17,10 @@ struct TableBouncedMessage {
     bouncedBody: slice
 }
 
-struct (0x2e0e02c5) InitTable {}
+// `sendExcessesTo` gets the excess TON of the wallet reply (contracts/table.md, Gas and fees).
+struct (0x2e0e02c5) InitTable {
+    sendExcessesTo: address
+}
 
 struct (0x885377e9) Join {}
 

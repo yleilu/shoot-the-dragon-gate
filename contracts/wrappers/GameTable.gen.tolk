@@ -55,12 +55,17 @@ fun GameTable.deploy(self, from: address, config: SendParams = {}): SendResultLi
     return net.send(from, genericMsg);
 }
 
-fun GameTable.sendInitTable(self, from: address, config: SendParams = {}): SendResultList {
+fun GameTable.sendInitTable(
+    self,
+    from: address,
+    sendExcessesTo: address,
+    config: SendParams = {},
+): SendResultList {
     val genericMsg = createMessage({
         bounce: config.bounce,
         value: config.value,
         dest: self.address,
-        body: InitTable {},
+        body: InitTable { sendExcessesTo },
     });
     return net.send(from, genericMsg);
 }

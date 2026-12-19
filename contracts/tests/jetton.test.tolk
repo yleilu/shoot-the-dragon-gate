@@ -49,7 +49,7 @@ get fun `test jetton#1 a second ResponseWalletAddress from the jetton master fai
 get fun `test jetton#1 an InitTable after the table wallet is set fails with 1602 and changes nothing`() {
     val table = deployTestTable({});
     val before = table.snapshot();
-    val body = InitTable {}.toCell();
+    val body = InitTable { sendExcessesTo: player(1).address }.toCell();
     val result = table.sendAny(player(1).address, body, { value: grams("1"), bounce: true });
     expect(result).toHaveFailedTx({ from: player(1).address, to: table.address, exitCode: 1602 });
     expect(result).toNotHaveTx<RequestWalletAddress>({ from: table.address });
@@ -70,7 +70,7 @@ get fun `test jetton#1 a ResponseWalletAddress with no wallet address sets nothi
     // A new InitTable asks again, and the reply sets the table wallet.
     val retry = table.sendAny(
         player(1).address,
-        InitTable {}.toCell(),
+        InitTable { sendExcessesTo: player(1).address }.toCell(),
         { value: grams("1"), bounce: true },
     );
     expect(retry).toHaveSuccessfulTx<ResponseWalletAddress>({ to: table.address });

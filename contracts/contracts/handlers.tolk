@@ -12,8 +12,9 @@ import "table-errors"
 import "table-messages"
 import "table-storage"
 
-// Checks in the order of table.md, Message checks. Then asks the jetton master for the table
-// wallet with the rest of the TON (contracts/jetton.md, Wallet discovery, step 2).
+// Checks in the order of table.md, Message checks. Stores the payer of the wallet reply, then asks
+// the jetton master for the table wallet with the rest of the TON (contracts/jetton.md, Wallet
+// discovery, step 2).
 fun handleInitTable(
     in: TableInMessage,
     mutate state: TableState,
@@ -22,11 +23,15 @@ fun handleInitTable(
 ) {
     assert (state.ledger.tableWallet == null) throw TableError.WalletKnown as int;
     requireTon(in, MIN_TON_INIT_TABLE);
+    val msg = InitTable.fromSlice(in.body);
+    state.ledger.initPayer = msg.sendExcessesTo;
     requestTableWallet(state.config.jettonMaster, in.valueCoins);
 }
 
 // Checks in the order of table.md, Message checks. Stores the table wallet of the reply
-// (contracts/jetton.md, Wallet discovery, step 4). The payer is the jetton master.
+// (contracts/jetton.md, Wallet discovery, step 4). The payer is initPayer, not the jetton master,
+// which refuses ReturnExcessesBack. With no accepted InitTable, the reply has no payer, so its TON
+// stays in the table.
 fun handleResponseWalletAddress(
     in: TableInMessage,
     mutate state: TableState,
@@ -40,7 +45,10 @@ fun handleResponseWalletAddress(
         state.ledger.tableWallet = msg.jettonWalletAddress;
         emitTableWalletSet(msg.jettonWalletAddress);
     }
-    returnExcess(in.senderAddress, in.valueCoins);
+    val payer = state.ledger.initPayer;
+    if (payer != null) {
+        returnExcess(payer, in.valueCoins);
+    }
 }
 
 // Checks in the order of table.md, Message checks. A null table wallet also fails the check.

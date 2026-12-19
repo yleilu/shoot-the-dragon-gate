@@ -22,7 +22,11 @@ const V010: Version = {
 // The bounce of the InitTable deploy that the lobby sent to the table at `tableIndex`.
 fun bounceOfDeploy(lobby: GameLobby, tableIndex: int): SendResultList {
     val table = openedTable(lobby, validParams(), tableIndex);
-    return deliverBounce(lobby, table.address, InitTable {}.toCell());
+    return deliverBounce(
+        lobby,
+        table.address,
+        InitTable { sendExcessesTo: opener().address }.toCell(),
+    );
 }
 
 // The one out message of the lobby in the bounce transaction `result`: a TableDeployBounced to
@@ -87,7 +91,11 @@ get fun `test lobby#1 a bounce from an address with no pending open changes noth
     openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
     val before = lobby.snapshot();
     val orderBefore = openOrderOf(lobby);
-    val result = deliverBounce(lobby, testing.treasury("stranger").address, InitTable {}.toCell());
+    val result = deliverBounce(
+        lobby,
+        testing.treasury("stranger").address,
+        InitTable { sendExcessesTo: opener().address }.toCell(),
+    );
     expect(result).toHaveSuccessfulTx({ to: lobby.address });
     expect(result.at(0).outMessages.size()).toEqual(0);
     expect(lobby.snapshot()).toEqual(before);

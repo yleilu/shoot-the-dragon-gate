@@ -14,6 +14,7 @@ struct InFlightWithdraw {
 
 struct Ledger {
     tableWallet: address?         // null until the jetton master replies
+    initPayer: address?           // the payer of the last accepted InitTable, null before the first
     balances: map<address, coins> // holds only balances above 0
     pot: coins
     acceptedTotal: coins          // sum of all accepted deposits
@@ -110,6 +111,7 @@ fun TableState.initial(config: TableConfig): TableState {
         config: config,
         ledger: {
             tableWallet: null,
+            initPayer: null,
             balances: createEmptyMap<address, coins>(),
             pot: 0,
             acceptedTotal: 0,

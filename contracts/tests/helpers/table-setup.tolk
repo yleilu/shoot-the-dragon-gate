@@ -76,13 +76,13 @@ fun deployJetton(): JettonMinter {
 }
 
 // The deploy message of the lobby: the deploy data, with InitTable as the body
-// (contracts/jetton.md, Wallet discovery).
+// (contracts/jetton.md, Wallet discovery). The maintainer sends it and gets the excess.
 fun sendDeployWithInit(stateInit: ContractState): SendResultList {
     val deploy = createMessage({
         bounce: false,
         value: grams("1"),
         dest: { workchain: BASECHAIN, stateInit: stateInit },
-        body: InitTable {},
+        body: InitTable { sendExcessesTo: maintainer().address },
     });
     return net.send(maintainer().address, deploy);
 }
@@ -177,6 +177,21 @@ fun deployTableWithNoWallet(): TestGameTable {
         table.deploy(maintainer().address, { value: grams("1") }),
     ).toHaveSuccessfulTx({ to: table.address });
     return table;
+}
+
+// `from` sends an InitTable with `sendExcessesTo` to `table` in one transaction. The
+// RequestWalletAddress to the jetton master stays undelivered, so no reply comes.
+fun sendInitTableUndelivered(table: TestGameTable, from: address, sendExcessesTo: address) {
+    val init = createMessage({
+        bounce: true,
+        value: grams("1"),
+        dest: table.address,
+        body: InitTable { sendExcessesTo: sendExcessesTo },
+    });
+    val sent: SendResultList = BigArray<SendResult>.createFromArray(
+        [testing.processSingleTraceStep(from, init)],
+    );
+    expect(sent).toHaveSuccessfulTx<InitTable>({ to: table.address });
 }
 
 // The reply of the jetton master to the wallet request of a table.
@@ -347,6 +362,43 @@ fun eventIdsOf(result: SendResultList, from: address): array<int> {
         txIndex += 1;
     }
     return ids;
+}
+
+// The number of internal messages that `from` sent to `to` in `result`. With `opcode`, only the
+// messages whose body starts with that opcode count.
+fun internalMessageCount(result: SendResultList, from: address, to: address, opcode: int?): int {
+    var count = 0;
+    var txIndex = 0;
+    while (txIndex < result.size()) {
+        val out = result.at(txIndex).outMessages;
+        var index = 0;
+        while (index < out.size()) {
+            val message = out.atCell(index);
+            if (message.beginParse().preloadUint(1) == 0) {
+                val sent = (message as Cell<TlbMessageRelaxedGeneric>).load();
+                val sentOpcode = sent.loadOpcode();
+                if (
+                    sent.info.src == from && sent.info.dest == to &&
+                    (opcode == null || (sentOpcode != null && sentOpcode == opcode))
+                ) {
+                    count += 1;
+                }
+            }
+            index += 1;
+        }
+        txIndex += 1;
+    }
+    return count;
+}
+
+// The number of ReturnExcessesBack messages that `from` sent to `to` in `result`.
+fun excessReturnCount(result: SendResultList, from: address, to: address): int {
+    return internalMessageCount(
+        result,
+        from,
+        to,
+        reflect.serializationPrefixOf<ReturnExcessesBack>().0,
+    );
 }
 
 // The bodies of all events T that `from` sent, in the order of `eventIdsOf`.

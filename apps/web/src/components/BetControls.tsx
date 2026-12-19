@@ -26,7 +26,7 @@ const segmentClass = 'flex flex-col items-center justify-center gap-1 leading-no
 /**
  * The bet controls of the on-turn card (demo.md *On-turn card*, *Bet amount*): the quick strip,
  * the buttons − and +, and the slider from Min to Max. A quick step above the max bet is
- * disabled. − stops at 0, and + has no upper stop (plan ruling 13), so the table checks each bet.
+ * disabled. − stops at 0, and + has no upper stop, so the table checks each bet.
  */
 export const BetControls = ({ blind, pot, max, bet, locked, onBet }: BetControlsProps): React.JSX.Element => {
   const steps = quickSteps(pot, blind, max);

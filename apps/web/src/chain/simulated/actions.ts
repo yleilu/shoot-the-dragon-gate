@@ -46,7 +46,7 @@ const CHOICES: Readonly<Record<Choice, bigint>> = { high: testGameTable.Choice.H
 
 /**
  * Creates the player actions. Each runs on the serial runner, sends from the wallet of the player
- * with the TON of plan ruling 5, logs the message and gives the result of ruling 15. A table whose
+ * with the minimum TON of the message, logs the message and gives an `ActionResult`. A table whose
  * MAJOR.MINOR differs from the console gets no message (`versioning.md` *Checks of the web client*).
  *
  * @param context - The world, the table registry, the serial runner and the publish step.

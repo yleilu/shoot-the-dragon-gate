@@ -15,7 +15,7 @@ if (root === null) {
   throw new Error('The page has no root element');
 }
 
-// A test sets a smaller maintainer start funding with ?maintainerTon= (plan ruling 6).
+// A test sets a smaller maintainer start funding with ?maintainerTon= (demo.md *Chain connection*).
 const maintainerTonText = new URLSearchParams(window.location.search).get('maintainerTon');
 const maintainerTon = maintainerTonText === null ? null : parseTon(maintainerTonText);
 

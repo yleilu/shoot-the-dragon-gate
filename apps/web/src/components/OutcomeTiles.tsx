@@ -31,7 +31,7 @@ const betsOf = (tile: TileKind, choice: Choice): bigint => {
   }
 };
 
-// The tile text uses the minus sign U+2212 (plan *UI contract*).
+// The tile text uses the minus sign U+2212, not a hyphen.
 const tileMoney = (amount: bigint): string => {
   if (amount > 0n) {
     return `+${formatDgs(amount)}`;

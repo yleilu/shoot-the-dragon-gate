@@ -1,7 +1,7 @@
 import type { TestControls } from '@/chain/types';
 import { Button } from '@/components/ui/button';
 
-// The amounts of the chain time control (plan ruling 8).
+// The amounts of the chain time control (demo.md *Test controls*).
 const STEPS_S = [10, 60] as const;
 
 interface ChainTimeControlProps {

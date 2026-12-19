@@ -19,8 +19,8 @@ export interface Maintainer {
 
 /**
  * Creates the simulated maintainer. It is the only sender from the maintainer wallet, and this file
- * is the only file that builds a Timeout (plan ruling 9). A failed Timeout leaves the last Timeout
- * unchanged, and the next check sends it again (ruling 16).
+ * is the only file that builds a Timeout (demo.md *Simulated maintainer*). A failed Timeout leaves
+ * the last Timeout unchanged, and the next check sends it again.
  *
  * @param context - The world with the maintainer wallet, and the table registry.
  */

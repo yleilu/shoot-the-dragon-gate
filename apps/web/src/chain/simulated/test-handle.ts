@@ -1,7 +1,7 @@
 import type { ActionResult, ChainSnapshot } from '../types';
 import type { LoggedMessage, SimulatedChain } from './chain';
 
-/** The read handle of the browser tests (plan ruling 7). It has no access to the maintainer wallet. */
+/** The read handle of the browser tests (demo.md *Test controls*). It has no access to the maintainer wallet. */
 export interface SimulatedTestHandle {
   readonly messageLog: () => readonly LoggedMessage[];
   readonly chainTime: () => ChainSnapshot['chainTime'];

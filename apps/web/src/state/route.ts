@@ -1,4 +1,4 @@
-/** The page that the hash of the URL names (plan ruling 10). */
+/** The page that the hash of the URL names (`#/` is the lobby, `#/table/<address>` is a table). */
 export type Route = { readonly page: 'lobby' } | { readonly page: 'table'; readonly table: string };
 
 const TABLE_PREFIX = '#/table/';

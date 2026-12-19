@@ -9,14 +9,14 @@ import { mintDgs } from './jetton';
 
 export const PLAYER_NAMES = ['Alice', 'Bob', 'Carol', 'Dave', 'Erin'] as const;
 
-// Start funding (demo.md, Chain connection, and the plan rulings 3 and 4).
+// Start funding (demo.md *Chain connection*).
 const OPERATOR_TON = 1_000_000n * UNIT;
 const MAINTAINER_TON = UNIT;
 const PLAYER_TON = 10n * UNIT;
 const PLAYER_DGS = 200n * UNIT;
 const DEPLOY_TON = UNIT;
 
-// The test table config (ruling 3). The lobby never reaches this table index.
+// The test table config (demo.md *Chain connection*). The lobby never reaches this table index.
 const TEST_TABLE_INDEX = 2n ** 64n - 1n;
 const TEST_TABLE_PARAMS = { blind: UNIT, turnTime: 30n, deckCount: 1n, minPlayers: 2n, maxSeats: 6n } as const;
 const CARD_VALUES = 52;

@@ -30,7 +30,7 @@ export interface TableSend extends LoggedSend {
   readonly table: string;
 }
 
-/** The transactions of one logged message and the result of ruling 15. */
+/** The transactions of one logged message and the `ActionResult`. */
 export interface LoggedResult {
   readonly result: SendMessageResult;
   readonly outcome: ActionResult;
@@ -42,11 +42,11 @@ export interface TableRegistry {
   readonly view: (table: string) => TableView;
   readonly contract: (table: string) => SandboxContract<TestGameTable>;
   readonly views: () => readonly TableView[];
-  /** Sends one message, logs it, folds the events of the table and gives the result of ruling 15. */
+  /** Sends one message, logs it, folds the events of the table and gives an `ActionResult`. */
   readonly send: (message: TableSend) => Promise<ActionResult>;
-  /** Sends one message that no table event follows, logs it and gives the result of ruling 15. */
+  /** Sends one message that no table event follows, logs it and gives an `ActionResult`. */
   readonly sendOther: (message: LoggedSend) => Promise<ActionResult>;
-  /** Sends one message and logs it. Gives the transactions and the result of ruling 15. */
+  /** Sends one message and logs it. Gives the transactions and the `ActionResult`. */
   readonly sendLogged: (message: LoggedSend) => Promise<LoggedResult>;
   /** Reads the getter parts of each table view. */
   readonly refresh: () => Promise<void>;

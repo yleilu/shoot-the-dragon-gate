@@ -1,7 +1,7 @@
 import type { MaintainerState, TableView } from '@/chain/types';
 
 /**
- * The next action for the tester, from the first rule that matches (plan ruling 17).
+ * The next action for the tester, from the first rule that matches (demo.md *Round area*, **Next step line**).
  *
  * @param table - The table of the page.
  * @param chainTime - The chain time in Unix seconds.

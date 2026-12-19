@@ -4,7 +4,17 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, test } from 'bun:test';
 
-import { checkCoverage, readCoverage, readMergedCoverage, reportPaths } from './coverage';
+import {
+  checkContractCoverage,
+  checkCoverage,
+  contractCoverageLog,
+  GAME_CONTRACT_NAMES,
+  gameContractFiles,
+  readContractCoverage,
+  readCoverage,
+  readMergedCoverage,
+  reportPaths
+} from './coverage';
 
 const REPO_ROOT = '/repo';
 
@@ -66,4 +76,55 @@ test('testing#5 the coverage check reads each text report of a directory', () =>
   expect(paths).toContain(join(dir, 'merge-a.txt'));
   expect(paths).toContain(join(dir, 'merge-b.txt'));
   expect(reportPaths([join(dir, 'full.txt')])).toEqual([join(dir, 'full.txt')]);
+});
+
+// The repository root of the fixture import closure: GameTable, TestGameTable and GameLobby each
+// import shared.tolk. Only TestGameTable imports test-only.tolk. GameTable also imports a jetton file.
+const CLOSURE_ROOT = fileURLToPath(new URL('../fixtures/coverage-closure', import.meta.url));
+
+const fixtureContracts = () => GAME_CONTRACT_NAMES.map((name) => ({ name, files: gameContractFiles(CLOSURE_ROOT, name) }));
+
+test('testing#5 on a fixture import closure each game contract holds its contract file and the files it imports in contracts/contracts', () => {
+  expect(fixtureContracts()).toEqual([
+    { name: 'GameTable', files: ['contracts/contracts/GameTable.tolk', 'contracts/contracts/shared.tolk'] },
+    {
+      name: 'TestGameTable',
+      files: ['contracts/contracts/TestGameTable.tolk', 'contracts/contracts/shared.tolk', 'contracts/contracts/test-only.tolk']
+    },
+    { name: 'GameLobby', files: ['contracts/contracts/GameLobby.tolk', 'contracts/contracts/shared.tolk'] }
+  ]);
+});
+
+test('testing#5 the coverage check counts a shared module in each contract that imports it and a TestGameTable-only file in no other contract', () => {
+  const results = readContractCoverage([readFixture('per-contract.txt')], REPO_ROOT, fixtureContracts());
+  expect(results).toEqual([
+    { name: 'GameTable', coverage: { lines: { hit: 6, total: 6 }, branches: { hit: 10, total: 10 } } },
+    { name: 'TestGameTable', coverage: { lines: { hit: 4, total: 4 }, branches: { hit: 3, total: 4 } } },
+    { name: 'GameLobby', coverage: { lines: { hit: 3, total: 3 }, branches: { hit: 4, total: 4 } } }
+  ]);
+});
+
+test('testing#5 the coverage check fails and names the contract when the merged total passes but one game contract has a branch coverage below 90%', () => {
+  const texts = [readFixture('per-contract.txt')];
+  const merged = readMergedCoverage(texts, REPO_ROOT);
+  expect(merged).toEqual({ lines: { hit: 9, total: 9 }, branches: { hit: 13, total: 14 } });
+  expect(checkCoverage(merged)).toEqual([]);
+  const results = readContractCoverage(texts, REPO_ROOT, fixtureContracts());
+  expect(checkContractCoverage(results)).toEqual(['TestGameTable: Branch coverage is 75.0%, below 90%']);
+});
+
+test('testing#5 the coverage check passes when each game contract has 100% line coverage and at least 90% branch coverage', () => {
+  const results = readContractCoverage([readFixture('per-contract.txt')], REPO_ROOT, [
+    { name: 'GameTable', files: ['contracts/contracts/GameTable.tolk', 'contracts/contracts/shared.tolk'] }
+  ]);
+  expect(checkContractCoverage(results)).toEqual([]);
+});
+
+test('testing#5 the coverage check reports the line coverage and the branch coverage of each game contract', () => {
+  const results = readContractCoverage([readFixture('per-contract.txt')], REPO_ROOT, fixtureContracts());
+  expect(contractCoverageLog(results)).toEqual([
+    'GameTable: lines 6/6 (100.00%), branches 10/10 (100.00%)',
+    'TestGameTable: lines 4/4 (100.00%), branches 3/4 (75.00%)',
+    'GameLobby: lines 3/3 (100.00%), branches 4/4 (100.00%)'
+  ]);
 });

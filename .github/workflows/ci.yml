@@ -50,12 +50,17 @@ jobs:
       - run: acton test --coverage --coverage-format text
       - run: bun run coverage-check contracts/coverage.txt
         working-directory: .
-      - run: acton test --mutate --mutate-contract GameTable --mutation-levels critical,major --mutation-session-id ci-gametable
-      - run: bun run mutation-report --gate --contract-file contracts/contracts/GameTable.tolk contracts/build/mutation-sessions/ci-gametable.jsonl
+      - run: acton test --mutate --mutate-contract GameTable --mutation-levels critical,major --mutation-workers 3 --mutation-timeout 300 --mutation-session-id ci-gametable
+      - if: ${{ !cancelled() }}
+        run: bun run mutation-report --gate --contract-file contracts/contracts/GameTable.tolk contracts/build/mutation-sessions/ci-gametable.jsonl
         working-directory: .
-      - run: acton test --mutate --mutate-contract TestGameTable --mutation-levels critical,major --mutation-session-id ci-testgametable
-      - run: bun run mutation-report --gate --contract-file contracts/contracts/TestGameTable.tolk contracts/build/mutation-sessions/ci-testgametable.jsonl
+      - if: ${{ !cancelled() }}
+        run: acton test --mutate --mutate-contract TestGameTable --mutation-levels critical,major --mutation-workers 3 --mutation-timeout 300 --mutation-session-id ci-testgametable
+      - if: ${{ !cancelled() }}
+        run: bun run mutation-report --gate --contract-file contracts/contracts/TestGameTable.tolk contracts/build/mutation-sessions/ci-testgametable.jsonl
         working-directory: .
-      - run: acton test --mutate --mutate-contract GameLobby --mutation-levels critical,major --mutation-session-id ci-gamelobby
-      - run: bun run mutation-report --gate --contract-file contracts/contracts/GameLobby.tolk contracts/build/mutation-sessions/ci-gamelobby.jsonl
+      - if: ${{ !cancelled() }}
+        run: acton test --mutate --mutate-contract GameLobby --mutation-levels critical,major --mutation-workers 3 --mutation-timeout 300 --mutation-session-id ci-gamelobby
+      - if: ${{ !cancelled() }}
+        run: bun run mutation-report --gate --contract-file contracts/contracts/GameLobby.tolk contracts/build/mutation-sessions/ci-gamelobby.jsonl
         working-directory: .

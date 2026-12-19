@@ -212,7 +212,7 @@ test('demo#8 case 15: under the waiting overlay, Pass and Shoot of the expired t
 });
 
 test('demo#8 case 15: the waiting overlay makes a covered adjacent-gates card inert', async ({ page }) => {
-  // Bob gets adjacent gates, so the adjacent-gates card waits while the turn of Alice expires. No Timeout comes.
+  // Bob gets adjacent gates, so the adjacent-gates card waits while the next turn expires. No Timeout comes.
   await openTestTable(page, { maintainerTon: '0.05' });
   await deposit(page, 'Bob', '50');
   await deposit(page, 'Alice', '50');
@@ -225,7 +225,9 @@ test('demo#8 case 15: the waiting overlay makes a covered adjacent-gates card in
 
   await tick(page, TURN_SECONDS + 1);
 
-  await expect(page.getByTestId('timeout-overlay')).toContainText("Alice's turn is expired.");
+  // The next round has gates from random(), so the turn of Alice or, after adjacent gates, of Bob expires.
+  await expect(page.getByTestId('timeout-overlay')).toContainText(/^⚠ (Alice|Bob)'s turn is expired\./);
+  await expect(notice).toBeVisible();
   expect(await takesFocus(notice)).toBe(false);
 });
 

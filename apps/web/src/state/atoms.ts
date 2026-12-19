@@ -1,6 +1,6 @@
 import { atom, createStore } from 'jotai';
 import type { Atom, PrimitiveAtom, Store, WritableAtom } from 'jotai';
-import type { ChainConnection, ChainSnapshot } from '@/chain/types';
+import type { ChainConnection, ChainSnapshot, Choice } from '@/chain/types';
 import { parseRoute, routeHash } from './route';
 import type { Route } from './route';
 
@@ -54,6 +54,50 @@ export const routeAtom: WritableAtom<Route, [Route], void> = atom(
 
 /** The last round id that the tester acknowledged on the on-turn card, for each table address. */
 export const ackAtom: PrimitiveAtom<ReadonlyMap<string, bigint>> = atom<ReadonlyMap<string, bigint>>(new Map());
+
+/** The bet and the High or Low choice of the on-turn card of a table. */
+export interface TurnInput {
+  readonly bet: bigint;
+  readonly choice: Choice;
+}
+
+const turnInputAtoms = new Map<string, WritableAtom<TurnInput, [TurnInput], void>>();
+
+const createTurnInputAtom = (table: string): WritableAtom<TurnInput, [TurnInput], void> => {
+  // `null` until the first write: the input then follows the blind of the table.
+  const writtenAtom = atom<TurnInput | null>(null);
+
+  return atom(
+    (get) => {
+      const written = get(writtenAtom);
+      if (written !== null) {
+        return written;
+      }
+      const view = get(snapshotAtom).tables.find(({ address }) => address === table);
+
+      return { bet: view === undefined ? 0n : view.config.blind, choice: 'high' };
+    },
+    (_get, set, input: TurnInput) => set(writtenAtom, input),
+  );
+};
+
+/**
+ * The turn input of a table, one atom for each table address. It starts at the blind of the
+ * table with the choice High. The Shoot of a player row sends it.
+ *
+ * @param table - The raw address of the table.
+ * @returns The same atom for each call with the same address.
+ */
+export const turnInputAtom = (table: string): WritableAtom<TurnInput, [TurnInput], void> => {
+  const known = turnInputAtoms.get(table);
+  if (known !== undefined) {
+    return known;
+  }
+  const created = createTurnInputAtom(table);
+  turnInputAtoms.set(table, created);
+
+  return created;
+};
 
 /** Creates the Jotai store of the page with its chain connection. */
 export const createAppStore = (chain: ChainConnection): Store => {

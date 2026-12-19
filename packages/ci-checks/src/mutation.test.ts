@@ -40,6 +40,10 @@ test('testing#5 the mutation report fails when a count is missing', () => {
   expect(() => readMutationSession(readFixture('missing-count.jsonl'))).toThrow('survived');
 });
 
+test('testing#5 the mutation report fails when a count is null', () => {
+  expect(() => readMutationSession(readFixture('null-count.jsonl'))).toThrow('survived');
+});
+
 test('testing#5 the mutation report fails on a session with 0 mutants', () => {
   expect(() => readMutationSession(readFixture('zero-mutants.jsonl'))).toThrow('0 mutants');
 });

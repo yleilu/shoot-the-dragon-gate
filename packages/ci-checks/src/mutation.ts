@@ -31,9 +31,10 @@ const MIN_KILLED_PERCENT = 90;
 interface SessionLine {
   readonly event?: string;
   readonly contract_id?: string;
-  readonly killed?: number;
-  readonly survived?: number;
-  readonly timed_out?: number;
+  // JSON can hold null or a string here, so the reader checks the type of each count.
+  readonly killed?: unknown;
+  readonly survived?: unknown;
+  readonly timed_out?: unknown;
   readonly record?: Partial<MutantRecord>;
 }
 
@@ -67,8 +68,8 @@ export const readMutationSession = (
   }
 
   const { killed, survived, timed_out: timedOut } = finished;
-  if (killed === undefined || survived === undefined || timedOut === undefined) {
-    throw new Error('The session_finished line lacks a count: killed, survived and timed_out must all be present');
+  if (typeof killed !== 'number' || typeof survived !== 'number' || typeof timedOut !== 'number') {
+    throw new Error('The session_finished line lacks a count: killed, survived and timed_out must all be numbers');
   }
 
   const excluded = lines

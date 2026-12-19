@@ -21,7 +21,7 @@ This spec sets the rules of one round: the gate cards, the bet, the hit card, th
 
 ### Intent
 1. When the two gate cards have adjacent ranks (for example 5 and 6), the round must have no move, and the turn must pass to the next player. The ace and the king are not adjacent.
-2. When the gate ranks differ, a hit card with a rank between them must win 1× the bet from the pot. A hit card with a rank outside them must lose 1× the bet to the pot. A hit card with the rank of a gate card (it hits a post) must lose 2× the bet.
+2. When the gate ranks differ, a hit card with a rank between them must win 1× the bet from the pot. A hit card with a rank outside them must lose 1× the bet to the pot. A hit card with the rank of a gate card (it lands on a post) must lose 2× the bet.
 3. When the gate ranks are equal, the player must choose high or low. A correct choice must win 1× the bet. A wrong choice must lose 1× the bet. A hit card of the same rank must lose 3× the bet.
 4. A bet must be at least one blind and at most the pot. The player balance must cover the worst loss: 2× the bet, or 3× the bet when the gate ranks are equal.
 5. The player on turn can send Pass (do not shoot). A Pass must move no money. The pot blind that the player paid for the current pot is the only cost.

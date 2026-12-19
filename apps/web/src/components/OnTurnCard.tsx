@@ -8,7 +8,7 @@ import { OutcomeTiles } from '@/components/OutcomeTiles';
 import { TimeoutOverlay } from '@/components/TimeoutOverlay';
 import { Button } from '@/components/ui/button';
 import { maxBet } from '@/game/bet';
-import { overlayState } from '@/game/card-wait';
+import { overlayNextPlayer, overlayState } from '@/game/card-wait';
 import { rankOf } from '@/game/cards';
 import { formatDgs } from '@/game/format';
 import { chainAtom, turnInputAtom } from '@/state/atoms';
@@ -177,7 +177,7 @@ export const OnTurnCard = ({ table, snapshot, notice, onAcknowledge }: OnTurnCar
           state={overlay}
           player={overlayPlayer()}
           seatRemoved={overlay === 'timedOut' && notice !== null && notice.seatRemoved}
-          nextPlayer={turn === null ? null : turn.player}
+          nextPlayer={notice === null ? null : overlayNextPlayer(table.history, notice, turn)}
           onNext={acknowledge}
         />
       )}

@@ -21,7 +21,6 @@ const TEST_TABLE_INDEX = 2n ** 64n - 1n;
 const TEST_TABLE_PARAMS = { blind: UNIT, turnTime: 30n, deckCount: 1n, minPlayers: 2n, maxSeats: 6n } as const;
 const CARD_VALUES = 52;
 const COUNT_BITS = 4n;
-const OP_BITS = 32;
 
 export interface SimulatedPlayer {
   readonly name: string;
@@ -74,40 +73,15 @@ const failureOf = (transaction: Transaction): FailedTransaction | null => {
 };
 
 /**
- * True for the refusal of the jetton master: a table returns the excess of the wallet reply to the
- * jetton master with ReturnExcessesBack, and the jetton master fails it with 0xFFFF. The message does
- * not bounce, so the refusal changes no state of a table or a player.
- */
-export const isExcessRefusal = (transaction: Transaction, minter: Address): boolean => {
-  const { inMessage } = transaction;
-  if (inMessage === undefined || inMessage === null || !isTo(inMessage, minter)) {
-    return false;
-  }
-  const body = inMessage.body.beginParse();
-
-  return body.remainingBits >= OP_BITS && body.loadUint(OP_BITS) === testGameTable.ReturnExcessesBack.PREFIX;
-};
-
-/**
  * The exit code of the first failed transaction of a message chain, or `null` when each succeeded.
  *
  * @param result - The result of the send.
- * @param ignore - Returns true for a failed transaction that does not count.
  */
-export const firstFailedTransaction = (
-  result: SendMessageResult,
-  ignore: (transaction: Transaction) => boolean = () => false,
-): FailedTransaction | null =>
-  result.transactions
-    .filter((transaction) => !ignore(transaction))
-    .reduce<FailedTransaction | null>((found, transaction) => found ?? failureOf(transaction), null);
+export const firstFailedTransaction = (result: SendMessageResult): FailedTransaction | null =>
+  result.transactions.reduce<FailedTransaction | null>((found, transaction) => found ?? failureOf(transaction), null);
 
-const expectSuccess = (
-  step: string,
-  result: SendMessageResult,
-  ignore?: (transaction: Transaction) => boolean,
-): void => {
-  const failure = firstFailedTransaction(result, ignore);
+const expectSuccess = (step: string, result: SendMessageResult): void => {
+  const failure = firstFailedTransaction(result);
   if (failure !== null) {
     throw new Error(`The start step "${step}" failed with exit code ${failure.exitCode}`);
   }
@@ -131,6 +105,7 @@ const testTableStorage = (
   ledger: {
     ref: testGameTable.Ledger.create({
       tableWallet: null,
+      initPayer: null,
       balances: Dictionary.empty(),
       pot: 0n,
       acceptedTotal: 0n,
@@ -211,8 +186,9 @@ export const startSimulated = async (options: StartOptions): Promise<SimulatedWo
   const testTable = blockchain.openContract(
     TestGameTable.fromStorage(testTableStorage(config), { overrideContractCode: contractCode('TestGameTable') }),
   );
-  const init = await testTable.sendInitTable(operator.getSender(), DEPLOY_TON, {});
-  expectSuccess('deploy the test table', init, (transaction) => isExcessRefusal(transaction, minter.address));
+  // The table returns the excess of its wallet reply to the operator (contracts/table.md, Gas and fees).
+  const init = await testTable.sendInitTable(operator.getSender(), DEPLOY_TON, { sendExcessesTo: operator.address });
+  expectSuccess('deploy the test table', init);
   if ((await testTable.getTableWallet()) === null) {
     throw new Error('The test table has no table wallet after the start');
   }

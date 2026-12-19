@@ -8,23 +8,23 @@ import "table-messages"
 // fees use 66.667 nanoton per gas (config parameter 21) when the emulator charges less. A gas test
 // in the file of each comment checks each bound.
 
-// covers the worst path (tests/table-fees.test.tolk): 289215 gas, measured with Acton 1.2.1
+// covers the worst path (tests/table-fees.test.tolk): 289608 gas, measured with Acton 1.2.1
 const MIN_TON_JOIN: coins = ton("0.06")
-// covers the worst path (tests/table-fees.test.tolk): 299307 gas, measured with Acton 1.2.1
+// covers the worst path (tests/table-fees.test.tolk): 299574 gas, measured with Acton 1.2.1
 const MIN_TON_LEAVE: coins = ton("0.06")
-// covers the worst path (tests/table-fees.test.tolk): 362402 gas, measured with Acton 1.2.1
+// covers the worst path (tests/table-fees.test.tolk): 362796 gas, measured with Acton 1.2.1
 const MIN_TON_SHOOT: coins = ton("0.07")
-// covers the worst path (tests/table-fees.test.tolk): 308051 gas, measured with Acton 1.2.1
+// covers the worst path (tests/table-fees.test.tolk): 308318 gas, measured with Acton 1.2.1
 const MIN_TON_PASS: coins = ton("0.06")
-// covers the worst path (tests/table-fees.test.tolk): 292856 gas, measured with Acton 1.2.1
+// covers the worst path (tests/table-fees.test.tolk): 293249 gas, measured with Acton 1.2.1
 const MIN_TON_TIMEOUT: coins = ton("0.06")
 // Also covers the reply of the jetton master and the ResponseWalletAddress of the table, with the
 // forward fees of both messages (contracts/jetton.md, Wallet discovery).
-// covers the worst path (tests/table-fees-jetton.test.tolk): 57339 gas, measured with Acton 1.2.1
+// covers the worst path (tests/table-fees-jetton.test.tolk): 57893 gas, measured with Acton 1.2.1
 const MIN_TON_INIT_TABLE: coins = ton("0.01")
 // Also covers both steps of the jetton transfer and both forward fees (contracts/jetton.md,
 // Withdraw TON).
-// covers the worst path (tests/jetton.test.tolk): 58197 gas, measured with Acton 1.2.1
+// covers the worst path (tests/jetton.test.tolk): 58370 gas, measured with Acton 1.2.1
 const MIN_TON_WITHDRAW: coins = ton("0.01")
 
 // Throws 1100 NotEnoughTon when the message carries less than `minimum`.

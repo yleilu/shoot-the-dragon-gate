@@ -35,6 +35,8 @@ interface TurnBodyProps extends OnTurnCardProps {
   /** The reaction to the last action of the card. It stays until the next action of the card. */
   readonly reaction: Reaction | null;
   readonly onAct: CardAct;
+  /** True while the Timeout overlay covers the turn: only Pass, Shoot and their reaction stay reachable. */
+  readonly covered: boolean;
 }
 
 const Readout = ({ label, testId, value }: { readonly label: string; readonly testId: string; readonly value: string }): React.JSX.Element => (
@@ -46,7 +48,7 @@ const Readout = ({ label, testId, value }: { readonly label: string; readonly te
   </span>
 );
 
-const TurnBody = ({ table, snapshot, turn, reaction, onAct }: TurnBodyProps): React.JSX.Element => {
+const TurnBody = ({ table, snapshot, turn, reaction, onAct, covered }: TurnBodyProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const [{ bet, choice }, setInput] = useAtom(turnInputAtom(table.address));
   // The round id of this turn screen. Shoot and Pass carry it (demo.md *Console refusals*, kind 3).
@@ -61,7 +63,7 @@ const TurnBody = ({ table, snapshot, turn, reaction, onAct }: TurnBodyProps): Re
 
   return (
     <>
-      <header className="flex items-center gap-2.5 border-b px-[18px] py-3.5">
+      <header inert={covered} className="flex items-center gap-2.5 border-b px-[18px] py-3.5">
         <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-lg bg-[#d4d4d8] text-sm font-bold text-[#18181b]">
           {turn.player.slice(0, 1)}
         </span>
@@ -76,28 +78,30 @@ const TurnBody = ({ table, snapshot, turn, reaction, onAct }: TurnBodyProps): Re
         </span>
       </header>
       <div className="flex flex-auto flex-col gap-3.5 px-[18px] py-4">
-        <div className="flex justify-between font-mono text-xs text-muted-foreground">
-          <Readout label="Balance" testId="readout-balance" value={formatDgs(balance)} />
-          <Readout label="Pot" testId="readout-pot" value={formatDgs(pot)} />
-          <Readout label="Wallet" testId="readout-wallet" value={player === undefined ? '—' : formatDgs(player.dgs)} />
-        </div>
-        <BetControls
-          blind={config.blind}
-          pot={pot}
-          max={max}
-          bet={bet}
-          locked={locked}
-          onBet={(amount) => setInput({ bet: amount, choice })}
-        />
-        {equalGates ? (
-          <ChoicePicker
-            gateRank={rankOf(turn.gate1)}
-            choice={choice}
+        <div inert={covered} className="contents">
+          <div className="flex justify-between font-mono text-xs text-muted-foreground">
+            <Readout label="Balance" testId="readout-balance" value={formatDgs(balance)} />
+            <Readout label="Pot" testId="readout-pot" value={formatDgs(pot)} />
+            <Readout label="Wallet" testId="readout-wallet" value={player === undefined ? '—' : formatDgs(player.dgs)} />
+          </div>
+          <BetControls
+            blind={config.blind}
+            pot={pot}
+            max={max}
+            bet={bet}
             locked={locked}
-            onChoice={(side) => setInput({ bet, choice: side })}
+            onBet={(amount) => setInput({ bet: amount, choice })}
           />
-        ) : null}
-        <OutcomeTiles gate1={turn.gate1} gate2={turn.gate2} shoeCopy={shoeCopy} bet={bet} choice={choice} />
+          {equalGates ? (
+            <ChoicePicker
+              gateRank={rankOf(turn.gate1)}
+              choice={choice}
+              locked={locked}
+              onChoice={(side) => setInput({ bet, choice: side })}
+            />
+          ) : null}
+          <OutcomeTiles gate1={turn.gate1} gate2={turn.gate2} shoeCopy={shoeCopy} bet={bet} choice={choice} />
+        </div>
         {/* Above the Timeout overlay: the table checks the turn deadline of Pass and Shoot (demo.md *Misuse cases* 15). */}
         <div className="relative z-20 mt-auto flex flex-col gap-2 bg-card">
           <div className="flex gap-2">
@@ -189,7 +193,15 @@ export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkip
     return turn === null ? (
       <p className="m-auto p-6 text-sm text-muted-foreground">No turn</p>
     ) : (
-      <TurnBody key={roundId.toString()} table={table} snapshot={snapshot} turn={turn} reaction={reaction} onAct={act} />
+      <TurnBody
+        key={roundId.toString()}
+        table={table}
+        snapshot={snapshot}
+        turn={turn}
+        reaction={reaction}
+        onAct={act}
+        covered={overlay !== 'none'}
+      />
     );
   };
   // The timed-out state names the player of the notice. The other states name the player of the expired turn.
@@ -210,7 +222,8 @@ export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkip
     >
       {lag === null ? null : <LagBar lag={lag} onSkipToNow={onSkipToNow} />}
       <div className="relative flex flex-auto flex-col">
-        <div inert={overlay === 'timedOut'} className="flex flex-auto flex-col">
+        {/* The overlay makes the body inert. A turn screen keeps Pass and Shoot reachable (demo.md *Misuse cases* 15). */}
+        <div inert={overlay !== 'none' && (notice !== null || turn === null)} className="flex flex-auto flex-col">
           {body()}
         </div>
         {overlay === 'none' ? null : (

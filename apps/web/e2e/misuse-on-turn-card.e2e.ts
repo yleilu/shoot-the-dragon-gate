@@ -189,6 +189,46 @@ test('demo#8 cases 15 and 18: the deadline lock disables the bet controls with a
   expect((await messageLog(page)).filter(({ op }) => op === 'Timeout')).toEqual([]);
 });
 
+/** True when the control takes the focus. A control in an inert part of the page does not. */
+const takesFocus = (control: Locator): Promise<boolean> =>
+  control.evaluate((element: HTMLElement) => {
+    element.focus();
+
+    return document.activeElement === element;
+  });
+
+test('demo#8 case 15: under the waiting overlay, Pass and Shoot of the expired turn take the focus, and the rest of the turn is inert', async ({ page }) => {
+  await seatBobOnTurn(page, { bob: '50', alice: '50', cards: 'Inside', console: { maintainerTon: '0.05' } });
+
+  await tick(page, TURN_SECONDS + 1);
+
+  await expect(page.getByTestId('timeout-overlay')).toContainText("Bob's turn is expired.");
+  expect(await takesFocus(cardButton(page, 'Pass'))).toBe(true);
+  expect(await takesFocus(cardButton(page, 'Shoot'))).toBe(true);
+  // The rest of the covered turn is inert. Its controls are also disabled by the deadline lock, so the test reads the inert mark.
+  const covered = [quickStep(page, 'Min'), onTurnCard(page).getByRole('slider'), page.getByTestId('readout-deadline')];
+  const inert = await Promise.all(covered.map((part) => part.evaluate((element) => element.closest('[inert]') !== null)));
+  expect(inert).toEqual([true, true, true]);
+});
+
+test('demo#8 case 15: the waiting overlay makes a covered adjacent-gates card inert', async ({ page }) => {
+  // Bob gets adjacent gates, so the adjacent-gates card waits while the turn of Alice expires. No Timeout comes.
+  await openTestTable(page, { maintainerTon: '0.05' });
+  await deposit(page, 'Bob', '50');
+  await deposit(page, 'Alice', '50');
+  await sendPreset(page, 'Adjacent');
+  await rowAction(page, 'Bob', 'Join');
+  await rowAction(page, 'Alice', 'Join');
+  const notice = onTurnCard(page).getByRole('button', { name: 'No move, next round' });
+  await expect(notice).toBeVisible();
+  expect(await takesFocus(notice)).toBe(true);
+
+  await tick(page, TURN_SECONDS + 1);
+
+  await expect(page.getByTestId('timeout-overlay')).toContainText("Alice's turn is expired.");
+  expect(await takesFocus(notice)).toBe(false);
+});
+
 test('demo#8 case 16: a second press of Shoot on the same screen sends nothing and gives C6', async ({ page }) => {
   const table = await seatBobOnTurn(page, { bob: '50', alice: '50', cards: 'Inside' });
   // The next round deals Inside again, so that the card shows a turn after the Shoot.

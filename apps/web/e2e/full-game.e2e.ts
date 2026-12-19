@@ -4,6 +4,7 @@ import { cardButton, cardShoot } from './support/scenarios';
 import { deposit, openTestTable, rowAction, withdraw } from './support/table';
 import { expect, test } from './support/test';
 import { setNextCards } from './support/console';
+import { sendPreset, turnRanks } from './support/flow';
 
 // Each card that the game draws, in draw order (principle 5). Value v is rank v % 13 of suit
 // floor(v / 13): 2 = 3♠, 8 = 9♠, 4 = 5♠, 1 = 2♠, 9 = 10♠, 12 = K♠, 3 = 4♠, 10 = J♠, 15 = 3♥,
@@ -48,10 +49,13 @@ test('demo#2 a full game with the network blocked', async ({ page }) => {
   await expect(page.getByTestId('turn-player')).toHaveText('Alice');
   await expectMoney(page, { Alice: 48 * CENTS, Bob: 49 * CENTS, pot: 3 * CENTS }, DEPOSITS);
 
-  // Alice passes on 3♥ 10♥.
+  // The queue ends with the gates of this turn. Before Alice passes on 3♥ 10♥, the Inside preset
+  // sets the gates of the next round of Bob, so that they are not adjacent gates of random().
+  await sendPreset(page, 'Inside');
   await cardButton(page, 'Pass').click();
   await expect(newest(page)).toHaveAttribute('data-outcome', 'pass');
   await expect(page.getByTestId('turn-player')).toHaveText('Bob');
+  expect(await turnRanks(page, table)).toEqual([2, 8]);
   await expectMoney(page, { Alice: 48 * CENTS, Bob: 49 * CENTS, pot: 3 * CENTS }, DEPOSITS);
 
   // Alice leaves while Bob is on turn: the table removes the seat and ends no round, so the

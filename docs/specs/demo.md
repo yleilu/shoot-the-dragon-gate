@@ -28,6 +28,7 @@ This spec sets the web test console. With the console, one person plays a whole 
 4. In the simulated-chain mode, the console can set the next cards (through TestGameTable) and move the chain time forward, so that each rule can be shown on demand.
 5. In simulated mode, the console must fund each player wallet with TON and DGS when the simulated chain starts. The tester can add more TON and DGS to each player wallet by hand with a faucet.
 6. The lobby page and each table page must show the status of the maintainer: its TON balance and whether it can pay for a Timeout. In simulated mode, the tester can add TON to the maintainer wallet with a faucet.
+7. Each table event that changes a seat or a turn (a skip, a seat removal, a Timeout and a round with adjacent gates) must leave a trace in the console that the tester can see.
 
 ### Mandated mechanism
 - **MM1.** The console uses Vite, React, TypeScript, Tailwind CSS 4, shadcn/ui and Jotai, and the Bun workspace — serves intent 1.
@@ -196,7 +197,7 @@ The bar stays at the bottom of the page, so it covers the part of the page below
 
 ### Round area
 
-Serves intent 1.
+Serves intents 1 and 7.
 
 The round area of a table page has these parts:
 
@@ -230,7 +231,7 @@ The round area shows no turn deadline. The on-turn card and the status bar show 
 
 ### On-turn card
 
-Serves intent 1, `gameplay/round.md` intents 3, 4 and 6, and `gameplay/table-flow.md` intent 6.
+Serves intents 1 and 7, `gameplay/round.md` intents 3, 4 and 6, and `gameplay/table-flow.md` intent 6.
 
 The on-turn card follows the player on turn. After a Shoot or a Pass, the card shows the next player on turn by itself. After a round with adjacent gates, after a Timeout and after a seat removal at a turn start, the card waits for a click of the tester. See **Adjacent gates**, **Timeout overlay** and **Removal screen** below. When more screens wait, the lag line lets the tester skip them (see **Lag line** below).
 
@@ -554,10 +555,10 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] An automated browser test in simulated mode lets a turn expire. Before the Timeout succeeds, a dim overlay covers the on-turn card and shows no button. After the Timeout succeeds, the overlay shows the text "<name> has timed out" with the player name, the player name of the next player on turn, and the button "Timed out, next round". The card stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. When a round with adjacent gates follows the Timeout and waits for a click, the overlay names the player of that round. (intent 2)
 - [ ] At the second Timeout in a row for the same player, the overlay also tells the tester that the player leaves the seat. (intent 2)
 - [ ] An automated browser test in simulated mode, on the test table, uses a bench player whose player balance is less than one blind. The test presses Join on the row of that player. The row shows `1203 JoinBelowBlind`. The seated players, the seat ring and the bench players stay unchanged. After a deposit of one blind, a press of Join seats the player. (intent 1, `gameplay/table-flow.md` intent 8)
-- [ ] An automated browser test in simulated mode runs on the test table with 3 seated players. The test uses the next cards control, and a Shoot of player C ends with a player balance less than one blind. At the next turn of C, the table skips the turn. The round history shows a skip entry with the name of C, and the row of C shows the skip mark. The skip mark tells the tester that C must deposit before the next turn of C. (intent 1, `gameplay/table-flow.md` intent 6)
-- [ ] The same test makes no deposit for C. At the next turn of C, the table removes the seat of C. The on-turn card shows the removal screen. The screen shows the text "C lost the seat", the reason line, the name of the next player on turn and the button "Seat removed, next round". The round history shows a seat removal entry for C. The screen stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. (intent 1, `gameplay/table-flow.md` intent 6)
-- [ ] A second run of the same test deposits one blind for C after the skip. At the next turn of C, the table charges the pot blind, the round starts, and the skip mark is removed. No removal screen shows. (intent 1, `gameplay/table-flow.md` intent 6)
-- [ ] An automated browser test with a fake browser clock in simulated mode leaves the removal screen with no click. The test moves the fake clock past the turn deadline of the next player, and the Timeout of that turn succeeds. The card still shows the removal screen, with the lag line "Chain is at round <N>, 1 screen left". A click of "Skip to now" drops both screens and sends no message. (intent 1)
+- [ ] An automated browser test in simulated mode runs on the test table with 3 seated players. The test uses the next cards control, and a Shoot of player C ends with a player balance less than one blind. At the next turn of C, the table skips the turn. The round history shows a skip entry with the name of C, and the row of C shows the skip mark. The skip mark tells the tester that C must deposit before the next turn of C. (intent 7, `gameplay/table-flow.md` intent 6)
+- [ ] The same test makes no deposit for C. At the next turn of C, the table removes the seat of C. The on-turn card shows the removal screen. The screen shows the text "C lost the seat", the reason line, the name of the next player on turn and the button "Seat removed, next round". The round history shows a seat removal entry for C. The screen stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. (intent 7, `gameplay/table-flow.md` intent 6)
+- [ ] A second run of the same test deposits one blind for C after the skip. At the next turn of C, the table charges the pot blind, the round starts, and the skip mark is removed. No removal screen shows. (intent 7, `gameplay/table-flow.md` intent 6)
+- [ ] An automated browser test with a fake browser clock in simulated mode leaves the removal screen with no click. The test moves the fake clock past the turn deadline of the next player, and the Timeout of that turn succeeds. The card still shows the removal screen, with the lag line "Chain is at round <N>, 1 screen left". A click of "Skip to now" drops both screens and sends no message. (intent 7)
 - [ ] A test of the chain connection of simulated mode puts the filler first in the queue copy during a waiting turn. It then sends a Pass of the player on turn, and the table refuses it. For example, the Pass carries less TON than its minimum TON. The chain connection records a `SetNextCards` without the filler, the refused Pass, then a `SetNextCards` with the earlier list, filler first. After it, the queue copy equals that list, and its first card has the filler mark. (intent 4)
 - [ ] With the maintainer state too low and an expired turn, the overlay shows no button. (intent 6)
 - [ ] An automated browser test with a fake browser clock in simulated mode, on the test table with 3 seated players, sets adjacent gate ranks with the next cards control. The adjacent-gates card waits, and the test does not click it. The test moves the fake clock past the turn deadline of the next player, and the Timeout of that turn succeeds. The card still shows the adjacent-gates card, with the lag line "Chain is at round <N>, 1 screen left" at its top. `<N>` is the round id of the current round on the chain. The test clicks "Skip to now". The click sends no message. The card then shows the turn of the player on turn on the chain, and no lag line. (intent 1)
@@ -585,7 +586,7 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
   - One turn expires with no action, and the simulated maintainer sends the Timeout.
   - The test sends the Adjacent preset with the next cards control.
 
-  After each table event that changes a seat or a turn, the test checks that the page shows a trace of the event to the tester:
+  After each table event that changes a seat or a turn, the test checks that the page shows a trace of the event to the tester (intent 7):
   - A skip: a skip entry in the round history and the skip mark on the row.
   - A seat removal at a turn start: the removal screen and a seat removal entry in the round history.
   - A Timeout: the "Timed out" overlay and the Timeout entry in the round history.

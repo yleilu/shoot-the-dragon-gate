@@ -1,6 +1,15 @@
 // Names of the table error codes: TableError (table-errors.tolk), TestTableError (test-cards.tolk),
-// LobbyError (lobby-handlers.tolk) and the unknown opcode. errors.test.ts checks them against the Tolk source.
+// LobbyError (lobby-handlers.tolk), the jetton wallet Errors (jetton/contracts/errors.tolk) and the
+// unknown opcode. errors.test.ts checks them against the Tolk source. The jetton codes are below 1000,
+// so they share no code with the table and the lobby.
 const names: Readonly<Record<number, string>> = {
+  47: 'BalanceError',
+  48: 'NotEnoughGas',
+  49: 'InvalidMessage',
+  72: 'InvalidOp',
+  73: 'NotOwner',
+  74: 'NotValidWallet',
+  333: 'WrongWorkchain',
   1000: 'DeckCount',
   1001: 'MinPlayers',
   1002: 'MaxSeats',
@@ -37,5 +46,5 @@ const names: Readonly<Record<number, string>> = {
   0xffff: 'UnknownOpcode',
 };
 
-/** Returns the name of an exit code of the table or the lobby, or `exit <code>` for another code. */
+/** Returns the name of an exit code of the table, the lobby or the jetton wallet, or `exit <code>` for another code. */
 export const errorName = (code: number): string => names[code] ?? `exit ${code}`;

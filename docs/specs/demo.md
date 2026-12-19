@@ -56,7 +56,9 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **Max bet:** the largest bet that the bet limits of `gameplay/round.md` allow for the player on turn (see *On-turn card*).
 - **Shoe copy:** the copy of the shoe of a table that the console keeps from the events of the table (see *Shoe copy*).
 - **Next cards control:** the test control that sets the cards of the next round (see *Next cards control*).
-- **Queue copy:** the copy of the next-card queue of TestGameTable that the console keeps (see *Next cards control*).
+- **Queue copy:** the copy of the next-card queue of the test table that the console keeps (see *Next cards control*).
+- **Test table:** the one TestGameTable that the chain connection of simulated mode deploys directly, with no lobby, when the simulated chain starts (see *Chain connection*).
+- **Lobby table:** a GameTable that GameLobby opened.
 
 ### Code location
 
@@ -72,7 +74,11 @@ Serves intents 2, 3, 5 and 6.
 
 - Each part of the console sends messages and reads state only through the chain connection.
 - The chain connection has two versions: one for simulated mode and one for testnet mode. A change of mode changes only the chain connection.
-- The simulated mode version creates a `@ton/sandbox` chain in the browser. It deploys the jetton, GameLobby and TestGameTable on that chain. It uses no network and no backend.
+- The simulated mode version creates a `@ton/sandbox` chain in the browser. It deploys the jetton and GameLobby on that chain. It uses no network and no backend.
+- The simulated mode version also deploys the test table directly, with the deploy data of a table: the initial state of `contracts/table.md` and an empty next-card queue (`contracts/test-table.md`, *Deploys*). So the start check of the test table passes (`contracts/table.md`, *Start check*, check 7).
+- The config of the test table names the maintainer wallet of the simulated chain as its maintainer. So the simulated maintainer can send a Timeout to the test table.
+- The test table has 1 deck. A test can set other table parameters.
+- GameLobby deploys only GameTable code. So each lobby table has no `SetNextCards`, and only the test table has a next-card queue.
 - The simulated mode version holds the simulated maintainer (see *Simulated maintainer*).
 - After the deploy, the simulated mode version gives each player wallet its start funding. It adds 10 TON to the player wallet. It mints 200 DGS through the jetton master to the jetton wallet of that player. It also adds 1 TON to the maintainer wallet. A test can set a smaller TON amount for the maintainer wallet. These amounts are design values of the console, not rules of the contracts.
 - The testnet mode version sends messages to TON testnet and reads the state as `architecture.md` sets for a client. It uses production GameTable contracts only (principle 3).
@@ -125,7 +131,7 @@ The console has one lobby page and one page for each table.
 
 The lobby page shows these areas:
 
-1. **Tables:** a list of the tables of the lobby. Each entry opens the page of that table.
+1. **Tables:** a list of the tables. Each entry opens the page of that table. In simulated mode, the first entry is the test table, with the label "Test table". The lobby tables follow it. In testnet mode, the list holds only the lobby tables.
 2. **Open a table:** a form that sends `OpenTable` to GameLobby (see `contracts/lobby.md`). When the lobby refuses the open, the form shows the `TableOpenRefused` code. See *Open a table form*.
 3. **Open log:** a list of each `OpenTable` request that the console sent, with its result.
 4. **Player wallets:** one row for each player wallet, with its TON balance and its DGS balance. In simulated mode, each row also has the faucet buttons (see *Test controls*).
@@ -139,7 +145,7 @@ The page of a table shows these areas:
 2. **On-turn card:** the readouts and the actions of the player on turn. See *On-turn card*.
 3. **Seated players:** one row for each seated player, in the seat order.
 4. **Bench players:** one row for each bench player.
-5. **Status bar:** a bar that stays at the bottom of the page while the page scrolls. It shows the Timeout state of the current turn and the maintainer status. See *Timeout status* and *Maintainer status*.
+5. **Status bar:** a bar that stays at the bottom of the page while the page scrolls. It shows the two Timeout values (the current turn and the last Timeout) and the maintainer status. See *Timeout status* and *Maintainer status*.
 
 Each player row has these parts:
 
@@ -287,9 +293,14 @@ The page never controls the maintainer. The page has no control that sends a Tim
 - **Simulated mode:** the simulated maintainer sends each Timeout (see *Simulated maintainer*).
 - **Testnet mode:** the backend holds the maintainer key and sends each Timeout (`architecture.md`).
 
-For the current turn, the status bar of a table page shows the Timeout state, for example "Timeout due at <time>", "sent" or "confirmed". It reads the turn deadline from the contracts. It reads the send state from the chain connection. In testnet mode, the chain connection reads the send state from the backend. In simulated mode, it reads the send state from the simulated maintainer.
+After the table confirms a Timeout, the turn already moved to the next player. So the status bar of a table page shows two Timeout values:
 
-The chain connection gives the status bar the Timeout state and no send, in each mode. So the status bar code is the same in both modes (intent 3).
+1. **Current turn:** "Timeout due at <time>" while a turn waits, or "no turn". The status bar reads the turn deadline from the contracts.
+2. **Last Timeout:** the state of the last Timeout of the table, "sent" or "confirmed", with its round id. Before the first Timeout of the table, the value is "none".
+   - "sent": the maintainer sent the Timeout, and the table did not confirm it yet. The status bar reads the send state from the chain connection. In testnet mode, the chain connection reads it from the backend. In simulated mode, it reads it from the simulated maintainer.
+   - "confirmed": the table accepted the Timeout. The status bar reads this from the contracts.
+
+The chain connection gives the status bar the two Timeout values and no send, in each mode. So the status bar code is the same in both modes (intent 3).
 
 ### Maintainer status
 
@@ -339,7 +350,7 @@ Serves intents 4, 5 and 6.
 
 In simulated mode only, the console shows three more controls:
 
-- **Next cards:** sets the cards of the next round through `SetNextCards` to TestGameTable (see *Next cards control*).
+- **Next cards:** sets the cards of the next round through `SetNextCards` to the test table (see *Next cards control*).
 - **Chain time:** moves the chain time forward by an amount that the tester chooses, for example past the turn deadline (see *Chain time*). It sends no message.
 - **Faucet:** two buttons in each player wallet row of the lobby page, "+10 TON" and "+100 DGS". "+10 TON" adds 10 TON to that player wallet on the simulated chain. "+100 DGS" mints 100 DGS through the jetton master to the jetton wallet of that player. These amounts are design values of the console, not rules of the contracts. The faucet sends no message to a table.
 
@@ -352,6 +363,8 @@ In testnet mode, the console shows none of these controls.
 Serves intent 4.
 
 The next cards control exists only in simulated mode. It is the button "Next cards…" in the test controls of a table page. The button opens a small popover below the button. The popover is not a drawer and not a full modal.
+
+The button is enabled only on the page of the test table. On the page of a lobby table, the button is disabled. Its hint tells the tester that the table runs the production build, which has no next-card queue.
 
 The control sets the cards of the next round only. The popover has these parts:
 
@@ -444,26 +457,28 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] `apps/web/package.json` declares Vite, React, TypeScript, Tailwind CSS 4 and Jotai. `apps/web/components.json` exists for shadcn/ui. `bun install` and the build of `apps/web` succeed at the root. (MM1)
 - [ ] With the network blocked, the console in simulated mode plays a full game: two players deposit, join, shoot and pass, and one player leaves and withdraws. (intent 2)
 - [ ] A search of `apps/web` finds the `@ton/sandbox` import and each testnet import only in the chain connection module. (intent 3)
-- [ ] An automated browser test in simulated mode uses each preset of the next cards control: Inside, Post, Equal and Adjacent. For each preset, the test presses Send, and the next round deals the ranks of the preset. With Adjacent, the round deals the 2 gate cards and no hit card, and the chain connection records a `SetNextCards` with 2 cards. (intent 4)
+- [ ] An automated browser test in simulated mode opens a table through the lobby. The first entry of the table list of the lobby page is the test table, with the label "Test table". The lobby table follows it. (intent 4)
+- [ ] An automated browser test in simulated mode opens a table through the lobby. On the page of that lobby table, the button "Next cards…" is disabled, and its hint tells the tester that the table runs the production build, which has no next-card queue. (intent 4)
+- [ ] An automated browser test in simulated mode, on the test table, uses each preset of the next cards control: Inside, Post, Equal and Adjacent. For each preset, the test presses Send, and the next round deals the ranks of the preset. With Adjacent, the round deals the 2 gate cards and no hit card, and the chain connection records a `SetNextCards` with 2 cards. (intent 4)
 - [ ] For each preset, the Result line shows the outcome of `gameplay/round.md` for those ranks. Inside shows win 1×. Post shows lose 2×. Equal shows the High and Low results. Adjacent shows no move. (intent 4)
 - [ ] The same test presses Clear after a Send. The chain connection records a `SetNextCards` with an empty list, and the table accepts it. The queue status line shows the state empty, and the button "Next cards…" shows no mark. (intent 4)
-- [ ] An automated browser test in simulated mode, on a table with 1 deck, sets the ranks 6, 6 and 6. The console sends 3 different card values, and the table accepts the message. A round then removes card value 5 (the 6 of suit 0) from the shoe. After that, the console sends no card value 5 for the rank 6. (intent 4)
-- [ ] An automated browser test in simulated mode sets a queue. The button "Next cards…" shows a mark, and the queue status line shows the state set with the number of cards. After the rounds draw all queued cards, the line shows the state empty. (intent 4)
+- [ ] An automated browser test in simulated mode, on the test table with 1 deck, sets the ranks 6, 6 and 6. The console sends 3 different card values, and the table accepts the message. A round then removes card value 5 (the 6 of suit 0) from the shoe. After that, the console sends no card value 5 for the rank 6. (intent 4)
+- [ ] An automated browser test in simulated mode, on the test table, sets a queue. The button "Next cards…" shows a mark, and the queue status line shows the state set with the number of cards. After the rounds draw all queued cards, the line shows the state empty. (intent 4)
 - [ ] An automated browser test with a fake browser clock starts a turn in simulated mode. 3 s before the turn deadline, the bet controls are enabled. 2 s before the turn deadline, the bet controls and the High or Low choice are disabled, and Pass and Shoot are enabled. (intent 1)
-- [ ] An automated browser test in simulated mode sets adjacent gate ranks with the next cards control. The on-turn card shows the button "No move, next round" and no bet control, no Pass and no Shoot. The card stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. (intent 4)
+- [ ] An automated browser test in simulated mode, on the test table, sets adjacent gate ranks with the next cards control. The on-turn card shows the button "No move, next round" and no bet control, no Pass and no Shoot. The card stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. (intent 4)
 - [ ] An automated browser test in simulated mode lets a turn expire. Before the Timeout succeeds, a dim overlay covers the on-turn card and shows no button. After the Timeout succeeds, the overlay shows the text "<name> has timed out" with the player name, the player name of the next player on turn, and the button "Timed out, next round". The card stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. (intent 2)
 - [ ] At the second Timeout in a row for the same player, the overlay also tells the tester that the player leaves the seat. (intent 2)
 - [ ] With the maintainer state too low and an expired turn, the overlay shows no button. (intent 6)
-- [ ] An automated browser test in simulated mode sets equal gate ranks with the next cards control. At the start of the turn, the High or Low choice has a value, and Shoot is enabled. The selected side is the side with more cards in the shoe copy, or High when the counts are equal. With a pot of 10 blinds and a player balance of 6 blinds, the max bet is 2 blinds. Each quick step above 2 blinds is disabled. (intent 1)
+- [ ] An automated browser test in simulated mode, on the test table, sets equal gate ranks with the next cards control. At the start of the turn, the High or Low choice has a value, and Shoot is enabled. The selected side is the side with more cards in the shoe copy, or High when the counts are equal. With a pot of 10 blinds and a player balance of 6 blinds, the max bet is 2 blinds. Each quick step above 2 blinds is disabled. (intent 1)
 - [ ] A test of the chain connection of simulated mode uses a fake clock and a fake timer. The test moves the fake clock forward 1 s at a time. After each tick, the chain time equals the fake clock plus the time offset. (intent 2)
 - [ ] The same test then moves the fake clock back 10 s. After the next tick, the chain time is unchanged. (intent 2)
 - [ ] An automated browser test with a fake browser clock starts a turn in simulated mode. No player acts. One second before the turn deadline, the simulated maintainer sent no Timeout. (intent 2)
-- [ ] The same test moves the fake clock to the turn deadline. Within two ticks, the simulated maintainer sends a Timeout with the current round id, and the Timeout succeeds. The status bar shows the Timeout state "confirmed", and the turn moves to the next player. (intent 2, principle 9)
-- [ ] An automated browser test in simulated mode moves the chain time past the turn deadline with the chain time control. The chain connection records no message from the control. The simulated maintainer then sends a Timeout with the current round id, and the Timeout succeeds. The status bar shows the Timeout state "confirmed", and the turn moves to the next player. (intent 4)
+- [ ] The same test moves the fake clock to the turn deadline. Within two ticks, the simulated maintainer sends a Timeout with the current round id, and the Timeout succeeds. The turn moves to the next player. The last-Timeout value of the status bar shows "confirmed" with that round id. (intent 2, principle 9)
+- [ ] An automated browser test in simulated mode moves the chain time past the turn deadline with the chain time control. The chain connection records no message from the control. The simulated maintainer then sends a Timeout with the current round id, and the Timeout succeeds. The turn moves to the next player. The last-Timeout value of the status bar shows "confirmed" with that round id. (intent 4)
 - [ ] A test of the chain connection with a fake clock moves the chain time forward 60 s with the chain time control. After each later tick, the chain time equals the fake clock plus 60 s. (intent 4)
-- [ ] In testnet mode, the console shows no next-cards control and no chain-time control. (intent 4)
+- [ ] In testnet mode, the console shows no next-cards control and no chain-time control, and the table list holds no test table. (intent 4)
 - [ ] In simulated mode, each player wallet holds TON and DGS after the simulated chain starts. A press of "+10 TON" raises the TON balance of that wallet. A press of "+100 DGS" raises its DGS balance by 100. In testnet mode, the lobby page shows no faucet buttons. (intent 5)
-- [ ] In testnet mode, the status bar shows the Timeout state of the current turn from the turn deadline and the send state of the backend. (intent 3)
+- [ ] In testnet mode, the status bar shows the current-turn value from the turn deadline. After the backend sends a Timeout, the last-Timeout value shows "sent" with its round id, from the send state of the backend. (intent 3)
 - [ ] An automated browser test in simulated mode sets the start funding of the maintainer wallet below the Timeout reserve. The test lets a turn expire. Two ticks after the turn deadline, the simulated maintainer sent no Timeout, the turn is still expired, and the status bar shows the state "too low". After one press of "Faucet +10 TON", the simulated maintainer sends a Timeout with the current round id, and the Timeout succeeds. The lobby page and the table page each show the address, the TON balance, the Timeout count and the state of the maintainer. (intent 6)
 
 ## Open questions

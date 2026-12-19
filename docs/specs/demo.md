@@ -543,7 +543,7 @@ Each action that a control sends gets a visible result next to that control. No 
 
 1. While the message of the action waits for its result, the reaction shows "sending".
 2. When the contract accepts the action and the action changes the state of the table, the reaction shows "ok".
-3. When the contract accepts the action and the action changes no balance, no seat and no turn, the reaction shows "ok · no change" and a why line. For example, a Deposit of 0 DGS shows "Why: The amount is 0 DGS, so no balance changes."
+3. When the contract accepts the action and the action changes no balance, no seat and no turn, the reaction shows "ok · no change" and a why line.
 4. When a contract or the console refuses the action, the reaction shows three lines:
    - The code and its name, after the mark ⚠ (*Visual style*). For example: `⚠ 1203 JoinBelowBlind`.
    - The why line: "Why: ", then the why text of the code in *Error texts*.
@@ -569,7 +569,8 @@ The reaction stays until the next action of the same row, card, popover or form.
    1. A leading "-", then a number: `C2 NegativeAmount`.
    2. A number with more than 9 decimals: `C3 TooManyDecimals`.
    3. A text that is not a number: `C1 NotAnAmount`. A number is one or more digits, then optionally a point and one or more digits. So an empty text, "abc", "1,5", "1.2.3" and ".5" are not numbers.
-   4. An amount above the largest `coins` value of a message, 2^120 − 1 smallest units (1329227995784915872903807060.280344575 DGS): `C4 AmountTooLarge`.
+   4. In the Deposit field and the Withdraw field, an amount of 0: `C7 ZeroAmount`. No contract refuses an amount of 0, and the action would change no balance. The blind field skips this check, because the lobby refuses a blind of 0 with `1005 BlindZero`.
+   5. An amount above the largest `coins` value of a message, 2^120 − 1 smallest units (1329227995784915872903807060.280344575 DGS): `C4 AmountTooLarge`.
 2. **Wallet TON.** Before each send from a player wallet, the chain connection reads the TON balance of that wallet. It compares the balance with the TON of the message plus the wallet fee reserve. The TON of the message is the TON that the console adds to it: the minimum TON of the message (`contracts/contracts/fees.tolk`), the TON of a deposit, or the open minimum. When the balance is less, the chain connection sends nothing and returns `C5 WalletTonLow`. The wallet could not pay for the message, so no contract sees it.
 3. **Stale screen.** A Shoot message and a Pass message hold no round id, so the table cannot tell which screen the tester saw. The on-turn card gives the chain connection the round id of its turn screen with each Shoot and each Pass. In the same send slot (*Chain time*, step 4), the chain connection compares that round id with the current round id of the table. When they differ, it sends nothing and returns `C6 StaleScreen`. In testnet mode, the chain connection uses the round id of the last state that it read. The Shoot and the Pass of a player row carry no round id, and the table checks them.
 
@@ -619,6 +620,7 @@ This table holds one row for each code that an action of the console can cause. 
 | C4 | `AmountTooLarge` | console | "`<text>`" is more than the largest amount that a message can carry. | Type a smaller amount. |
 | C5 | `WalletTonLow` | console | `<player>` holds `<ton>` TON. The `<action>` needs `<need>` TON: `<messageTon>` TON for the message and 0.01 TON for the wallet fee. | Press "+10 TON" for `<player>` on the lobby page. |
 | C6 | `StaleScreen` | console | This screen shows round `<shown>`. The chain is at round `<round>`. | Read the current screen, then act again. |
+| C7 | `ZeroAmount` | console | The amount is 0 DGS. The `<action>` must move an amount greater than 0. | Type an amount greater than 0. |
 
 In testnet mode, the page has no faucet. So a fix text leaves out each faucet step. The fix text of `C5 WalletTonLow` is then "Send TON to `<address>`", with the address of the player wallet.
 
@@ -669,10 +671,10 @@ Each row is one misuse case of a person at the console. "Refused" names the code
 | 18 | On-turn card | A press of a bet control or of High or Low during the deadline lock | Nothing changes. The control is disabled, and its hint shows (*Disabled controls*). |
 | 19 | On-turn card | A press of a quick step whose amount is above the max bet | Nothing changes. The step is disabled, and its hint shows. |
 | 20 | Deposit | An amount above the wallet balance | Refused: `47 BalanceError`. No balance changes. |
-| 21 | Deposit | An amount of 0 | Allowed: no rule refuses an amount of 0. The reaction shows "ok · no change" and the why line "The amount is 0 DGS, so no balance changes." |
+| 21 | Deposit | An amount of 0 | Refused: `C7 ZeroAmount`. |
 | 22 | Withdraw | An amount above the player balance, from a player with no seat | Refused: `1501 AboveBalance`. |
 | 23 | Withdraw | Any amount from a seated player, also an amount above the player balance | Refused: `1500 SeatedWithdraw`. The table runs this check first. |
-| 24 | Withdraw | An amount of 0 from a player with no seat | Allowed: no rule refuses an amount of 0. The reaction shows "ok · no change" and the why line "The amount is 0 DGS, so no balance changes." |
+| 24 | Withdraw | An amount of 0 from a player with no seat | Refused: `C7 ZeroAmount`. |
 | 25 | Deposit, Withdraw, blind field | A number with a leading "-", for example "-5" | Refused: `C2 NegativeAmount`. |
 | 26 | Deposit, Withdraw, blind field | A text that is not a number: an empty text, "abc", "1,5", "1.2.3" or ".5" | Refused: `C1 NotAnAmount`. |
 | 27 | Deposit, Withdraw, blind field | A number with more than 9 decimals, for example "0.0000000001" | Refused: `C3 TooManyDecimals`, with `<decimals>` 10. |
@@ -769,7 +771,7 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] A misuse test with a fake browser clock covers cases 15 and 18. The start funding of the maintainer wallet is below the Timeout reserve, so that no Timeout comes. In the last 2 s before the turn deadline, the bet controls and the High or Low choice are disabled, and their hint shows. After the turn deadline and before the Timeout, a press of Shoot and a press of Pass each show `1302 TurnExpired`, with the turn deadline and the chain time in the why line. (intent 8)
 - [ ] A misuse test covers case 16. The test presses Shoot of the on-turn card two times with no wait. The chain connection records one Shoot. The card shows `C6 StaleScreen`, with the round id of the old screen and the current round id in the why line. The test does this again with Pass. (intent 8)
 - [ ] A misuse test covers case 17. It leaves an adjacent-gates card with no click until the Timeout of the next turn succeeds. A click of "No move, next round" sends no message, and the card shows the "Timed out" overlay of that turn. (intent 8)
-- [ ] A misuse test of the balance popovers covers cases 20 to 24. For case 20, the why line shows the wallet balance and the amount. For cases 21 and 24, the reaction shows "ok · no change" and its why line, and each balance stays unchanged. For case 23, the test uses an amount above the player balance, and the reaction shows `1500 SeatedWithdraw`. (intent 8)
+- [ ] A misuse test of the balance popovers covers cases 20 to 24. For case 20, the why line shows the wallet balance and the amount. For cases 21 and 24, the reaction shows `C7 ZeroAmount`, the chain connection records no message, and each balance stays unchanged. For case 23, the test uses an amount above the player balance, and the reaction shows `1500 SeatedWithdraw`. (intent 8)
 - [ ] A misuse test covers cases 25 to 28 in the Deposit field, the Withdraw field and the blind field. For each text of the cases, the reaction shows the code of the case and the text in the why line. The chain connection records no message. (intent 8)
 - [ ] A misuse test covers case 29. It sets the start funding of one player wallet to 0.05 TON. A press of Join on the row of that player shows `C5 WalletTonLow`, with 0.05 TON and the TON that a Join needs in the why line. After one press of "+10 TON" for that player and a deposit of one blind, a press of Join seats the player. (intent 8)
 - [ ] A misuse test of the Open a table form covers cases 30 to 37. For each refused case, the result line of the form shows the reaction with the values of the form, and the open log shows the same code and name. The table list gets no new entry. For case 35, the turn time select offers only 5 s, 15 s, 30 s and 60 s. For case 37, each stepper button at the end of its range is disabled, and its hint shows. (intent 8)

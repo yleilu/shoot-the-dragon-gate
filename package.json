@@ -15,7 +15,7 @@
     "coverage-check": "bun run packages/ci-checks/src/coverage.ts",
     "mutation-report": "bun run packages/ci-checks/src/mutation.ts",
     "checks:test": "bun test packages/ci-checks",
-    "typecheck": "tsc --noEmit -p packages/ci-checks"
+    "typecheck": "tsc --noEmit -p packages/ci-checks && tsc --noEmit -p packages/contracts-ts"
   },
   "devDependencies": {
     "typescript": "5.9.3"

@@ -1,6 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from '@/App';
+import { browserClock, browserTimer } from '@/chain/clock';
+import { createSimulatedChain } from '@/chain/simulated/chain';
+import { installTestHandle } from '@/chain/simulated/test-handle';
+import { parseTon } from '@/game/format';
 import '@/index.css';
 
 const root = document.getElementById('root');
@@ -9,8 +13,19 @@ if (root === null) {
   throw new Error('The page has no root element');
 }
 
+// A test sets a smaller maintainer start funding with ?maintainerTon= (plan ruling 6).
+const maintainerTonText = new URLSearchParams(window.location.search).get('maintainerTon');
+const maintainerTon = maintainerTonText === null ? null : parseTon(maintainerTonText);
+
+const chain = await createSimulatedChain({
+  clock: browserClock,
+  timer: browserTimer,
+  maintainerTon: maintainerTon === null ? undefined : maintainerTon,
+});
+installTestHandle(chain);
+
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <App chain={chain} />
   </StrictMode>,
 );

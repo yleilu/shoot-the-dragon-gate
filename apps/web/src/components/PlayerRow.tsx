@@ -1,5 +1,5 @@
 import { useAtomValue } from 'jotai';
-import type { ActionResult, PlayerView, SeatView, TableView } from '@/chain/types';
+import type { PlayerResult, PlayerView, SeatView, TableView } from '@/chain/types';
 import { BalancePopover } from '@/components/BalancePopover';
 import { Button } from '@/components/ui/button';
 import { rankOf } from '@/game/cards';
@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { chainAtom, turnInputAtom } from '@/state/atoms';
 
 /** The result of the last action of a row: `null` while none is known. */
-export type RowResult = ActionResult | null;
+export type RowResult = PlayerResult | null;
 
 interface PlayerRowProps {
   readonly player: PlayerView;
@@ -17,7 +17,7 @@ interface PlayerRowProps {
   readonly seat: SeatView | null;
   readonly result: RowResult;
   /** Runs one action of the row and records its result. */
-  readonly onAction: (player: string, run: () => Promise<ActionResult>) => void;
+  readonly onAction: (player: string, run: () => Promise<PlayerResult>) => void;
 }
 
 const resultText = (result: RowResult): string => {
@@ -25,7 +25,7 @@ const resultText = (result: RowResult): string => {
     return '';
   }
 
-  return result.ok ? 'ok' : `${result.exitCode} ${result.name}`;
+  return result.ok ? 'ok' : `${'exitCode' in result ? result.exitCode : result.code} ${result.name}`;
 };
 
 /**
@@ -54,7 +54,7 @@ export const PlayerRow = ({ player, table, seat, result, onAction }: PlayerRowPr
   const { turn } = table;
   const onTurn = turn !== null && turn.player === name;
   const equalGates = turn !== null && rankOf(turn.gate1) === rankOf(turn.gate2);
-  const run = (action: () => Promise<ActionResult>): void => onAction(name, action);
+  const run = (action: () => Promise<PlayerResult>): void => onAction(name, action);
   const place = seat === null ? null : table.seats.indexOf(seat) + 1;
   const balance = table.balances.get(address) ?? 0n;
 

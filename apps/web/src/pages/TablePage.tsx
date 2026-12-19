@@ -1,6 +1,6 @@
 import { useAtom, useAtomValue } from 'jotai';
 import { useEffect, useState } from 'react';
-import type { ActionResult, PlayerView, SeatView, TableView } from '@/chain/types';
+import type { PlayerResult, PlayerView, SeatView, TableView } from '@/chain/types';
 import { OnTurnCard } from '@/components/OnTurnCard';
 import { PlayerRow } from '@/components/PlayerRow';
 import type { RowResult } from '@/components/PlayerRow';
@@ -53,7 +53,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   const bench = snapshot.players.filter(({ name }) => !table.seats.some((seat) => seat.player === name));
   const record = (player: string, result: RowResult): void =>
     setResults((previous) => new Map([...previous, [player, result]]));
-  const onAction = (player: string, run: () => Promise<ActionResult>): void => {
+  const onAction = (player: string, run: () => Promise<PlayerResult>): void => {
     record(player, null);
     run().then(
       (result) => record(player, result),

@@ -4,6 +4,7 @@ import type { ChainConnection, OpenLogEntry, TableParamsInput } from '../types';
 import { isTo } from './start';
 import type { SimulatedWorld } from './start';
 import type { TableRegistry } from './tables';
+import { walletTonRefusal } from './wallet-ton';
 
 export interface LobbyContext {
   readonly world: SimulatedWorld;
@@ -48,6 +49,7 @@ const toParams = (params: TableParamsInput): gameLobby.TableParams =>
 /**
  * Creates the open of a table (`demo.md` *Open a table form*, `contracts/lobby.md` *Open a table*).
  * An open sends `OpenTable` from the opener with `MIN_TON_OPEN_TABLE`. The query ids count from 1.
+ * When the wallet of the opener cannot pay for the open, the open gives `C5 WalletTonLow` and sends nothing.
  * A lobby table goes to the table registry after the test table, in table index order.
  *
  * @param context - The world and the table registry.
@@ -100,6 +102,11 @@ export const createLobby = (context: LobbyContext): Lobby => {
 
   return {
     openTable: async (opener, params) => {
+      // The wallet check of demo.md *Console refusals*, kind 2: a refused open sends nothing and gets no query id.
+      const tonLow = await walletTonRefusal(world, walletOf(opener).address, MIN_TON_OPEN_TABLE);
+      if (tonLow !== null) {
+        return tonLow;
+      }
       lastQueryId += 1n;
       const queryId = lastQueryId;
       const entry: OpenLogEntry = { queryId, opener, params, result: await open(opener, params, queryId) };

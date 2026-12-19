@@ -1,6 +1,6 @@
 import { useAtom, useAtomValue } from 'jotai';
 import { useState } from 'react';
-import type { ActionResult, ChainSnapshot, TableView, TurnView } from '@/chain/types';
+import type { PlayerResult, ChainSnapshot, TableView, TurnView } from '@/chain/types';
 import { AdjacentNotice, NoticeRound } from '@/components/AdjacentNotice';
 import { BetControls } from '@/components/BetControls';
 import { ChoicePicker } from '@/components/ChoicePicker';
@@ -28,12 +28,12 @@ interface TurnBodyProps extends OnTurnCardProps {
   readonly turn: TurnView;
 }
 
-const resultText = (result: ActionResult | null): string => {
+const resultText = (result: PlayerResult | null): string => {
   if (result === null) {
     return '';
   }
 
-  return result.ok ? 'ok' : `${result.exitCode} ${result.name}`;
+  return result.ok ? 'ok' : `${'exitCode' in result ? result.exitCode : result.code} ${result.name}`;
 };
 
 const Readout = ({ label, testId, value }: { readonly label: string; readonly testId: string; readonly value: string }): React.JSX.Element => (
@@ -48,7 +48,7 @@ const Readout = ({ label, testId, value }: { readonly label: string; readonly te
 const TurnBody = ({ table, snapshot, turn }: TurnBodyProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const [{ bet, choice }, setInput] = useAtom(turnInputAtom(table.address));
-  const [result, setResult] = useState<ActionResult | null>(null);
+  const [result, setResult] = useState<PlayerResult | null>(null);
   const { address: tableAddress, config, pot, shoeCopy, seats } = table;
   const player = snapshot.players.find(({ name }) => name === turn.player);
   const balance = player === undefined ? 0n : (table.balances.get(player.address) ?? 0n);
@@ -57,7 +57,7 @@ const TurnBody = ({ table, snapshot, turn }: TurnBodyProps): React.JSX.Element =
   const secondsLeft = Math.max(0, turn.deadline - snapshot.chainTime);
   const locked = secondsLeft <= LOCK_SECONDS;
   const place = seats.findIndex((seat) => seat.seatKey === turn.seatKey) + 1;
-  const send = (action: () => Promise<ActionResult>): void => {
+  const send = (action: () => Promise<PlayerResult>): void => {
     setResult(null);
     action().then(setResult, (error: unknown) => {
       console.error('The card action of %s failed: %o', turn.player, error);

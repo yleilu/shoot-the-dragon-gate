@@ -6,6 +6,6 @@ describe('demo.md Disabled controls', () => {
   test('demo#8 the console holds the hint of each row of the table, in the order of the spec', () => {
     const specHints = specTableRows('Disabled controls').map(([, , hint = '']) => plainCell(hint));
 
-    expect(Object.values(DISABLED_HINTS)).toEqual(specHints);
+    expect<readonly string[]>(Object.values(DISABLED_HINTS)).toEqual(specHints);
   });
 });

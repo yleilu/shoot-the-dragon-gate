@@ -6,7 +6,35 @@ export type Mode = 'simulated' | 'testnet';
 
 export type Outcome = 'adjacent' | 'win' | 'lose' | 'post' | 'sameRank' | 'pass' | 'timeout' | 'leave';
 
+/** The result of a message that the chain connection sent: accepted, or refused by a contract with its exit code. */
 export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly exitCode: number; readonly name: string };
+
+/**
+ * A console refusal of the chain connection (demo.md *Reactions*, *Console refusals*, kinds 2 and
+ * 3). The chain connection sends no message for it.
+ */
+export type ConsoleRefusal =
+  | {
+      readonly ok: false;
+      readonly code: 'C5';
+      readonly name: 'WalletTonLow';
+      /** The TON balance of the player wallet. */
+      readonly ton: bigint;
+      /** The TON that the console adds to the message. */
+      readonly messageTon: bigint;
+    }
+  | {
+      readonly ok: false;
+      readonly code: 'C6';
+      readonly name: 'StaleScreen';
+      /** The round id of the turn screen. */
+      readonly shown: bigint;
+      /** The current round id of the table. */
+      readonly round: bigint;
+    };
+
+/** The result of an action of a player wallet: an `ActionResult`, or a console refusal. */
+export type PlayerResult = ActionResult | ConsoleRefusal;
 
 export interface PlayerView {
   readonly name: string;
@@ -154,13 +182,18 @@ export interface TestControls {
 export interface ChainConnection {
   readonly snapshot: () => ChainSnapshot;
   readonly subscribe: (listener: (snapshot: ChainSnapshot) => void) => () => void;
-  readonly deposit: (player: string, table: string, amount: bigint) => Promise<ActionResult>;
-  readonly withdraw: (player: string, table: string, amount: bigint) => Promise<ActionResult>;
-  readonly join: (player: string, table: string) => Promise<ActionResult>;
-  readonly leave: (player: string, table: string) => Promise<ActionResult>;
-  /** `choice` is `null` when the gate ranks differ. */
-  readonly shoot: (player: string, table: string, bet: bigint, choice: Choice | null) => Promise<ActionResult>;
-  readonly pass: (player: string, table: string) => Promise<ActionResult>;
-  readonly openTable: (opener: string, params: TableParamsInput) => Promise<OpenLogEntry>;
+  readonly deposit: (player: string, table: string, amount: bigint) => Promise<PlayerResult>;
+  readonly withdraw: (player: string, table: string, amount: bigint) => Promise<PlayerResult>;
+  readonly join: (player: string, table: string) => Promise<PlayerResult>;
+  readonly leave: (player: string, table: string) => Promise<PlayerResult>;
+  /**
+   * `choice` is `null` when the gate ranks differ. `shownRound` is the round id of the turn screen
+   * of the on-turn card. The Shoot of a player row has none (demo.md *Console refusals*, kind 3).
+   */
+  readonly shoot: (player: string, table: string, bet: bigint, choice: Choice | null, shownRound?: bigint) => Promise<PlayerResult>;
+  /** `shownRound` as for `shoot`. */
+  readonly pass: (player: string, table: string, shownRound?: bigint) => Promise<PlayerResult>;
+  /** Gives the log entry of the sent open, or the console refusal of an open that it did not send. */
+  readonly openTable: (opener: string, params: TableParamsInput) => Promise<OpenLogEntry | ConsoleRefusal>;
   readonly testControls: TestControls | null;
 }

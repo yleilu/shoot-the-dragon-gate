@@ -17,6 +17,8 @@ export interface SimulatedOptions {
   readonly clock: Clock;
   readonly timer: Timer;
   readonly maintainerTon?: bigint;
+  /** The start TON of some player wallets, by player name. A test sets a smaller amount. */
+  readonly playerTon?: Readonly<Partial<Record<string, bigint>>>;
   /** The version of the test table. A test sets a version that differs from the console. */
   readonly testTableVersion?: string;
   /**
@@ -63,13 +65,14 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
     clock,
     timer,
     maintainerTon,
+    playerTon,
     testTableVersion,
     world: startedWorld,
     run = createSerialRunner(),
     onError = (error) => console.error(error),
   } = options;
   const world =
-    startedWorld ?? (await startSimulated({ nowSeconds: secondsOf(clock.now()), maintainerTon, testTableVersion }));
+    startedWorld ?? (await startSimulated({ nowSeconds: secondsOf(clock.now()), maintainerTon, playerTon, testTableVersion }));
   const listeners = new Set<(snapshot: ChainSnapshot) => void>();
   const tables = createTableRegistry(world);
   await tables.add(world.testTable, { label: TEST_TABLE_LABEL, isTestTable: true });

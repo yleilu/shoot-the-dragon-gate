@@ -2,10 +2,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
+// The key `ty_idx`, and each key that ends in `_ty_idx`, holds a type index, or a list of them.
 interface AbiType {
   readonly kind: string;
   readonly struct_name?: string;
-  readonly items_ty_idx?: readonly number[];
+  readonly enum_name?: string;
+  readonly alias_name?: string;
+  readonly [key: string]: unknown;
 }
 
 interface AbiField {
@@ -16,8 +19,7 @@ interface AbiField {
 interface AbiDeclaration {
   readonly kind: string;
   readonly name: string;
-  readonly prefix?: unknown;
-  readonly fields?: readonly AbiField[];
+  readonly [key: string]: unknown;
 }
 
 export interface VersionAbi {
@@ -65,28 +67,55 @@ export const abiHash = (abi: unknown): string => {
   return hasher.digest('hex');
 };
 
-// A type index changes when an unrelated type enters the ABI. So the layout writes each type in full.
+const INDEX_KEY = 'ty_idx';
+const INDEX_SUFFIX = `_${INDEX_KEY}`;
+const isIndexKey = (key: string): boolean => key === INDEX_KEY || key.endsWith(INDEX_SUFFIX);
+const DECLARATION_KIND: Readonly<Record<string, string>> = { StructRef: 'struct', EnumRef: 'enum', AliasRef: 'alias' };
+
+// A type index changes when an unrelated type enters the ABI. So the layout writes each type in full:
+// each `<name>_ty_idx` key becomes `<name>`, and `ty_idx` becomes `type`, with the type that the index names.
+const expandIndexes = (abi: VersionAbi, value: unknown, path: readonly number[]): unknown => {
+  if (Array.isArray(value)) {
+    return value.map((item) => expandIndexes(abi, item, path));
+  }
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => {
+      if (!isIndexKey(key)) {
+        return [key, expandIndexes(abi, item, path)];
+      }
+      const name = key === INDEX_KEY ? 'type' : key.slice(0, -INDEX_SUFFIX.length);
+      const indexes = Array.isArray(item) ? (item as number[]) : null;
+      return [name, indexes === null ? describeType(abi, item as number, path) : indexes.map((index) => describeType(abi, index, path))];
+    })
+  );
+};
+
+// A struct, an enum or an alias refers to its declaration by name. The layout writes the declaration in full.
 const describeType = (abi: VersionAbi, index: number, seen: readonly number[] = []): unknown => {
   const type = abi.unique_types[index];
   if (type === undefined) {
     throw new Error(`The ABI has no type ${index}`);
   }
+  const name = type.struct_name ?? type.enum_name ?? type.alias_name;
   if (seen.includes(index)) {
-    return { recursive: type.struct_name };
+    return { recursive: name };
   }
   const path = [...seen, index];
-  if (type.items_ty_idx !== undefined) {
-    return { ...type, items_ty_idx: undefined, items: type.items_ty_idx.map((item) => describeType(abi, item, path)) };
+  const described = expandIndexes(abi, type, path) as Record<string, unknown>;
+  const kind = DECLARATION_KIND[type.kind];
+  if (kind === undefined) {
+    return described;
   }
-  if (type.kind === 'StructRef') {
-    const declaration = abi.declarations.find((entry) => entry.name === type.struct_name);
-    return {
-      struct: type.struct_name,
-      prefix: declaration?.prefix,
-      fields: (declaration?.fields ?? []).map((field) => ({ name: field.name, type: describeType(abi, field.ty_idx, path) }))
-    };
+  const declaration = abi.declarations.find((entry) => entry.kind === kind && entry.name === name);
+  if (declaration === undefined) {
+    throw new Error(`The ABI has no ${kind} declaration ${name}`);
   }
-  return type;
+  // The `ty_idx` of a declaration is the index of the type itself.
+  const { [INDEX_KEY]: _self, ...body } = declaration;
+  return { ...described, declaration: expandIndexes(abi, body, path) };
 };
 
 const structIndex = (abi: VersionAbi, name: string): number => {

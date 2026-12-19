@@ -3,8 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'bun:test';
 
-import { abiHash, checkVersion, computeHashes } from './version-check';
-import type { VersionFile } from './version-check';
+import { abiHash, checkVersion, computeHashes, upkeepLayout } from './version-check';
+import type { VersionAbi, VersionFile } from './version-check';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const fixtures = fileURLToPath(new URL('../fixtures/version', import.meta.url));
@@ -102,6 +102,95 @@ describe('version check', () => {
 
     test('versioning#3 a changed ABI with an unchanged upkeep layout keeps the upkeep hash', () => {
       expect(hashesWith('GameTable-extra-getter.json').upkeep).toBe(base.upkeep);
+    });
+  });
+
+  describe('versioning#3 the upkeep layout writes each type form in full', () => {
+    // UpkeepState holds one field of each type form that refers to a different type by index.
+    const abi = {
+      unique_types: [
+        { kind: 'uintN', n: 64 },
+        { kind: 'int' },
+        { kind: 'tensor', items_ty_idx: [1, 1, 1] },
+        { kind: 'StructRef', struct_name: 'UpkeepState' },
+        { kind: 'StructRef', struct_name: 'Timeout' },
+        { kind: 'address' },
+        { kind: 'nullable', inner_ty_idx: 5 },
+        { kind: 'cell' },
+        { kind: 'cellOf', inner_ty_idx: 9 },
+        { kind: 'StructRef', struct_name: 'Inner' },
+        { kind: 'union', variants: [{ variant_ty_idx: 9, prefix_num: 0 }, { variant_ty_idx: 0, prefix_num: 1 }] },
+        { kind: 'mapKV', key_ty_idx: 0, value_ty_idx: 5 },
+        { kind: 'EnumRef', enum_name: 'Choice' },
+        { kind: 'AliasRef', alias_name: 'Remainder' },
+        { kind: 'uintN', n: 8 }
+      ],
+      declarations: [
+        { kind: 'struct', name: 'Timeout', ty_idx: 4, prefix: { prefix_num: 1, prefix_len: 32 }, fields: [{ name: 'roundId', ty_idx: 0 }] },
+        {
+          kind: 'struct',
+          name: 'UpkeepState',
+          ty_idx: 3,
+          prefix: { prefix_num: 2, prefix_len: 32 },
+          fields: [
+            { name: 'player', ty_idx: 6 },
+            { name: 'payload', ty_idx: 8 },
+            { name: 'either', ty_idx: 10 },
+            { name: 'seats', ty_idx: 11 },
+            { name: 'choice', ty_idx: 12 },
+            { name: 'rest', ty_idx: 13, client_ty_idx: 10 }
+          ]
+        },
+        { kind: 'struct', name: 'Inner', ty_idx: 9, fields: [{ name: 'x', ty_idx: 0 }] },
+        { kind: 'enum', name: 'Choice', ty_idx: 12, encoded_as_ty_idx: 14, members: [{ name: 'Low', value: '0' }] },
+        { kind: 'alias', name: 'Remainder', ty_idx: 13, target_ty_idx: 7 }
+      ],
+      emitted_events: [{ body_ty_idx: 3 }],
+      get_methods: [
+        { name: 'get_upkeep_state', parameters: [], return_ty_idx: 3 },
+        { name: 'get_version', parameters: [], return_ty_idx: 2 }
+      ]
+    } as unknown as VersionAbi;
+
+    // Puts an unrelated type at index 0, so each type index moves by 1.
+    const shiftIndexes = (value: unknown): unknown => {
+      if (Array.isArray(value)) {
+        return value.map(shiftIndexes);
+      }
+      if (value !== null && typeof value === 'object') {
+        return Object.fromEntries(
+          Object.entries(value).map(([key, item]) => [
+            key,
+            key.endsWith('ty_idx') ? (Array.isArray(item) ? item.map((index: number) => index + 1) : (item as number) + 1) : shiftIndexes(item)
+          ])
+        );
+      }
+      return value;
+    };
+    const shifted = shiftIndexes(abi) as { unique_types: unknown[] };
+    shifted.unique_types.unshift({ kind: 'slice' });
+
+    const hash = (input: unknown): string => abiHash(upkeepLayout(input as VersionAbi));
+    const withDeclaration = (name: string, change: Record<string, unknown>): unknown => ({
+      ...abi,
+      declarations: abi.declarations.map((entry) => (entry.name === name ? { ...entry, ...change } : entry))
+    });
+
+    test('versioning#3 an unrelated type that moves each type index keeps the upkeep hash', () => {
+      expect(JSON.stringify(upkeepLayout(abi))).not.toContain('ty_idx');
+      expect(hash(shifted)).toBe(hash(abi));
+    });
+
+    test('versioning#3 a changed enum member in the upkeep layout changes the upkeep hash', () => {
+      expect(hash(withDeclaration('Choice', { members: [{ name: 'Low', value: '1' }] }))).not.toBe(hash(abi));
+    });
+
+    test('versioning#3 a changed alias target in the upkeep layout changes the upkeep hash', () => {
+      expect(hash(withDeclaration('Remainder', { target_ty_idx: 5 }))).not.toBe(hash(abi));
+    });
+
+    test('versioning#3 a changed field of a struct inside a cell in the upkeep layout changes the upkeep hash', () => {
+      expect(hash(withDeclaration('Inner', { fields: [{ name: 'y', ty_idx: 0 }] }))).not.toBe(hash(abi));
     });
   });
 

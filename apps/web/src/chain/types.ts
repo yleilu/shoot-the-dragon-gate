@@ -1,0 +1,136 @@
+import type { Choice, MaintainerState } from '../game/types';
+
+export type { Choice, MaintainerState };
+
+export type Mode = 'simulated' | 'testnet';
+
+export type Outcome = 'adjacent' | 'win' | 'lose' | 'post' | 'sameRank' | 'pass' | 'timeout' | 'leave';
+
+export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly exitCode: number; readonly name: string };
+
+export interface PlayerView {
+  readonly name: string;
+  readonly address: string;
+  readonly ton: bigint;
+  readonly dgs: bigint;
+}
+
+export interface MaintainerStatus {
+  readonly address: string;
+  readonly ton: bigint;
+  readonly timeoutsSent: number;
+  readonly state: MaintainerState;
+}
+
+export interface SeatView {
+  readonly seatKey: number;
+  readonly player: string;
+  readonly paid: boolean;
+  readonly pendingSkip: boolean;
+  readonly timeoutCount: number;
+}
+
+export interface TurnView {
+  readonly seatKey: number;
+  readonly player: string;
+  readonly gate1: number;
+  readonly gate2: number;
+  readonly deadline: number;
+}
+
+export interface HistoryEntry {
+  readonly roundId: bigint;
+  readonly player: string;
+  readonly gate1: number;
+  readonly gate2: number;
+  readonly hitCard: number | null;
+  readonly choice: Choice | null;
+  readonly bet: bigint;
+  readonly outcome: Outcome;
+  readonly amount: bigint;
+  readonly seatRemoved: boolean;
+}
+
+export interface TableConfigView {
+  readonly blind: bigint;
+  readonly turnTime: number;
+  readonly deckCount: number;
+  readonly minPlayers: number;
+  readonly maxSeats: number;
+  readonly version: string;
+}
+
+/** The last Timeout of a table. `null` in `TableView` means "none". */
+export interface LastTimeout {
+  readonly roundId: bigint;
+  readonly state: 'sent' | 'confirmed';
+}
+
+export interface TableView {
+  readonly address: string;
+  readonly isTestTable: boolean;
+  readonly label: string;
+  readonly config: TableConfigView;
+  readonly compatible: boolean;
+  readonly seats: readonly SeatView[];
+  /** Key: the raw player address. */
+  readonly balances: ReadonlyMap<string, bigint>;
+  readonly pot: bigint;
+  readonly potNumber: number;
+  readonly lastPotChange: bigint | null;
+  readonly roundId: bigint;
+  readonly turn: TurnView | null;
+  /** Newest first. */
+  readonly history: readonly HistoryEntry[];
+  readonly shoeCopy: readonly number[];
+  readonly cardsLeft: number;
+  readonly queueCopy: readonly number[];
+  readonly lastTimeout: LastTimeout | null;
+}
+
+export interface TableParamsInput {
+  readonly blind: bigint;
+  readonly turnTime: number;
+  readonly deckCount: number;
+  readonly minPlayers: number;
+  readonly maxSeats: number;
+}
+
+export interface OpenLogEntry {
+  readonly queryId: bigint;
+  readonly opener: string;
+  readonly params: TableParamsInput;
+  readonly result: { readonly ok: true; readonly table: string } | { readonly ok: false; readonly exitCode: number; readonly name: string };
+}
+
+export interface ChainSnapshot {
+  readonly mode: Mode;
+  readonly chainTime: number;
+  readonly timeOffset: number;
+  readonly players: readonly PlayerView[];
+  readonly maintainer: MaintainerStatus;
+  readonly tables: readonly TableView[];
+  readonly openLog: readonly OpenLogEntry[];
+}
+
+export interface TestControls {
+  readonly setNextCards: (table: string, values: readonly number[]) => Promise<ActionResult>;
+  readonly moveChainTime: (seconds: number) => Promise<void>;
+  readonly faucetTon: (player: string) => Promise<ActionResult>;
+  readonly faucetDgs: (player: string) => Promise<ActionResult>;
+  readonly faucetMaintainer: () => Promise<ActionResult>;
+}
+
+export interface ChainConnection {
+  readonly snapshot: () => ChainSnapshot;
+  readonly subscribe: (listener: (snapshot: ChainSnapshot) => void) => () => void;
+  readonly deposit: (player: string, table: string, amount: bigint) => Promise<ActionResult>;
+  readonly withdraw: (player: string, table: string, amount: bigint) => Promise<ActionResult>;
+  readonly join: (player: string, table: string) => Promise<ActionResult>;
+  readonly leave: (player: string, table: string) => Promise<ActionResult>;
+  /** `choice` is `null` when the gate ranks differ. */
+  readonly shoot: (player: string, table: string, bet: bigint, choice: Choice | null) => Promise<ActionResult>;
+  readonly pass: (player: string, table: string) => Promise<ActionResult>;
+  readonly openTable: (opener: string, params: TableParamsInput) => Promise<OpenLogEntry>;
+  readonly testControls: TestControls | null;
+}

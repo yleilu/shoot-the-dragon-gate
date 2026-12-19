@@ -115,6 +115,9 @@ const listFiles = (dir: string): string[] =>
     return entry.isDirectory() ? listFiles(path) : [path];
   });
 
+/** The folders that the search for a deploy of the test table reads. */
+export const testTableDeployRoots = ['contracts/scripts', 'apps/web/src/chain/testnet'];
+
 /**
  * Finds the files that deploy the test table.
  *
@@ -156,7 +159,7 @@ if (import.meta.main) {
     ...findTestCodeInGameTable('contracts/contracts/GameLobby.tolk').map(
       (file) => `Test code in GameLobby imports: ${file}`
     ),
-    ...findTestTableDeploys(['contracts/scripts']).map((file) => `Deploy of TestGameTable: ${file}`),
+    ...findTestTableDeploys(testTableDeployRoots).map((file) => `Deploy of TestGameTable: ${file}`),
     ...findBadTopLevelFolders('.').map((name) => `Top-level folder not allowed: ${name}`)
   ];
   for (const message of messages) {

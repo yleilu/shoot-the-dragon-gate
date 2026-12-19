@@ -262,6 +262,8 @@ The chance of a tile is a fraction of the shoe copy: the cards that give the out
    - At the second Timeout in a row for the player, a line that tells the tester that the player leaves the seat.
    - The player name of the next player on turn.
 
+The next player on turn in the overlay is the player of the screen that the click shows next. When an adjacent-gates card or a different Timeout overlay waits for a click, it is the player of the next one. Else it is the player on turn on the chain.
+
 The card moves to the next player on turn only when the tester clicks "Timed out, next round". The button sends no message. The table already moved the turn in the Timeout message. The console does not pause the chain time while the card waits.
 
 ### Shoe copy
@@ -466,7 +468,7 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] An automated browser test in simulated mode, on the test table, sets a queue. The button "Next cards…" shows a mark, and the queue status line shows the state set with the number of cards. After the rounds draw all queued cards, the line shows the state empty. (intent 4)
 - [ ] An automated browser test with a fake browser clock starts a turn in simulated mode. 3 s before the turn deadline, the bet controls are enabled. 2 s before the turn deadline, the bet controls and the High or Low choice are disabled, and Pass and Shoot are enabled. (intent 1)
 - [ ] An automated browser test in simulated mode, on the test table, sets adjacent gate ranks with the next cards control. The on-turn card shows the button "No move, next round" and no bet control, no Pass and no Shoot. The card stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. (intent 4)
-- [ ] An automated browser test in simulated mode lets a turn expire. Before the Timeout succeeds, a dim overlay covers the on-turn card and shows no button. After the Timeout succeeds, the overlay shows the text "<name> has timed out" with the player name, the player name of the next player on turn, and the button "Timed out, next round". The card stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. (intent 2)
+- [ ] An automated browser test in simulated mode lets a turn expire. Before the Timeout succeeds, a dim overlay covers the on-turn card and shows no button. After the Timeout succeeds, the overlay shows the text "<name> has timed out" with the player name, the player name of the next player on turn, and the button "Timed out, next round". The card stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. When a round with adjacent gates follows the Timeout and waits for a click, the overlay names the player of that round. (intent 2)
 - [ ] At the second Timeout in a row for the same player, the overlay also tells the tester that the player leaves the seat. (intent 2)
 - [ ] With the maintainer state too low and an expired turn, the overlay shows no button. (intent 6)
 - [ ] An automated browser test in simulated mode, on the test table, sets equal gate ranks with the next cards control. At the start of the turn, the High or Low choice has a value, and Shoot is enabled. The selected side is the side with more cards in the shoe copy, or High when the counts are equal. With a pot of 10 blinds and a player balance of 6 blinds, the max bet is 2 blinds. Each quick step above 2 blinds is disabled. (intent 1)

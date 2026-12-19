@@ -41,9 +41,9 @@ const expectTableMoney = async (
   await expectMoney(page, money, deposits - othersTotal);
 };
 
-const joinThree = async (page: Page, queue: readonly number[], carolDeposit = '50'): Promise<void> => {
+const joinThree = async (page: Page, queue: readonly number[]): Promise<void> => {
   await openTestTable(page);
-  await deposit(page, 'Carol', carolDeposit);
+  await deposit(page, 'Carol', '50');
   await seatTwo(page, { first: 'Bob', second: 'Alice', queue });
   await rowAction(page, 'Carol', 'Join');
   await expect(page.getByTestId('seated-row-Carol')).toBeVisible();
@@ -170,30 +170,7 @@ test('table-flow#5 the pot stays when the last player leaves', async ({ page }) 
   );
 });
 
-test('table-flow#6 a short turn skips, and a second short turn removes the seat', async ({ page }) => {
-  // Bob 3♠ 9♠, Alice 2♠ 10♠, Bob 4♠ J♠, Alice 3♥ 9♥, Bob 4♥ J♥. Carol draws no card.
-  await joinThree(page, [2, 8, 1, 9, 3, 10, 15, 21, 16, 23], '0.50');
-  await passAs(page, 'Bob', 'Alice');
-
-  // Alice passes, and Carol's short turn is skipped: no gates, no blind, no history entry.
-  await passAs(page, 'Alice', 'Bob');
-
-  await expectGates(page, 3, 10);
-  await expect(page.getByTestId('seated-row-Carol')).toBeVisible();
-  await expect(page.getByTestId('history-entry')).toHaveCount(2);
-  await expect(page.locator('[data-testid="history-entry"][data-player="Carol"]')).toHaveCount(0);
-  await expectTableMoney(page, { Alice: 49 * CENTS, Bob: 49 * CENTS, pot: 2 * CENTS }, { Carol: 50 }, 10_050);
-
-  await passAs(page, 'Bob', 'Alice');
-  await expectGates(page, 15, 21);
-  await passAs(page, 'Alice', 'Bob');
-
-  // Carol's second short turn removes her seat.
-  await expect(page.getByTestId('bench-row-Carol')).toBeVisible();
-  await expect(page.getByTestId('seated-row-Carol')).toHaveCount(0);
-  await expectGates(page, 16, 23);
-  await expectTableMoney(page, { Alice: 49 * CENTS, Bob: 49 * CENTS, pot: 2 * CENTS }, { Carol: 50 }, 10_050);
-});
+// table-flow#6: see seat-trace.e2e.ts, which also checks the traces of demo.md intent 7.
 
 test('table-flow#7 the opener sets the minimum players and the maximum seats', async ({ page }) => {
   await openConsole(page);

@@ -1,5 +1,5 @@
 import { chainTime } from './support/console';
-import { openTestTable, playerRow, rowAction, seatTwo } from './support/table';
+import { deposit, openTestTable, playerRow, rowAction, seatTwo } from './support/table';
 import { expect, test } from './support/test';
 
 const PLAYERS = ['Alice', 'Bob', 'Carol', 'Dave', 'Erin'] as const;
@@ -50,6 +50,7 @@ test('demo#1 a balance popover warns on a text that is not a DGS amount and send
 
 test('table-flow#1 a Join seats the player and a Leave removes the seat', async ({ page }) => {
   await openTestTable(page);
+  await deposit(page, 'Alice', '1');
 
   await rowAction(page, 'Alice', 'Join');
 

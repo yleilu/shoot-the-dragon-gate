@@ -20,6 +20,15 @@ test('demo#6 a maintainer with too little TON shows on the next step line and on
   await expect(statusBar(page).getByTestId('maintainer-state')).toHaveText('too low');
   await expect(page.getByTestId('next-step')).toContainText('Faucet +10 TON');
 
+  // The turn stays expired: the maintainer sent no Timeout, and the overlay shows the Stuck state
+  // with no button (demo.md, *Acceptance criteria*).
+  await tick(page, 2);
+  await expect(statusBar(page).getByTestId('maintainer-sent')).toHaveText('0');
+  const overlay = page.getByTestId('timeout-overlay');
+  await expect(overlay).toBeVisible();
+  await expect(overlay).toContainText('The maintainer TON is too low');
+  await expect(overlay.getByRole('button')).toHaveCount(0);
+
   await statusBar(page).getByRole('button', { name: 'Faucet +10 TON' }).click();
 
   await expect(statusBar(page).getByTestId('maintainer-state')).toHaveText('ok');

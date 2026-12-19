@@ -5,7 +5,7 @@ import type { TestGameTable } from '@stdg/contracts-ts';
 import { afterDraw } from '../../game/queue-copy';
 import { applyRoundStarted, fullShoe, removeCard } from '../../game/shoe-copy';
 import { CLIENT_VERSION } from '../../version';
-import type { Choice, HistoryEntry, Outcome, SeatView, TableConfigView, TableView, TurnView } from '../types';
+import type { Choice, HistoryEntry, Outcome, RoundEntry, SeatView, TableConfigView, TableView, TurnView } from '../types';
 import type { TableEvent } from './events';
 
 /** Player names by raw address. A table shows an address with no name as the raw address. */
@@ -66,14 +66,15 @@ const drawCard = (view: TableView, value: number): TableView => ({
   ...view,
   shoeCopy: removeCard(view.shoeCopy, value),
   queueCopy: afterDraw(view.queueCopy),
+  queueFiller: false,
 });
 
-const historyEntry = (
+const roundEntry = (
   fold: Fold,
   event: gameTable.RoundEnded,
   events: readonly TableEvent[],
   names: PlayerNames,
-): HistoryEntry => {
+): RoundEntry => {
   const { view, gates } = fold;
   const { roundId, player, hitCard, choice, bet, amount } = event;
   const { turn } = view;
@@ -85,6 +86,8 @@ const historyEntry = (
   const outcome = outcomeOf(event.outcome);
 
   return {
+    kind: 'round',
+    seq: nextSeq(view),
     roundId,
     player: nameOf(names, player),
     ...roundGates,
@@ -100,6 +103,19 @@ const historyEntry = (
   };
 };
 
+/** The `seq` of the next history entry of a view. */
+const nextSeq = (view: TableView): number => view.history.length + 1;
+
+const withEntry = (view: TableView, entry: HistoryEntry): TableView => ({ ...view, history: [entry, ...view.history] });
+
+const withoutMark = (marks: ReadonlySet<string>, player: string): ReadonlySet<string> =>
+  new Set([...marks].filter((marked) => marked !== player));
+
+const REMOVAL_REASONS: ReadonlyMap<bigint, 'shortTurn' | 'timeout'> = new Map([
+  [gameTable.SeatRemovedReason.ShortTurn, 'shortTurn'],
+  [gameTable.SeatRemovedReason.Timeout, 'timeout'],
+]);
+
 const foldEvent = (fold: Fold, event: TableEvent, events: readonly TableEvent[], names: PlayerNames): Fold => {
   const { view } = fold;
   switch (event.$) {
@@ -110,15 +126,37 @@ const foldEvent = (fold: Fold, event: TableEvent, events: readonly TableEvent[],
 
       return {
         ...fold,
-        view: { ...view, shoeCopy: reshuffled, queueCopy: afterDraw(afterDraw(view.queueCopy)) },
+        view: {
+          ...view,
+          shoeCopy: reshuffled,
+          queueCopy: afterDraw(afterDraw(view.queueCopy)),
+          queueFiller: false,
+          skipMarks: withoutMark(view.skipMarks, nameOf(names, event.player)),
+        },
         gates: new Map([...fold.gates, [event.roundId, { gate1, gate2 }]]),
       };
     }
     case 'RoundEnded': {
-      const entry = historyEntry(fold, event, events, names);
+      const entry = roundEntry(fold, event, events, names);
       const drawn = event.hitCard === null ? view : drawCard(view, Number(event.hitCard));
 
       return { ...fold, view: { ...drawn, history: [entry, ...view.history] } };
+    }
+    case 'TurnSkipped': {
+      const player = nameOf(names, event.player);
+      const marked = { ...view, skipMarks: new Set([...withoutMark(view.skipMarks, player), player]) };
+
+      return { ...fold, view: withEntry(marked, { kind: 'skip', seq: nextSeq(view), player }) };
+    }
+    case 'SeatRemoved': {
+      const player = nameOf(names, event.player);
+      const unmarked = { ...view, skipMarks: withoutMark(view.skipMarks, player) };
+      const reason = REMOVAL_REASONS.get(event.reason);
+
+      return {
+        ...fold,
+        view: reason === undefined ? unmarked : withEntry(unmarked, { kind: 'removal', seq: nextSeq(view), player, reason }),
+      };
     }
     case 'PotChanged':
       return { ...fold, pot: event.pot, view: { ...view, lastPotChange: event.pot - fold.pot } };
@@ -130,8 +168,8 @@ const foldEvent = (fold: Fold, event: TableEvent, events: readonly TableEvent[],
 };
 
 /**
- * Folds the events of one message into the event parts of a table view: the history, the pot number,
- * the last pot change, the shoe copy and the queue copy (`demo.md` *Round area*, *Shoe copy*, *Queue copy*).
+ * Folds the events of one message into the event parts of a table view: the history, the skip marks,
+ * the pot number, the last pot change, the shoe copy and the queue copy (`demo.md` *Round area*, *Shoe copy*, *Queue copy*).
  *
  * @param view - The table view before the message.
  * @param events - The events of the table in the message chain, in order.
@@ -254,9 +292,12 @@ export const openTableView = async (
     roundId: 0n,
     turn: null,
     history: [],
+    skipMarks: new Set(),
     shoeCopy: fullShoe(config.deckCount),
     cardsLeft: 0,
     queueCopy: [],
+    queueFiller: false,
+    nextCardsResult: null,
     lastTimeout: null,
   };
 

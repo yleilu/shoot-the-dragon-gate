@@ -40,3 +40,20 @@ export const formatTon = (nano: bigint, decimals: number): string => {
 };
 
 export const formatClock = (seconds: number): string => new Date(seconds * 1000).toISOString().slice(11, 19);
+
+const SHORT_DIGITS = 4;
+
+/**
+ * The short form of a raw address for the status bar: the workchain, the first 4 and the last 4 hex
+ * digits. A text that is already short stays as it is.
+ *
+ * @param address - A raw address, such as `0:` and 64 hex digits.
+ */
+export const shortAddress = (address: string): string => {
+  const [workchain, hex] = address.split(':');
+  if (workchain === undefined || hex === undefined || hex.length <= SHORT_DIGITS * 2 + 1) {
+    return address;
+  }
+
+  return `${workchain}:${hex.slice(0, SHORT_DIGITS)}…${hex.slice(-SHORT_DIGITS)}`;
+};

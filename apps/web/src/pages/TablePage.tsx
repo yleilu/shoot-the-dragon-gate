@@ -6,7 +6,7 @@ import { PlayerRow } from '@/components/PlayerRow';
 import type { RowResult } from '@/components/PlayerRow';
 import { RoundArea } from '@/components/RoundArea';
 import { TestControls } from '@/components/TestControls';
-import { pendingNotice, waitLabel } from '@/game/card-wait';
+import { lagLine, pendingNotice, waitLabel } from '@/game/card-wait';
 import { ackAtom, snapshotAtom } from '@/state/atoms';
 
 interface SeatedPlayer {
@@ -21,12 +21,8 @@ const seatedPlayers = (table: TableView, players: readonly PlayerView[]): readon
     return player === undefined ? [] : [{ seat, player }];
   });
 
-// The round id of the newest ended round, or 0 before the first round ends.
-const newestRoundId = ({ history }: TableView): bigint => {
-  const [newest] = history;
-
-  return newest === undefined ? 0n : newest.roundId;
-};
+// The seq of the newest history entry, or 0 before the first entry.
+const newestSeq = ({ history }: TableView): number => history[0]?.seq ?? 0;
 
 /**
  * The page of one table (demo.md *Page layout*): the test controls, the round area, the on-turn
@@ -38,20 +34,21 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   const [acks, setAcks] = useAtom(ackAtom);
   const table = snapshot.tables.find((view) => view.address === address);
   const acked = acks.get(address);
-  const newestRound = table === undefined ? undefined : newestRoundId(table);
-  const acknowledge = (roundId: bigint): void => setAcks((previous) => new Map([...previous, [address, roundId]]));
+  const newest = table === undefined ? undefined : newestSeq(table);
+  const acknowledge = (seq: number): void => setAcks((previous) => new Map([...previous, [address, seq]]));
 
-  // On the first view of a table, the notices of the rounds that ended before do not show.
+  // On the first view of a table, the waiting screens of the entries before it do not show.
   useEffect(() => {
-    if (acked === undefined && newestRound !== undefined) {
-      setAcks((previous) => (previous.has(address) ? previous : new Map([...previous, [address, newestRound]])));
+    if (acked === undefined && newest !== undefined) {
+      setAcks((previous) => (previous.has(address) ? previous : new Map([...previous, [address, newest]])));
     }
-  }, [acked, address, newestRound, setAcks]);
+  }, [acked, address, newest, setAcks]);
 
   if (table === undefined) {
     return <p className="text-sm text-muted-foreground">⚠ The chain has no table at {address}.</p>;
   }
   const notice = acked === undefined ? null : pendingNotice(table.history, acked);
+  const lag = acked === undefined ? null : lagLine(table.history, acked, table.roundId);
   const seated = seatedPlayers(table, snapshot.players);
   const bench = snapshot.players.filter(({ name }) => !table.seats.some((seat) => seat.player === name));
   const record = (player: string, result: RowResult): void =>
@@ -81,7 +78,14 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       <TestControls table={table} />
       <div className="flex flex-wrap items-stretch gap-5">
         <RoundArea table={table} snapshot={snapshot} waitLabel={waitLabel(notice)} />
-        <OnTurnCard table={table} snapshot={snapshot} notice={notice} onAcknowledge={acknowledge} />
+        <OnTurnCard
+          table={table}
+          snapshot={snapshot}
+          notice={notice}
+          lag={lag}
+          onAcknowledge={acknowledge}
+          onSkipToNow={() => acknowledge(newestSeq(table))}
+        />
       </div>
       <section aria-labelledby="seated-heading" className="flex flex-col gap-2">
         <h2 id="seated-heading" className="text-base font-semibold">

@@ -37,9 +37,12 @@ const createTable = (overrides: Partial<TableView> = {}): TableView => ({
   roundId: 1n,
   turn: createTurn(),
   history: [],
+  skipMarks: new Set(),
   shoeCopy: [],
   cardsLeft: 50,
   queueCopy: [],
+  queueFiller: false,
+  nextCardsResult: null,
   lastTimeout: null,
   ...overrides,
 });

@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import type { HistoryEntry, MaintainerStatus, TurnView } from '../chain/types';
-import { overlayNextPlayer, overlayState, pendingNotice, waitLabel } from './card-wait';
+import type { MaintainerStatus, RemovalEntry, RoundEntry, SkipEntry, TurnView } from '../chain/types';
+import { lagLine, lagText, overlayNextPlayer, overlayState, pendingNotice, waitLabel } from './card-wait';
 
 const DEADLINE = 1000;
 
-const createEntry = (overrides: Partial<HistoryEntry> = {}): HistoryEntry => ({
+// A round entry. Its seq is its round id, so that the round order and the seq order agree.
+const createEntry = (overrides: Partial<RoundEntry> = {}): RoundEntry => ({
+  kind: 'round',
+  seq: Number(overrides.roundId ?? 1n),
   roundId: 1n,
   player: 'Bob',
   gate1: 3,
@@ -17,6 +20,15 @@ const createEntry = (overrides: Partial<HistoryEntry> = {}): HistoryEntry => ({
   seatRemoved: false,
   ...overrides,
 });
+
+const createRemoval = (seq: number, player: string, reason: RemovalEntry['reason'] = 'shortTurn'): RemovalEntry => ({
+  kind: 'removal',
+  seq,
+  player,
+  reason,
+});
+
+const createSkip = (seq: number, player: string): SkipEntry => ({ kind: 'skip', seq, player });
 
 const createTurn = (overrides: Partial<TurnView> = {}): TurnView => ({
   seatKey: 0,
@@ -45,13 +57,20 @@ describe('pendingNotice', () => {
   ];
 
   test('demo#4 pendingNotice gives each adjacent round in round order', () => {
-    expect(pendingNotice(history, 3n)).toMatchObject({ roundId: 4n });
-    expect(pendingNotice(history, 4n)).toMatchObject({ roundId: 5n });
-    expect(pendingNotice(history, 5n)).toBeNull();
+    expect(pendingNotice(history, 3)).toMatchObject({ roundId: 4n });
+    expect(pendingNotice(history, 4)).toMatchObject({ roundId: 5n });
+    expect(pendingNotice(history, 5)).toBeNull();
   });
 
   test('demo#2 pendingNotice gives a timeout round', () => {
-    expect(pendingNotice(history, 2n)).toEqual(createEntry({ roundId: 3n, outcome: 'timeout' }));
+    expect(pendingNotice(history, 2)).toEqual(createEntry({ roundId: 3n, outcome: 'timeout' }));
+  });
+
+  test('demo#7 pendingNotice gives a removal at a turn start, and no skip and no removal after a Timeout', () => {
+    const withRemovals = [createRemoval(9, 'Carol'), createRemoval(8, 'Bob', 'timeout'), createSkip(7, 'Carol')];
+
+    expect(pendingNotice(withRemovals, 6)).toEqual(createRemoval(9, 'Carol'));
+    expect(pendingNotice(withRemovals, 9)).toBeNull();
   });
 });
 
@@ -69,12 +88,17 @@ describe('overlayState', () => {
   test('demo#4 an adjacent notice before the deadline gives no overlay', () => {
     expect(overlayState(createTurn(), DEADLINE - 1, createMaintainer(), createEntry())).toBe('none');
   });
+
+  test('demo#7 a removal screen before the deadline gives no overlay', () => {
+    expect(overlayState(createTurn(), DEADLINE - 1, createMaintainer(), createRemoval(2, 'Carol'))).toBe('none');
+  });
 });
 
 describe('waitLabel', () => {
-  test('demo#4 demo#2 waitLabel names the button of the notice', () => {
+  test('demo#4 demo#2 demo#7 waitLabel names the button of the notice', () => {
     expect(waitLabel(createEntry())).toBe('No move, next round');
     expect(waitLabel(createEntry({ outcome: 'timeout' }))).toBe('Timed out, next round');
+    expect(waitLabel(createRemoval(2, 'Carol'))).toBe('Seat removed, next round');
     expect(waitLabel(null)).toBeNull();
   });
 });
@@ -94,10 +118,40 @@ describe('overlayNextPlayer', () => {
     expect(overlayNextPlayer(history, timeout, createTurn({ player: 'Carol' }))).toBe('Bob');
   });
 
+  test('demo#7 overlayNextPlayer names the player of a removal screen that waits', () => {
+    const history = [createRemoval(4, 'Dave'), timeout];
+
+    expect(overlayNextPlayer(history, timeout, createTurn({ player: 'Carol' }))).toBe('Dave');
+  });
+
   test('demo#2 overlayNextPlayer names the player on turn on the chain when no other notice waits', () => {
-    const history = [createEntry({ roundId: 4n, player: 'Bob', outcome: 'win' }), timeout];
+    const history = [createEntry({ roundId: 4n, player: 'Bob', outcome: 'win' }), createSkip(5, 'Erin'), timeout];
 
     expect(overlayNextPlayer(history, timeout, createTurn({ player: 'Carol' }))).toBe('Carol');
     expect(overlayNextPlayer(history, timeout, null)).toBeNull();
+  });
+});
+
+describe('demo#1 demo#7 the lag line', () => {
+  const history = [
+    createEntry({ roundId: 6n, outcome: 'timeout', player: 'Carol' }),
+    createEntry({ roundId: 5n, outcome: 'win' }),
+    createRemoval(4, 'Dave'),
+    createEntry({ roundId: 3n }),
+  ];
+
+  test('demo#1 the lag line counts the waiting screens after the shown screen', () => {
+    expect(lagLine(history, 2, 7n)).toEqual({ roundId: 7n, left: 2 });
+    expect(lagLine(history, 3, 7n)).toEqual({ roundId: 7n, left: 1 });
+  });
+
+  test('demo#1 no lag line shows when no waiting screen waits after the shown screen', () => {
+    expect(lagLine(history, 4, 7n)).toBeNull();
+    expect(lagLine(history, 6, 7n)).toBeNull();
+  });
+
+  test('demo#1 the lag text uses "screen" for 1 and "screens" for more', () => {
+    expect(lagText({ roundId: 1024n, left: 1 })).toBe('Chain is at round 1024, 1 screen left');
+    expect(lagText({ roundId: 7n, left: 2 })).toBe('Chain is at round 7, 2 screens left');
   });
 });

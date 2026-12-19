@@ -3,6 +3,7 @@ import type { ActionResult, PlayerView, SeatView, TableView } from '@/chain/type
 import { BalancePopover } from '@/components/BalancePopover';
 import { Button } from '@/components/ui/button';
 import { rankOf } from '@/game/cards';
+import { formatDgs } from '@/game/format';
 import { cn } from '@/lib/utils';
 import { chainAtom, turnInputAtom } from '@/state/atoms';
 
@@ -28,6 +29,21 @@ const resultText = (result: RowResult): string => {
 };
 
 /**
+ * The skip mark of a seated player with a pending skip (demo.md *Skip mark*). Its hint shows the
+ * amount that the player needs: one blind less the player balance.
+ */
+const SkipMark = ({ needed }: { readonly needed: bigint }): React.JSX.Element => (
+  <span
+    data-testid="skip-mark"
+    title={needed > 0n ? `Deposit ${formatDgs(needed)} DGS or more` : 'The player balance covers one blind'}
+    className="rounded-md border border-[var(--acc-line)] px-2 py-0.5 text-xs"
+  >
+    <span aria-hidden="true">⚠ </span>
+    Turn skipped. Deposit to one blind or more before the next turn, else the table removes the seat.
+  </span>
+);
+
+/**
  * The row of one player on a table page: the two balance popovers and the actions Join, Leave,
  * Shoot and Pass. Each action goes to the table, and the table checks it (principle 1).
  */
@@ -40,6 +56,7 @@ export const PlayerRow = ({ player, table, seat, result, onAction }: PlayerRowPr
   const equalGates = turn !== null && rankOf(turn.gate1) === rankOf(turn.gate2);
   const run = (action: () => Promise<ActionResult>): void => onAction(name, action);
   const place = seat === null ? null : table.seats.indexOf(seat) + 1;
+  const balance = table.balances.get(address) ?? 0n;
 
   return (
     <div
@@ -68,6 +85,7 @@ export const PlayerRow = ({ player, table, seat, result, onAction }: PlayerRowPr
           blind {seat.paid ? 'paid' : 'due'} · Timeouts <span className="font-mono">{seat.timeoutCount}</span>
         </span>
       )}
+      {seat !== null && table.skipMarks.has(name) ? <SkipMark needed={table.config.blind - balance} /> : null}
       <div className="flex-auto" />
       <BalancePopover
         testId={`wallet-balance-${name}`}
@@ -79,7 +97,7 @@ export const PlayerRow = ({ player, table, seat, result, onAction }: PlayerRowPr
       <BalancePopover
         testId={`table-balance-${name}`}
         label="balance"
-        balance={table.balances.get(address) ?? 0n}
+        balance={balance}
         action="Withdraw"
         onSend={(amount) => run(() => chain.withdraw(name, table.address, amount))}
       />

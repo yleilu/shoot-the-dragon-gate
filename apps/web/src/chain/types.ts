@@ -38,9 +38,16 @@ export interface TurnView {
   readonly deadline: number;
 }
 
-export interface HistoryEntry {
-  readonly roundId: bigint;
+/** The parts of each round history entry. `seq` counts the entries of a table from 1, in the `lt` order of their events. */
+interface HistoryBase {
+  readonly seq: number;
   readonly player: string;
+}
+
+/** An ended round, from `RoundStarted` and `RoundEnded`. */
+export interface RoundEntry extends HistoryBase {
+  readonly kind: 'round';
+  readonly roundId: bigint;
   readonly gate1: number;
   readonly gate2: number;
   readonly hitCard: number | null;
@@ -50,6 +57,20 @@ export interface HistoryEntry {
   readonly amount: bigint;
   readonly seatRemoved: boolean;
 }
+
+/** A skipped turn, from `TurnSkipped`. */
+export interface SkipEntry extends HistoryBase {
+  readonly kind: 'skip';
+}
+
+/** A seat removal by the table, from `SeatRemoved` with the reason ShortTurn or Timeout. */
+export interface RemovalEntry extends HistoryBase {
+  readonly kind: 'removal';
+  readonly reason: 'shortTurn' | 'timeout';
+}
+
+/** One entry of the round history (`demo.md` *Round area*). */
+export type HistoryEntry = RoundEntry | SkipEntry | RemovalEntry;
 
 export interface TableConfigView {
   readonly blind: bigint;
@@ -82,9 +103,15 @@ export interface TableView {
   readonly turn: TurnView | null;
   /** Newest first. */
   readonly history: readonly HistoryEntry[];
+  /** The players with a skip mark, from the events (`demo.md` *Skip mark*). */
+  readonly skipMarks: ReadonlySet<string>;
   readonly shoeCopy: readonly number[];
   readonly cardsLeft: number;
   readonly queueCopy: readonly number[];
+  /** True when the first card of the queue copy is the filler (`demo.md` *Queue copy*). */
+  readonly queueFiller: boolean;
+  /** The result of the last `SetNextCards` to the table, or `null` before the first one. */
+  readonly nextCardsResult: ActionResult | null;
   readonly lastTimeout: LastTimeout | null;
 }
 
@@ -114,7 +141,10 @@ export interface ChainSnapshot {
 }
 
 export interface TestControls {
+  /** Sends `SetNextCards` with the card `values` as they are, with no filler. */
   readonly setNextCards: (table: string, values: readonly number[]) => Promise<ActionResult>;
+  /** The Send of the next cards control: the cards of the `ranks`, with the filler during a waiting turn. */
+  readonly sendNextCards: (table: string, ranks: readonly number[]) => Promise<ActionResult>;
   readonly moveChainTime: (seconds: number) => Promise<void>;
   readonly faucetTon: (player: string) => Promise<ActionResult>;
   readonly faucetDgs: (player: string) => Promise<ActionResult>;

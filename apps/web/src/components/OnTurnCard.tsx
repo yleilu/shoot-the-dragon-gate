@@ -1,14 +1,16 @@
 import { useAtom, useAtomValue } from 'jotai';
 import { useState } from 'react';
-import type { ActionResult, ChainSnapshot, HistoryEntry, TableView, TurnView } from '@/chain/types';
+import type { ActionResult, ChainSnapshot, TableView, TurnView } from '@/chain/types';
 import { AdjacentNotice, NoticeRound } from '@/components/AdjacentNotice';
 import { BetControls } from '@/components/BetControls';
 import { ChoicePicker } from '@/components/ChoicePicker';
 import { OutcomeTiles } from '@/components/OutcomeTiles';
+import { RemovalNotice } from '@/components/RemovalNotice';
 import { TimeoutOverlay } from '@/components/TimeoutOverlay';
 import { Button } from '@/components/ui/button';
 import { maxBet } from '@/game/bet';
-import { overlayNextPlayer, overlayState } from '@/game/card-wait';
+import { lagText, overlayNextPlayer, overlayState } from '@/game/card-wait';
+import type { LagLine, WaitingScreen } from '@/game/card-wait';
 import { rankOf } from '@/game/cards';
 import { formatDgs } from '@/game/format';
 import { chainAtom, turnInputAtom } from '@/state/atoms';
@@ -123,27 +125,47 @@ const TurnBody = ({ table, snapshot, turn }: TurnBodyProps): React.JSX.Element =
 };
 
 interface OnTurnCardWaitProps extends OnTurnCardProps {
-  /** The ended round that the card shows until a click, from `pendingNotice`. */
-  readonly notice: HistoryEntry | null;
-  /** Acknowledges the notice of the round id, so that the card moves on. */
-  readonly onAcknowledge: (roundId: bigint) => void;
+  /** The waiting screen that the card shows until a click, from `pendingNotice`. */
+  readonly notice: WaitingScreen | null;
+  /** The lag line, from `lagLine`, or `null` when no other screen waits. */
+  readonly lag: LagLine | null;
+  /** Acknowledges the screen with the `seq`, so that the card moves on. */
+  readonly onAcknowledge: (seq: number) => void;
+  /** Drops the shown screen and each waiting screen at once. */
+  readonly onSkipToNow: () => void;
 }
+
+const LagBar = ({ lag, onSkipToNow }: { readonly lag: LagLine; readonly onSkipToNow: () => void }): React.JSX.Element => (
+  <div className="relative z-20 flex items-center gap-2.5 border-b bg-secondary px-[18px] py-2 text-[13px]">
+    <span aria-hidden="true">⚠</span>
+    <span data-testid="lag-line">{lagText(lag)}</span>
+    <span className="flex-auto" />
+    <Button variant="outline" size="sm" onClick={onSkipToNow}>
+      Skip to now
+    </Button>
+  </div>
+);
 
 /**
  * The on-turn card of a table page (demo.md *On-turn card*): the readouts, the bet controls, the
  * High or Low choice, the outcome tiles, and Pass and Shoot of the player on turn. After a Shoot or
- * a Pass, it shows the next player on turn by itself. After a round with adjacent gates and after a
- * Timeout, it waits for a click. A dim overlay covers it while the turn is expired.
+ * a Pass, it shows the next player on turn by itself. After a round with adjacent gates, after a
+ * Timeout and after a seat removal at a turn start, it waits for a click. A dim overlay covers it
+ * while the turn is expired. The lag line at its top skips the waiting screens.
  */
-export const OnTurnCard = ({ table, snapshot, notice, onAcknowledge }: OnTurnCardWaitProps): React.JSX.Element => {
+export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkipToNow }: OnTurnCardWaitProps): React.JSX.Element => {
   const { turn, roundId } = table;
   const overlay = overlayState(turn, snapshot.chainTime, snapshot.maintainer, notice);
+  const nextPlayer = notice === null ? null : overlayNextPlayer(table.history, notice, turn);
   const acknowledge = (): void => {
     if (notice !== null) {
-      onAcknowledge(notice.roundId);
+      onAcknowledge(notice.seq);
     }
   };
   const body = (): React.JSX.Element => {
+    if (notice !== null && notice.kind === 'removal') {
+      return <RemovalNotice entry={notice} nextPlayer={nextPlayer} onNext={acknowledge} />;
+    }
     if (notice !== null) {
       return notice.outcome === 'adjacent' ? <AdjacentNotice entry={notice} onNext={acknowledge} /> : <NoticeRound entry={notice} />;
     }
@@ -166,21 +188,25 @@ export const OnTurnCard = ({ table, snapshot, notice, onAcknowledge }: OnTurnCar
   return (
     <article
       data-testid="on-turn-card"
+      data-screen-seq={notice === null ? '' : String(notice.seq)}
       aria-label="On-turn card"
-      className="relative flex min-w-[340px] flex-[2_1_0] flex-col overflow-hidden rounded-lg border bg-card"
+      className="flex min-w-[340px] flex-[2_1_0] flex-col overflow-hidden rounded-lg border bg-card"
     >
-      <div inert={overlay !== 'none'} className="flex flex-auto flex-col">
-        {body()}
+      {lag === null ? null : <LagBar lag={lag} onSkipToNow={onSkipToNow} />}
+      <div className="relative flex flex-auto flex-col">
+        <div inert={overlay !== 'none'} className="flex flex-auto flex-col">
+          {body()}
+        </div>
+        {overlay === 'none' ? null : (
+          <TimeoutOverlay
+            state={overlay}
+            player={overlayPlayer()}
+            seatRemoved={overlay === 'timedOut' && notice !== null && notice.kind === 'round' && notice.seatRemoved}
+            nextPlayer={nextPlayer}
+            onNext={acknowledge}
+          />
+        )}
       </div>
-      {overlay === 'none' ? null : (
-        <TimeoutOverlay
-          state={overlay}
-          player={overlayPlayer()}
-          seatRemoved={overlay === 'timedOut' && notice !== null && notice.seatRemoved}
-          nextPlayer={notice === null ? null : overlayNextPlayer(table.history, notice, turn)}
-          onNext={acknowledge}
-        />
-      )}
     </article>
   );
 };

@@ -11,6 +11,7 @@ import "@contracts/table-storage"
 import "@contracts/test-cards"
 import "@wrappers/GameTable.gen"
 import "@wrappers/TestGameTable.gen"
+import "@tests/helpers/money-setup"
 import "@tests/helpers/table-setup"
 
 fun emptyGame(): GameState {
@@ -57,4 +58,28 @@ fun passOnTurn(table: TestGameTable): SendResultList {
     val result = table.sendPass(onTurn, { value: MIN_TON_PASS, bounce: true });
     expect(result).toHaveSuccessfulTx({ to: table.address });
     return result;
+}
+
+// Deposits exactly one blind for each player from p`first` to p`last`. A Join needs one blind
+// (table-flow intent 8). The first turn of such a player pays the pot blind, so its balance is
+// then 0, less than one blind.
+fun depositOneBlind(table: TestGameTable, first: int, last: int) {
+    val minter = minterOf(table);
+    var i = first;
+    while (i <= last) {
+        mintTo(minter, player(i).address, TEST_BLIND);
+        expect(deposit(table, minter, player(i), TEST_BLIND)).toHaveSuccessfulTx({
+            to: table.address,
+        });
+        i += 1;
+    }
+}
+
+// The player on turn passes, `count` times. Each Pass must succeed.
+fun passRounds(table: TestGameTable, count: int) {
+    var i = 0;
+    while (i < count) {
+        passOnTurn(table);
+        i += 1;
+    }
 }

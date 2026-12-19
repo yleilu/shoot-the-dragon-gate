@@ -145,6 +145,70 @@ get fun `test table-flow#7 a Join when the seats equal the maximum fails with 12
     expect(table.snapshot()).toEqual(before);
 }
 
+// p1 has one blind less 1 unit, p2 has exactly one blind, p3 has no ledger entry.
+fun belowBlindTable(): TestGameTable {
+    return deployTestTable({
+        minPlayers: 3,
+        fundedPlayers: 2,
+        balance: TEST_BLIND - 1,
+        richPlayer: 2,
+        richBalance: TEST_BLIND,
+    });
+}
+
+get fun `test table-flow#8 table#1 a Join with one blind less 1 unit fails with 1203 and changes nothing`() {
+    val table = belowBlindTable();
+    val a = player(1).address;
+    expect(table.getBalance(a)).toEqual(TEST_BLIND - 1);
+    val before = table.snapshot();
+    val result = table.sendJoin(a, { value: MIN_TON_JOIN, bounce: true });
+    expect(result).toHaveFailedTx({ to: table.address, exitCode: 1203 });
+    expect(table.snapshot()).toEqual(before);
+    expect(table.getSeats()).toHaveLength(0);
+    expect(eventsOf<SeatAdded>(result, table.address).size()).toEqual(0);
+}
+
+get fun `test table-flow#8 table#1 a Join with exactly one blind seats the player`() {
+    val table = belowBlindTable();
+    val b = player(2).address;
+    val result = table.sendJoin(b, { value: MIN_TON_JOIN, bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    expect(table.getSeats().mustGet(1).player == b).toBeTrue();
+    expect(expectEvent<SeatAdded>(result, table.address).player == b).toBeTrue();
+}
+
+get fun `test table-flow#8 table#1 a Join with no ledger entry fails with 1203, and a deposit of one blind lets it seat`() {
+    val table = belowBlindTable();
+    val c = player(3);
+    expect(table.getBalance(c.address)).toEqual(0);
+    val before = table.snapshot();
+    val refused = table.sendJoin(c.address, { value: MIN_TON_JOIN, bounce: true });
+    expect(refused).toHaveFailedTx({ to: table.address, exitCode: 1203 });
+    expect(table.snapshot()).toEqual(before);
+    val minter = minterOf(table);
+    mintTo(minter, c.address, TEST_BLIND);
+    expect(deposit(table, minter, c, TEST_BLIND)).toHaveSuccessfulTx({ to: table.address });
+    val seated = table.sendJoin(c.address, { value: MIN_TON_JOIN, bounce: true });
+    expect(seated).toHaveSuccessfulTx({ to: table.address });
+    expect(table.getSeats().mustGet(1).player == c.address).toBeTrue();
+}
+
+get fun `test table-flow#8 the balance check comes after TableFull and before NotEnoughTon`() {
+    val full = deployTestTable({ minPlayers: 2, maxSeats: 2, fundedPlayers: 2 });
+    joinPlayers(full, 2);
+    expect(
+        full.sendJoin(player(3).address, { value: MIN_TON_JOIN, bounce: true }),
+    ).toHaveFailedTx({ to: full.address, exitCode: 1202 });
+    val table = belowBlindTable();
+    expect(
+        table.sendJoin(player(1).address, { value: MIN_TON_JOIN - 1, bounce: true }),
+    ).toHaveFailedTx({ to: table.address, exitCode: 1203 });
+    // The positive side: a player with one blind and too little TON fails with 1100.
+    expect(
+        table.sendJoin(player(2).address, { value: MIN_TON_JOIN - 1, bounce: true }),
+    ).toHaveFailedTx({ to: table.address, exitCode: 1100 });
+}
+
 get fun `test table-flow#1 a Leave from A removes the seat of A`() {
     val table = deployTestTable({ minPlayers: 3 });
     val a = player(1).address;

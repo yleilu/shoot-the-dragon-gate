@@ -14,6 +14,7 @@ enum TableError {
     AlreadySeated = 1200
     NotSeated = 1201
     TableFull = 1202
+    JoinBelowBlind = 1203
     // Turn
     NoTurn = 1300
     NotOnTurn = 1301

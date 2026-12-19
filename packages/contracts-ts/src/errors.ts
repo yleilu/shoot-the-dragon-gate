@@ -12,6 +12,7 @@ const names: Readonly<Record<number, string>> = {
   1200: 'AlreadySeated',
   1201: 'NotSeated',
   1202: 'TableFull',
+  1203: 'JoinBelowBlind',
   1300: 'NoTurn',
   1301: 'NotOnTurn',
   1302: 'TurnExpired',

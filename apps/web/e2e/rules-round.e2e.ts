@@ -212,8 +212,12 @@ test('round#6 only the maintainer ends an expired turn, and the second Timeout i
   await expect(page.getByTestId('seated-row-Bob')).toHaveCount(0);
   // One seated player is fewer than the minimum, so no turn starts and no card is drawn.
   await expect(page.getByTestId('turn-player')).toHaveCount(0);
-  await expect(page.getByTestId('history-entry')).toHaveCount(3);
+  // 3 rounds and the seat removal entry of the second Timeout (demo.md *Round history*).
+  await expect(page.getByTestId('history-entry')).toHaveCount(4);
   await expectEntry(page, 3, 'timeout', '0.00');
+  await expect(page.getByTestId('history-entry').first()).toHaveAttribute('data-kind', 'removal');
+  await expect(page.getByTestId('history-entry').first()).toHaveAttribute('data-player', 'Bob');
+  await expect(page.getByTestId('removal-screen')).toHaveCount(0);
 });
 
 test('round#7 the table accepts Low on equal aces', async ({ page }) => {

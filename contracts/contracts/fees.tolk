@@ -8,15 +8,15 @@ import "table-messages"
 // fees use 66.667 nanoton per gas (config parameter 21) when the emulator charges less. A gas test
 // in the file of each comment checks each bound.
 
-// covers the worst path (tests/table-fees.test.tolk): 289608 gas, measured with Acton 1.2.1
+// covers the worst path (tests/table-fees.test.tolk): 289962 gas, measured with Acton 1.2.1
 const MIN_TON_JOIN: coins = ton("0.06")
-// covers the worst path (tests/table-fees.test.tolk): 299574 gas, measured with Acton 1.2.1
+// covers the worst path (tests/table-fees.test.tolk): 295768 gas, measured with Acton 1.2.1
 const MIN_TON_LEAVE: coins = ton("0.06")
-// covers the worst path (tests/table-fees.test.tolk): 362796 gas, measured with Acton 1.2.1
+// covers the worst path (tests/table-fees.test.tolk): 366268 gas, measured with Acton 1.2.1
 const MIN_TON_SHOOT: coins = ton("0.07")
-// covers the worst path (tests/table-fees.test.tolk): 308318 gas, measured with Acton 1.2.1
+// covers the worst path (tests/table-fees.test.tolk): 310206 gas, measured with Acton 1.2.1
 const MIN_TON_PASS: coins = ton("0.06")
-// covers the worst path (tests/table-fees.test.tolk): 293249 gas, measured with Acton 1.2.1
+// covers the worst path (tests/table-fees.test.tolk): 295314 gas, measured with Acton 1.2.1
 const MIN_TON_TIMEOUT: coins = ton("0.06")
 // Also covers the reply of the jetton master and the ResponseWalletAddress of the table, with the
 // forward fees of both messages (contracts/jetton.md, Wallet discovery).

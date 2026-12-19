@@ -3,6 +3,7 @@ import type { ActionResult, TableView, TestControls } from '@/chain/types';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cardLabel, isAdjacent, RANK_NAMES } from '@/game/cards';
+import { queueText, resultLineText } from '@/game/next-cards-text';
 import { resultLine, resultText } from '@/game/outcome';
 import { pickCardValues } from '@/game/suits';
 import { cn } from '@/lib/utils';
@@ -50,9 +51,6 @@ const applyPreset = ({ hit }: Ranks, preset: Preset): Ranks => ({
 
 const messageText = (sent: ActionResult): string => (sent.ok ? 'accepted' : `${sent.exitCode} ${sent.name}`);
 
-const queueText = (queue: readonly number[]): string =>
-  queue.length > 0 ? `set · ${queue.length} cards` : 'empty · the draws use random()';
-
 interface RankSelectProps {
   readonly label: string;
   readonly rank: number;
@@ -97,21 +95,17 @@ interface NextCardsPopoverProps {
  */
 export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps): React.JSX.Element => {
   const [ranks, setRanks] = useState<Ranks>({ gate1: 2, gate2: 8, hit: 4 });
-  const [message, setMessage] = useState<ActionResult | null>(null);
   const { gate1, gate2, hit } = ranks;
   const adjacent = isAdjacent(gate1, gate2);
   const drawRanks = adjacent ? [gate1, gate2] : [gate1, gate2, hit];
   // The suit of each card is the lowest suit that the shoe copy holds, in the order of the draws.
   const values = pickCardValues(drawRanks, table.shoeCopy);
   const result = resultText(resultLine(gate1, gate2, adjacent ? null : hit));
-  const send = (cards: readonly number[]): void => {
-    setMessage(null);
-    testControls.setNextCards(table.address, cards).then(
-      setMessage,
-      (error: unknown) => {
-        console.error('The SetNextCards of the next cards control failed: %o', error);
-      },
-    );
+  const message = table.nextCardsResult;
+  const report = (sent: Promise<ActionResult>): void => {
+    sent.catch((error: unknown) => {
+      console.error('The SetNextCards of the next cards control failed: %o', error);
+    });
   };
 
   return (
@@ -164,7 +158,7 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
           <p className="text-xs">
             <span className="text-muted-foreground">Result:</span>{' '}
             <span data-testid="next-cards-result">
-              <span className="font-mono">{values.map(cardLabel).join(' ')}</span> · {result}
+              {resultLineText(values.map(cardLabel).join(' '), result, table.turn !== null)}
             </span>
           </p>
           {message === null ? null : (
@@ -175,13 +169,13 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
           )}
           <div className="flex items-center gap-2">
             <span data-testid="queue-status" className="text-xs text-muted-foreground">
-              {queueText(table.queueCopy)}
+              {queueText(table.queueCopy, table.queueFiller)}
             </span>
             <div className="flex-auto" />
-            <Button variant="outline" size="sm" onClick={() => send([])}>
+            <Button variant="outline" size="sm" onClick={() => report(testControls.setNextCards(table.address, []))}>
               Clear
             </Button>
-            <Button size="sm" onClick={() => send(values)}>
+            <Button size="sm" onClick={() => report(testControls.sendNextCards(table.address, drawRanks))}>
               Send
             </Button>
           </div>

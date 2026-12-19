@@ -7,7 +7,7 @@ test('demo#6 the lobby status bar shows the maintainer status', async ({ page })
   await openConsole(page);
   const statusBar = page.getByTestId('status-bar');
 
-  await expect(statusBar.getByTestId('maintainer-address')).toHaveText(RAW_ADDRESS);
+  await expect(statusBar.getByTestId('maintainer-address')).toHaveAttribute('title', RAW_ADDRESS);
   await expect(statusBar.getByTestId('maintainer-ton')).toHaveText('1.000');
   await expect(statusBar.getByTestId('maintainer-sent')).toHaveText('0');
   await expect(statusBar.getByTestId('maintainer-state')).toHaveText('ok');

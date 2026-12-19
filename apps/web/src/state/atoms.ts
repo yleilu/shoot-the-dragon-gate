@@ -55,11 +55,11 @@ export const routeAtom: WritableAtom<Route, [Route], void> = atom(
 );
 
 /**
- * The last round id that the tester acknowledged on the on-turn card, for each table address. On
- * the first view of a table, the table page sets it to the newest ended round, so that the notices
- * of older rounds do not show (`pendingNotice`).
+ * The `seq` of the last history entry that the tester acknowledged on the on-turn card, for each
+ * table address. On the first view of a table, the table page sets it to the newest entry, so that
+ * the waiting screens of older entries do not show (`pendingNotice`).
  */
-export const ackAtom: PrimitiveAtom<ReadonlyMap<string, bigint>> = atom<ReadonlyMap<string, bigint>>(new Map());
+export const ackAtom: PrimitiveAtom<ReadonlyMap<string, number>> = atom<ReadonlyMap<string, number>>(new Map());
 
 /** The bet and the High or Low choice of the on-turn card of a table. */
 export interface TurnInput {

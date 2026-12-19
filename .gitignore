@@ -2,3 +2,4 @@ docs/audit/
 .cloudflare/
 docs/scratch/
 node_modules/
+.impeccable.md

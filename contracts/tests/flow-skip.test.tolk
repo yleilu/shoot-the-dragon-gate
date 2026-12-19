@@ -14,23 +14,56 @@ import "@wrappers/TestGameTable.gen"
 import "@tests/helpers/flow-setup"
 import "@tests/helpers/table-setup"
 
-// The players p1 and p2 have a balance. p3 and p4 have a balance of 0, less than one blind.
+// The players p1 and p2 have a balance. p3 and p4 deposit one blind (shortTable), so their first
+// turn leaves a balance of 0, less than one blind.
 const SHORT_TABLE_FUNDED = 2
 
+// 10 rounds of gates that are not adjacent.
+fun shortTableCards(): array<int> {
+    return [
+        2,
+        9,
+        15,
+        22,
+        28,
+        35,
+        41,
+        48,
+        0,
+        5,
+        11,
+        16,
+        20,
+        27,
+        30,
+        45,
+        33,
+        38,
+        40,
+        44,
+    ];
+}
+
+// A table with p1 to p`players` seated. p3 and later deposit one blind before the Join. Each
+// player passes on its first turn, so p3 and later then have a balance of 0 and no pending skip.
+// p1 is on turn after it.
+fun shortTable(minPlayers: int, players: int): TestGameTable {
+    val table = deployTestTable({ minPlayers: minPlayers, fundedPlayers: SHORT_TABLE_FUNDED });
+    depositOneBlind(table, SHORT_TABLE_FUNDED + 1, players);
+    queueCards(table, shortTableCards());
+    joinPlayers(table, players);
+    passRounds(table, players);
+    var i = SHORT_TABLE_FUNDED + 1;
+    while (i <= players) {
+        expect(table.getBalance(player(i).address)).toEqual(0);
+        i += 1;
+    }
+    expect(table.getRound().turn!.player == player(1).address).toBeTrue();
+    return table;
+}
+
 get fun `test table-flow#6 a short turn with no pending skip skips the turn`() {
-    val table = deployTestTable({ minPlayers: 2, fundedPlayers: SHORT_TABLE_FUNDED });
-    queueCards(
-        table,
-        [
-            2,
-            9,
-            15,
-            22,
-            28,
-            35,
-        ],
-    );
-    joinPlayers(table, 3);
+    val table = shortTable(2, 3);
     passOnTurn(table);
     val p1 = player(1).address;
     val p3 = player(3).address;
@@ -44,7 +77,8 @@ get fun `test table-flow#6 a short turn with no pending skip skips the turn`() {
     expect(seats).toHaveLength(3);
     expect(seats.mustGet(3).player == p3).toBeTrue();
     expect(seats.mustGet(3).pendingSkip).toBeTrue();
-    expect(seats.mustGet(3).paid).toBeFalse();
+    // p3 paid the pot blind at its first turn. The skip keeps that flag.
+    expect(seats.mustGet(3).paid).toBeTrue();
     // No blind and no gate cards for p3. The only round that starts is the round of p1.
     expect(eventIdsOf(result, table.address)).toEqual(
         [
@@ -57,7 +91,7 @@ get fun `test table-flow#6 a short turn with no pending skip skips the turn`() {
     );
     expect(expectEvent<TurnSkipped>(result, table.address).player == p3).toBeTrue();
     val started = expectEvent<RoundStarted>(result, table.address);
-    expect(started.roundId).toEqual(3);
+    expect(started.roundId).toEqual(6);
     expect(started.player == p1).toBeTrue();
     val round = table.getRound();
     expect(round.turn!.player == p1).toBeTrue();
@@ -65,23 +99,7 @@ get fun `test table-flow#6 a short turn with no pending skip skips the turn`() {
 }
 
 get fun `test table-flow#6 a second short turn in a row removes the seat`() {
-    val table = deployTestTable({ minPlayers: 2, fundedPlayers: SHORT_TABLE_FUNDED });
-    queueCards(
-        table,
-        [
-            2,
-            9,
-            15,
-            22,
-            28,
-            35,
-            41,
-            48,
-            0,
-            5,
-        ],
-    );
-    joinPlayers(table, 3);
+    val table = shortTable(2, 3);
     passOnTurn(table);
     passOnTurn(table); // the first short turn of p3: a skip
     passOnTurn(table);
@@ -107,28 +125,12 @@ get fun `test table-flow#6 a second short turn in a row removes the seat`() {
     expect(removed.player == p3).toBeTrue();
     expect(removed.reason).toEqual(SeatRemovedReason.ShortTurn);
     val round = table.getRound();
-    expect(round.roundId).toEqual(5);
+    expect(round.roundId).toEqual(8);
     expect(round.turn!.player == player(1).address).toBeTrue();
 }
 
 get fun `test table-flow#6 one message can skip and remove several players`() {
-    val table = deployTestTable({ minPlayers: 2, fundedPlayers: SHORT_TABLE_FUNDED });
-    queueCards(
-        table,
-        [
-            2,
-            9,
-            15,
-            22,
-            28,
-            35,
-            41,
-            48,
-            0,
-            5,
-        ],
-    );
-    joinPlayers(table, 4);
+    val table = shortTable(2, 4);
     passOnTurn(table);
     val p3 = player(3).address;
     val p4 = player(4).address;
@@ -217,21 +219,7 @@ get fun `test table-flow#6 a loss that leaves a balance of exactly 0 gives a sho
 }
 
 get fun `test table-flow#6 a short-turn removal that drops the seats below the minimum stops the turns`() {
-    val table = deployTestTable({ minPlayers: 3, fundedPlayers: SHORT_TABLE_FUNDED });
-    queueCards(
-        table,
-        [
-            2,
-            9,
-            15,
-            22,
-            28,
-            35,
-            41,
-            48,
-        ],
-    );
-    joinPlayers(table, 3);
+    val table = shortTable(3, 3);
     passOnTurn(table);
     passOnTurn(table); // the first short turn of p3: a skip
     passOnTurn(table);

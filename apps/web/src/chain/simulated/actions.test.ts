@@ -64,6 +64,8 @@ describe('player actions', () => {
   test('versioning#3 the web client sends a Join to a table with the same MAJOR.MINOR and another PATCH', async () => {
     const { chain } = await startTestChain({ testTableVersion: '0.1.7' });
     const { address, compatible } = testTableOf(chain);
+    // A Join needs one blind in the player balance (table-flow intent 8).
+    expect(await chain.deposit('Bob', address, UNIT)).toEqual({ ok: true });
     const logLength = chain.messageLog().length;
 
     const result = await chain.join('Bob', address);

@@ -110,6 +110,9 @@ fun handleJoin(
 ) {
     assert (state.game.seatKeyOf(in.senderAddress) == null) throw TableError.AlreadySeated as int;
     assert (state.game.seatCount() < state.config.maxSeats) throw TableError.TableFull as int;
+    assert (
+        state.ledger.balanceOf(in.senderAddress) >= state.config.blind
+    ) throw TableError.JoinBelowBlind as int;
     requireTon(in, MIN_TON_JOIN);
     val seatKey = state.game.addSeat(in.senderAddress);
     emitSeatAdded(in.senderAddress, seatKey);

@@ -14,6 +14,7 @@ import "@contracts/test-cards"
 import "@wrappers/GameTable.gen"
 import "@wrappers/TestGameTable.gen"
 import "@tests/helpers/fee-setup"
+import "@tests/helpers/money-setup"
 import "@tests/helpers/table-setup"
 
 fun joinBody(): cell {
@@ -210,54 +211,96 @@ fun fiveAdjacentRoundsThen(gate1: int, gate2: int): array<int> {
     ];
 }
 
-// Seats p1 to p`funded`, who have balances. The Join of p2 deals 10 rounds with adjacent gates,
-// then p1 gets the turn with the gates 12 and 22 (ranks 12 and 9). So the shoe holds 30 cards,
-// and a later chain of rounds reshuffles it.
-fun tableWithDrainedShoe(funded: int): TestGameTable {
-    val table = deployTestTable({ fundedPlayers: funded });
+// Seats p1 to p10 and gives p1 the first turn. p1 to p`funded` have balances. A Join needs one
+// blind (table-flow intent 8), so each later player deposits exactly one blind before its Join.
+// The first turn of such a player pays the pot blind, so its balance then is 0: a short player.
+// The queue holds 11 rounds of gates that are not adjacent. They remove the same cards as 10
+// rounds with adjacent gates (ranks 0 to 11) and the gates 12 and 22. p1 has 100 blinds, so p1
+// can bet the whole pot of 10 blinds.
+fun tableWithTenSeats(funded: int): TestGameTable {
+    val table = deployTestTable({
+        fundedPlayers: funded,
+        richPlayer: 1,
+        richBalance: 100 * TEST_BLIND,
+    });
+    val minter = minterOf(table);
+    var index = funded + 1;
+    while (index <= 10) {
+        mintTo(minter, player(index).address, TEST_BLIND);
+        expect(deposit(table, minter, player(index), TEST_BLIND)).toHaveSuccessfulTx({
+            to: table.address,
+        });
+        index += 1;
+    }
     queueCards(
         table,
         [
             0,
-            1,
             2,
+            1,
             3,
             4,
-            5,
             6,
+            5,
             7,
             8,
-            9,
             10,
+            9,
             11,
             13,
-            14,
             15,
+            14,
             16,
             17,
-            18,
             19,
+            18,
             20,
             12,
             22,
         ],
     );
-    var index = 1;
-    while (index <= funded) {
-        table.sendJoin(player(index).address, { value: grams("1"), bounce: true });
+    index = 1;
+    while (index <= 10) {
+        expect(
+            table.sendJoin(player(index).address, { value: grams("1"), bounce: true }),
+        ).toHaveSuccessfulTx({ to: table.address });
         index += 1;
     }
-    expect(table.getShoe().cardsLeft).toEqual(30);
     return table;
 }
 
-// Seats the players after p`funded` up to 10 seats. They have no balance, so each one is short.
-fun seatShortPlayers(table: TestGameTable, funded: int) {
-    var index = funded + 1;
-    while (index <= 10) {
-        table.sendJoin(player(index).address, { value: grams("1"), bounce: true });
+// The player on turn passes, `count` times.
+fun passTimes(table: TestGameTable, count: int) {
+    var index = 0;
+    while (index < count) {
+        val onTurn = table.getUpkeepState().playerOnTurn!;
+        expect(
+            table.sendPass(onTurn, { value: grams("1"), bounce: true }),
+        ).toHaveSuccessfulTx({ to: table.address });
         index += 1;
     }
+}
+
+// Expects that p`funded + 1` to p10 are short, with no pending skip.
+fun expectShortPlayers(table: TestGameTable, funded: int) {
+    var index = funded + 1;
+    while (index <= 10) {
+        expect(table.getBalance(player(index).address)).toEqual(0);
+        expect(table.getSeats().mustGet(index).pendingSkip).toBeFalse();
+        index += 1;
+    }
+}
+
+// p1 is on turn with the gates 12 and 22 (ranks 12 and 9), after one pass of each seat. So the
+// shoe holds 30 cards, and a later chain of rounds reshuffles it. The players after p`funded` are
+// short.
+fun tableWithDrainedShoe(funded: int): TestGameTable {
+    val table = tableWithTenSeats(funded);
+    passTimes(table, 10);
+    expect(table.getShoe().cardsLeft).toEqual(30);
+    expect(table.getUpkeepState().playerOnTurn! == player(1).address).toBeTrue();
+    expectShortPlayers(table, funded);
+    return table;
 }
 
 // Queues `cards`, then `from` sends `body` with 1 TON. Expects success.
@@ -375,9 +418,7 @@ get fun `test table#3 the minimum TON of Join covers its worst path`() {
 
 // p1 is on turn. p1 and p2 have balances, p3 to p10 are short.
 fun tableForShootOrPass(): TestGameTable {
-    val table = tableWithDrainedShoe(2);
-    seatShortPlayers(table, 2);
-    return table;
+    return tableWithDrainedShoe(2);
 }
 
 get fun `test table#3 the minimum TON of Shoot covers its worst path`() {
@@ -428,7 +469,6 @@ get fun `test table#3 the minimum TON of Pass covers its worst path`() {
 get fun `test table#3 the minimum TON of Leave covers its worst path`() {
     // p1 on turn leaves. p2 and p3 have balances, so the chain keeps 2 seats after the removals.
     val table = tableWithDrainedShoe(3);
-    seatShortPlayers(table, 3);
     queueCards(table, fiveAdjacentRoundsThen(39, 45));
     val result = expectWorstPathCovered(table, player(1).address, leaveBody(), MIN_TON_LEAVE, 12);
     // The Leave removes p1, then the chain removes p4 to p10. A reshuffle before round 4.
@@ -443,38 +483,30 @@ get fun `test table#3 the minimum TON of Leave covers its worst path`() {
 }
 
 get fun `test table#3 the minimum TON of Timeout covers its worst path`() {
-    // The first Timeout of p1, then a Pass of p2 and of p3, so p1 is on turn again with one
+    // The first Timeout of p1, then a Pass of each other seat, so p1 is on turn again with one
     // Timeout. The second Timeout removes p1.
-    val table = tableWithDrainedShoe(3);
-    queueCards(
-        table,
-        [
-            39,
-            45,
-            40,
-            46,
-            41,
-            47,
-        ],
-    );
+    val table = tableWithTenSeats(3);
     testing.setNow(table.getUpkeepState().turnDeadline);
     val first = Timeout { roundId: table.getUpkeepState().roundId }.toCell();
-    table.sendAny(maintainer().address, first, { value: grams("1"), bounce: true });
-    table.sendPass(player(2).address, { value: grams("1"), bounce: true });
-    table.sendPass(player(3).address, { value: grams("1"), bounce: true });
-    seatShortPlayers(table, 3);
+    expect(
+        table.sendAny(maintainer().address, first, { value: grams("1"), bounce: true }),
+    ).toHaveSuccessfulTx({ to: table.address });
+    passTimes(table, 9);
+    expect(table.getUpkeepState().playerOnTurn! == player(1).address).toBeTrue();
+    expect(table.getShoe().cardsLeft).toEqual(30);
+    expectShortPlayers(table, 3);
     queueCards(table, fiveAdjacentRoundsThen(42, 48));
     testing.setNow(table.getUpkeepState().turnDeadline);
     val body = Timeout { roundId: table.getUpkeepState().roundId }.toCell();
     val result = expectWorstPathCovered(table, maintainer().address, body, MIN_TON_TIMEOUT, 12);
-    // The shoe holds 24 cards, so the chain reshuffles before round 1.
+    // A reshuffle before round 4, then 3 rounds from 52 cards.
     expectChain(
         result,
         table,
         7,
         8,
         5,
-        40,
+        46,
     );
 }
 

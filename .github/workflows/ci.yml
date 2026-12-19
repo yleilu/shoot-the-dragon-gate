@@ -62,8 +62,11 @@ jobs:
         working-directory: .
         env:
           VERSION_BASE: ${{ steps.version-base.outputs.base }}
-      - run: acton test --coverage --coverage-format text
-      - run: bun run coverage-check contracts/coverage.txt
+      # One coverage run for each test file, with no invariant fuzz test, so that the memory of
+      # Acton stays below the 16 GB of the runner. Each run writes a report to build/coverage/.
+      - run: bun run coverage-runs
+        working-directory: .
+      - run: bun run coverage-check contracts/build/coverage
         working-directory: .
 
   mutation:

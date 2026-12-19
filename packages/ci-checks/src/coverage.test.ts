@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { expect, test } from 'bun:test';
 
-import { checkCoverage, readCoverage } from './coverage';
+import { checkCoverage, readCoverage, readMergedCoverage, reportPaths } from './coverage';
 
 const REPO_ROOT = '/repo';
 
@@ -39,4 +40,30 @@ test('testing#5 the coverage check fails on an unknown branch outcome kind', () 
   expect(() => readCoverage(readFixture('unknown-kind.txt'), REPO_ROOT)).toThrow(
     'Unknown branch outcome kind "maybe" in /repo/contracts/contracts/Game.tolk:30'
   );
+});
+
+test('testing#5 one report alone misses a line and a branch outcome that the other report covers', () => {
+  expect(readCoverage(readFixture('merge-a.txt'), REPO_ROOT)).toEqual({
+    lines: { hit: 2, total: 3 },
+    branches: { hit: 1, total: 2 }
+  });
+});
+
+test('testing#5 the merge counts a line and a branch outcome as covered when one report covers them', () => {
+  const coverage = readMergedCoverage([readFixture('merge-a.txt'), readFixture('merge-b.txt')], REPO_ROOT);
+  expect(coverage).toEqual({ lines: { hit: 3, total: 3 }, branches: { hit: 2, total: 2 } });
+  expect(checkCoverage(coverage)).toEqual([]);
+});
+
+test('testing#5 the merge keeps a line that no report covers as missed', () => {
+  const coverage = readMergedCoverage([readFixture('merge-a.txt'), readFixture('merge-a.txt')], REPO_ROOT);
+  expect(coverage).toEqual({ lines: { hit: 2, total: 3 }, branches: { hit: 1, total: 2 } });
+});
+
+test('testing#5 the coverage check reads each text report of a directory', () => {
+  const dir = fileURLToPath(new URL('../fixtures/coverage', import.meta.url));
+  const paths = reportPaths([dir]);
+  expect(paths).toContain(join(dir, 'merge-a.txt'));
+  expect(paths).toContain(join(dir, 'merge-b.txt'));
+  expect(reportPaths([join(dir, 'full.txt')])).toEqual([join(dir, 'full.txt')]);
 });

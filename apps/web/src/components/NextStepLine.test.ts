@@ -46,20 +46,30 @@ const createTable = (overrides: Partial<TableView> = {}): TableView => ({
 
 describe('nextStepText', () => {
   test('demo#6 a too low maintainer on an expired turn asks for the maintainer faucet', () => {
-    expect(nextStepText(createTable(), DEADLINE, 'too low')).toContain('Faucet +10 TON');
+    expect(nextStepText(createTable(), DEADLINE, 'too low', null)).toContain('Faucet +10 TON');
   });
 
   test('demo#1 an expired turn waits for the Timeout', () => {
-    expect(nextStepText(createTable(), DEADLINE, 'ok')).toContain('Wait for the Timeout');
+    expect(nextStepText(createTable(), DEADLINE, 'ok', null)).toContain('Wait for the Timeout');
   });
 
   test('demo#1 too few seated players asks for more players', () => {
     const table = createTable({ seats: [createSeat()], turn: null });
 
-    expect(nextStepText(table, DEADLINE - 1, 'ok')).toContain('Join more players');
+    expect(nextStepText(table, DEADLINE - 1, 'ok', null)).toContain('Join more players');
+  });
+
+  test('demo#4 a card that waits for a click names its button', () => {
+    expect(nextStepText(createTable(), DEADLINE - 1, 'ok', 'No move, next round')).toBe(
+      'Click "No move, next round" on the on-turn card',
+    );
+  });
+
+  test('demo#2 an expired turn comes before the click of the card', () => {
+    expect(nextStepText(createTable(), DEADLINE, 'ok', 'Timed out, next round')).toContain('Wait for the Timeout');
   });
 
   test('demo#1 a waiting turn asks the player on turn to Shoot or Pass', () => {
-    expect(nextStepText(createTable(), DEADLINE - 1, 'too low')).toBe('Shoot or Pass for Bob.');
+    expect(nextStepText(createTable(), DEADLINE - 1, 'too low', null)).toBe('Shoot or Pass for Bob.');
   });
 });

@@ -1,11 +1,14 @@
 import { useAtom, useAtomValue } from 'jotai';
 import { useState } from 'react';
-import type { ActionResult, ChainSnapshot, TableView, TurnView } from '@/chain/types';
+import type { ActionResult, ChainSnapshot, HistoryEntry, TableView, TurnView } from '@/chain/types';
+import { AdjacentNotice, NoticeRound } from '@/components/AdjacentNotice';
 import { BetControls } from '@/components/BetControls';
 import { ChoicePicker } from '@/components/ChoicePicker';
 import { OutcomeTiles } from '@/components/OutcomeTiles';
+import { TimeoutOverlay } from '@/components/TimeoutOverlay';
 import { Button } from '@/components/ui/button';
 import { maxBet } from '@/game/bet';
+import { overlayState } from '@/game/card-wait';
 import { rankOf } from '@/game/cards';
 import { formatDgs } from '@/game/format';
 import { chainAtom, turnInputAtom } from '@/state/atoms';
@@ -119,27 +122,65 @@ const TurnBody = ({ table, snapshot, turn }: TurnBodyProps): React.JSX.Element =
   );
 };
 
-// WIP not final: demo.md On-turn card, Adjacent gates and Timeout overlay, tracked in M3 — the card follows the turn at once, with no wait for a click and no overlay
+interface OnTurnCardWaitProps extends OnTurnCardProps {
+  /** The ended round that the card shows until a click, from `pendingNotice`. */
+  readonly notice: HistoryEntry | null;
+  /** Acknowledges the notice of the round id, so that the card moves on. */
+  readonly onAcknowledge: (roundId: bigint) => void;
+}
+
 /**
  * The on-turn card of a table page (demo.md *On-turn card*): the readouts, the bet controls, the
- * High or Low choice, the outcome tiles, and Pass and Shoot of the player on turn. It follows the
- * turn of the table, so after a Shoot or a Pass it shows the next player on turn by itself.
+ * High or Low choice, the outcome tiles, and Pass and Shoot of the player on turn. After a Shoot or
+ * a Pass, it shows the next player on turn by itself. After a round with adjacent gates and after a
+ * Timeout, it waits for a click. A dim overlay covers it while the turn is expired.
  */
-export const OnTurnCard = ({ table, snapshot }: OnTurnCardProps): React.JSX.Element => {
-  const { turn } = table;
+export const OnTurnCard = ({ table, snapshot, notice, onAcknowledge }: OnTurnCardWaitProps): React.JSX.Element => {
+  const { turn, roundId } = table;
+  const overlay = overlayState(turn, snapshot.chainTime, snapshot.maintainer, notice);
+  const acknowledge = (): void => {
+    if (notice !== null) {
+      onAcknowledge(notice.roundId);
+    }
+  };
+  const body = (): React.JSX.Element => {
+    if (notice !== null) {
+      return notice.outcome === 'adjacent' ? <AdjacentNotice entry={notice} onNext={acknowledge} /> : <NoticeRound entry={notice} />;
+    }
+
+    return turn === null ? (
+      <p className="m-auto p-6 text-sm text-muted-foreground">No turn</p>
+    ) : (
+      <TurnBody key={roundId.toString()} table={table} snapshot={snapshot} turn={turn} />
+    );
+  };
+  // The timed-out state names the player of the notice. The other states name the player of the expired turn.
+  const overlayPlayer = (): string => {
+    if (notice !== null && overlay === 'timedOut') {
+      return notice.player;
+    }
+
+    return turn === null ? '' : turn.player;
+  };
 
   return (
     <article
       data-testid="on-turn-card"
       aria-label="On-turn card"
-      className="flex min-w-[340px] flex-[2_1_0] flex-col overflow-hidden rounded-lg border bg-card"
+      className="relative flex min-w-[340px] flex-[2_1_0] flex-col overflow-hidden rounded-lg border bg-card"
     >
-      {turn === null ? (
-        <p className="m-auto p-6 text-sm text-muted-foreground">No turn</p>
-      ) : (
-        <TurnBody table={table} snapshot={snapshot} turn={turn} />
+      <div inert={overlay !== 'none'} className="flex flex-auto flex-col">
+        {body()}
+      </div>
+      {overlay === 'none' ? null : (
+        <TimeoutOverlay
+          state={overlay}
+          player={overlayPlayer()}
+          seatRemoved={overlay === 'timedOut' && notice !== null && notice.seatRemoved}
+          nextPlayer={turn === null ? null : turn.player}
+          onNext={acknowledge}
+        />
       )}
     </article>
   );
 };
-// WIP end: demo.md On-turn card, Adjacent gates and Timeout overlay

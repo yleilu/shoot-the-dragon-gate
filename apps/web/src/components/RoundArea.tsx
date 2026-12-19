@@ -26,13 +26,15 @@ const roundCards = ({ turn, history }: TableView): RoundCards => {
 interface RoundAreaProps {
   readonly table: TableView;
   readonly snapshot: ChainSnapshot;
+  /** The label of the button that the on-turn card waits for, or `null`. */
+  readonly waitLabel: string | null;
 }
 
 /**
  * The round area of a table page (demo.md *Round area*): the next step line, the cards, the pot,
  * the seat ring and the round history. It shows no turn deadline.
  */
-export const RoundArea = ({ table, snapshot }: RoundAreaProps): React.JSX.Element => {
+export const RoundArea = ({ table, snapshot, waitLabel }: RoundAreaProps): React.JSX.Element => {
   const { gate1, gate2, hitCard } = roundCards(table);
 
   return (
@@ -40,7 +42,7 @@ export const RoundArea = ({ table, snapshot }: RoundAreaProps): React.JSX.Elemen
       aria-label="Round area"
       className="flex min-w-[460px] flex-[3_1_0] flex-col gap-4 rounded-lg border bg-card px-6 py-5"
     >
-      <NextStepLine table={table} chainTime={snapshot.chainTime} maintainerState={snapshot.maintainer.state} />
+      <NextStepLine table={table} chainTime={snapshot.chainTime} maintainerState={snapshot.maintainer.state} waitLabel={waitLabel} />
       <div className="flex items-baseline gap-3">
         <h2 className="text-base font-semibold">
           Round #<span className="font-mono">{table.roundId.toString()}</span>

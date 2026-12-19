@@ -65,3 +65,16 @@ test('round#3 the tiles of equal gates show the outcomes of High', async ({ page
   await expect(page.getByTestId('tile-same')).toContainText('−6.00');
   await expect(page.getByTestId('tile-above')).toContainText('23/42 · 55%');
 });
+
+test('demo#1 the card result clears when the turn moves to the next player', async ({ page }) => {
+  await openTestTable(page);
+  await seatTwo(page, { first: 'Bob', second: 'Alice', queue: [2, 8, 1, 9] });
+  await raiseBetTo(page, '5.00');
+  await cardShoot(page);
+  await expect(page.getByTestId('card-result')).not.toHaveText('ok');
+
+  await cardButton(page, 'Pass').click();
+
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+  await expect(page.getByTestId('card-result')).toBeEmpty();
+});

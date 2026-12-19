@@ -27,6 +27,7 @@ This spec sets the web test console. With the console, one person plays a whole 
 3. The same console must later run against TON testnet and the backend, with only the chain connection changed.
 4. In the simulated-chain mode, the console can set the next cards (through TestGameTable) and move the chain time forward, so that each rule can be shown on demand.
 5. In simulated mode, the console must fund each player wallet with TON and DGS when the simulated chain starts. The tester can add more TON and DGS to each player wallet by hand with a faucet.
+6. The lobby page and each table page must show the status of the maintainer: its TON balance and whether it can pay for a Timeout. In simulated mode, the tester can add TON to the maintainer wallet with a faucet.
 
 ### Mandated mechanism
 - **MM1.** The console uses Vite, React, TypeScript, Tailwind CSS 4, shadcn/ui and Jotai, and the Bun workspace — serves intent 1.
@@ -46,7 +47,9 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **Tick:** one update of the chain time from the browser clock.
 - **Time offset:** the total amount by which the chain time control moved the chain time ahead of the browser clock.
 - **DGS:** the table jetton that the console uses (see `gameplay/money.md`).
-- **Start funding:** the TON and the DGS that the chain connection of simulated mode gives each player wallet when the simulated chain starts.
+- **Start funding:** the TON and the DGS that the chain connection of simulated mode gives each player wallet, and the TON that it gives the maintainer wallet, when the simulated chain starts.
+- **Timeout reserve:** the TON that the maintainer wallet needs to send one Timeout. It is the minimum TON of a Timeout (`MIN_TON_TIMEOUT` in `contracts/contracts/fees.tolk`, 0.06 TON) plus 0.01 TON for the fees of the maintainer wallet. The 0.01 TON is a design value of the console.
+- **Maintainer status:** the address of the maintainer wallet, its TON balance, the number of Timeouts that it sent, and its state: ok, low or too low (see *Maintainer status*).
 
 ### Code location
 
@@ -58,14 +61,15 @@ Serves intent 1.
 
 ### Chain connection
 
-Serves intents 2, 3 and 5.
+Serves intents 2, 3, 5 and 6.
 
 - Each part of the console sends messages and reads state only through the chain connection.
 - The chain connection has two versions: one for simulated mode and one for testnet mode. A change of mode changes only the chain connection.
 - The simulated mode version creates a `@ton/sandbox` chain in the browser. It deploys the jetton, GameLobby and TestGameTable on that chain. It uses no network and no backend.
 - The simulated mode version holds the simulated maintainer (see *Simulated maintainer*).
-- After the deploy, the simulated mode version gives each player wallet its start funding. It adds 10 TON to the player wallet. It mints 200 DGS through the jetton master to the jetton wallet of that player. These amounts are design values of the console, not rules of the contracts.
+- After the deploy, the simulated mode version gives each player wallet its start funding. It adds 10 TON to the player wallet. It mints 200 DGS through the jetton master to the jetton wallet of that player. It also adds 1 TON to the maintainer wallet. A test can set a smaller TON amount for the maintainer wallet. These amounts are design values of the console, not rules of the contracts.
 - The testnet mode version sends messages to TON testnet and reads the state as `architecture.md` sets for a client. It uses production GameTable contracts only (principle 3).
+- The testnet mode version reads the address of the maintainer wallet and the number of Timeouts that it sent from the backend. It reads the TON balance of that wallet from TON testnet.
 
 ### Chain time
 
@@ -96,16 +100,17 @@ The chain connection reads the browser clock through one clock function. It runs
 
 ### Page layout
 
-Serves intents 1 and 5.
+Serves intents 1, 5 and 6.
 
 The console has one lobby page and one page for each table.
 
 The lobby page shows these areas:
 
 1. **Tables:** a list of the tables of the lobby. Each entry opens the page of that table.
-2. **Open a table:** a form that sends `OpenTable` to GameLobby (see `contracts/lobby.md`). When the lobby refuses the open, the form shows the `TableOpenRefused` code.
+2. **Open a table:** a form that sends `OpenTable` to GameLobby (see `contracts/lobby.md`). When the lobby refuses the open, the form shows the `TableOpenRefused` code. See *Open a table form*.
 3. **Open log:** a list of each `OpenTable` request that the console sent, with its result.
 4. **Player wallets:** one row for each player wallet, with its TON balance and its DGS balance. In simulated mode, each row also has the faucet buttons (see *Test controls*).
+5. **Status bar:** a bar that stays at the bottom of the page while the page scrolls. It shows the maintainer status (see *Maintainer status*).
 
 The lobby checks each open (principle 1). The console decides no result.
 
@@ -114,7 +119,7 @@ The page of a table shows these areas:
 1. **Round area:** the gate cards, the hit card and the result of the current round.
 2. **Seated players:** one row for each seated player, in the seat order.
 3. **Bench players:** one row for each bench player.
-4. **Status bar:** a bar that stays at the bottom of the page while the page scrolls. See *Timeout status*.
+4. **Status bar:** a bar that stays at the bottom of the page while the page scrolls. It shows the Timeout state of the current turn and the maintainer status. See *Timeout status* and *Maintainer status*.
 
 Each player row has these parts:
 
@@ -123,6 +128,15 @@ Each player row has these parts:
 - The actions Join, Leave, Shoot and Pass.
 
 The table checks each action, also Deposit and Withdraw (principle 1). The console decides no result.
+
+### Open a table form
+
+Serves intent 1.
+
+- The form offers four turn times: 5 s, 15 s, 30 s and 60 s. These are design values of the console. The table accepts a turn time up to 3600 s (`contracts/table.md`, *Start check*).
+- The open message carries the open minimum of the lobby (`MIN_TON_OPEN_TABLE` in `contracts/contracts/lobby-handlers.tolk`, 0.03 TON). The lobby uses this TON for the deploy (`contracts/lobby.md`, *Open a table*).
+- The form shows this TON amount on a fixed line. The tester cannot change the amount.
+- The form has one demo option, "Send too little TON". With this option, the open message carries half of the open minimum. The lobby refuses the open with code 1800 and returns the remaining TON. The form shows the code 1800.
 
 ### Timeout status
 
@@ -133,21 +147,46 @@ The page never controls the maintainer. The page has no control that sends a Tim
 - **Simulated mode:** the simulated maintainer sends each Timeout (see *Simulated maintainer*).
 - **Testnet mode:** the backend holds the maintainer key and sends each Timeout (`architecture.md`).
 
-The status bar shows only the Timeout state of the current turn, for example "Timeout due at <time>", "sent" or "confirmed". It reads the turn deadline from the contracts. It reads the send state from the chain connection. In testnet mode, the chain connection reads the send state from the backend. In simulated mode, it reads the send state from the simulated maintainer.
+For the current turn, the status bar of a table page shows the Timeout state, for example "Timeout due at <time>", "sent" or "confirmed". It reads the turn deadline from the contracts. It reads the send state from the chain connection. In testnet mode, the chain connection reads the send state from the backend. In simulated mode, it reads the send state from the simulated maintainer.
 
 The chain connection gives the status bar the Timeout state and no send, in each mode. So the status bar code is the same in both modes (intent 3).
 
+### Maintainer status
+
+Serves intents 1, 3 and 6.
+
+The status bar of the lobby page and of each table page shows the maintainer status:
+
+- The address of the maintainer wallet.
+- The TON balance of the maintainer wallet.
+- The number of Timeouts that the maintainer sent.
+- The state of the maintainer:
+  - **ok:** the balance is at least 10 times the Timeout reserve.
+  - **low:** the balance is at least the Timeout reserve and less than 10 times the Timeout reserve.
+  - **too low:** the balance is less than the Timeout reserve. The maintainer cannot send a Timeout.
+
+The factor 10 is a design value of the console.
+
+Each Timeout costs the maintainer wallet TON. The Timeout carries the minimum TON of a Timeout. The table returns the unused part (`contracts/table.md`, *Gas and fees*). The gas and the fees stay spent.
+
+The chain connection gives the status bar the maintainer status, in each mode:
+
+- **Simulated mode:** the chain connection reads the maintainer status from the simulated maintainer and the simulated chain. The status bar shows the maintainer faucet (see *Test controls*).
+- **Testnet mode:** the chain connection reads the maintainer status of the maintainer wallet of the backend (see *Chain connection*). The status bar shows no faucet.
+
 ### Simulated maintainer
 
-Serves intents 1, 2 and 4, and principle 9.
+Serves intents 1, 2, 4 and 6, and principle 9.
 
 The simulated maintainer is in the chain connection of simulated mode. It acts as the backend does (`architecture.md`, *Timeout flow*):
 
 1. After each transaction on the simulated chain and after each tick, it reads the upkeep state of the table through the upkeep interface (`contracts/table.md`). A move of the chain time control also runs a tick (see *Chain time*).
-2. When a turn waits and the chain time is at or after the turn deadline, it sends a Timeout from the maintainer wallet of the simulated chain. The Timeout holds the current round id.
+2. When a turn waits and the chain time is at or after the turn deadline, it reads the TON balance of the maintainer wallet. When the balance is at least the Timeout reserve, it sends a Timeout from the maintainer wallet of the simulated chain. The Timeout holds the current round id and carries the minimum TON of a Timeout.
 3. The table checks this Timeout as it checks each Timeout (`gameplay/round.md` intent 6).
 
-The page has no control of the simulated maintainer. The chain connection gives the page no send of a Timeout and no access to the maintainer wallet.
+When the balance is less than the Timeout reserve, the simulated maintainer sends no Timeout. The turn stays expired, and the game waits. The tester can press the maintainer faucet (see *Test controls*). The faucet transfer is a transaction on the simulated chain. So after this transaction, or after the next tick, the simulated maintainer reads the upkeep state again and sends the Timeout.
+
+The page has no control of the simulated maintainer. The chain connection gives the page no send of a Timeout and no access to the maintainer wallet. The maintainer faucet only adds TON to the maintainer wallet. It does not decide when a Timeout goes.
 
 In simulated mode, a turn expires in one of two ways. In both ways, only the simulated maintainer sends the Timeout:
 
@@ -156,13 +195,15 @@ In simulated mode, a turn expires in one of two ways. In both ways, only the sim
 
 ### Test controls
 
-Serves intents 4 and 5.
+Serves intents 4, 5 and 6.
 
 In simulated mode only, the console shows three more controls:
 
 - **Next cards:** sends `SetNextCards` to TestGameTable (see `contracts/test-table.md`).
 - **Chain time:** moves the chain time forward by an amount that the tester chooses, for example past the turn deadline (see *Chain time*). It sends no message.
-- **Faucet:** two buttons in each player wallet row of the lobby page, "+10 TON" and "+100 DGS". "+10 TON" adds 10 TON to that player wallet on the simulated chain. "+100 DGS" mints 100 DGS through the jetton master to the jetton wallet of that player. These amounts are design values of the console, not rules of the contracts. The faucet sends no message to a table. It never uses the maintainer wallet.
+- **Faucet:** two buttons in each player wallet row of the lobby page, "+10 TON" and "+100 DGS". "+10 TON" adds 10 TON to that player wallet on the simulated chain. "+100 DGS" mints 100 DGS through the jetton master to the jetton wallet of that player. These amounts are design values of the console, not rules of the contracts. The faucet sends no message to a table.
+
+  The faucet also covers the maintainer wallet. The status bar of the lobby page and of each table page has the button "Faucet +1 TON". It adds 1 TON to the maintainer wallet on the simulated chain. This amount is a design value of the console. The maintainer faucet sends TON only. It gives the page no access to the maintainer key and no send of a Timeout.
 
 In testnet mode, the console shows none of these controls.
 
@@ -171,7 +212,7 @@ In testnet mode, the console shows none of these controls.
 Serves intent 1.
 
 - Each player wallet of the console is a custodial test wallet.
-- In simulated mode, the maintainer wallet is a wallet of the simulated chain. Only the simulated maintainer uses it. The page has no access to it.
+- In simulated mode, the maintainer wallet is a wallet of the simulated chain. Only the simulated maintainer sends messages from it. The page has no access to it. A TON transfer into the wallet, for example from the maintainer faucet, is not access to it.
 - In testnet mode, the console holds no maintainer key.
 - A testnet key of the console never holds real funds.
 
@@ -185,7 +226,7 @@ The console is a static app on Cloudflare Workers Static Assets.
 
 Serves principle 8.
 
-A game in testnet mode needs testnet TON and a deployed backend. The operator must send TON to the wallets of the console. So this check cannot run with no human step.
+A game in testnet mode needs testnet TON and a deployed backend. The operator must send TON to the wallets of the console and to the maintainer wallet of the backend. So this check cannot run with no human step.
 
 ## Acceptance criteria
 
@@ -204,10 +245,11 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] In testnet mode, the console shows no next-cards control and no chain-time control. (intent 4)
 - [ ] In simulated mode, each player wallet holds TON and DGS after the simulated chain starts. A press of "+10 TON" raises the TON balance of that wallet. A press of "+100 DGS" raises its DGS balance by 100. In testnet mode, the lobby page shows no faucet buttons. (intent 5)
 - [ ] In testnet mode, the status bar shows the Timeout state of the current turn from the turn deadline and the send state of the backend. (intent 3)
+- [ ] An automated browser test in simulated mode sets the start funding of the maintainer wallet below the Timeout reserve. The test lets a turn expire. Two ticks after the turn deadline, the simulated maintainer sent no Timeout, the turn is still expired, and the status bar shows the state "too low". After one press of "Faucet +1 TON", the simulated maintainer sends a Timeout with the current round id, and the Timeout succeeds. The lobby page and the table page each show the address, the TON balance, the Timeout count and the state of the maintainer. (intent 6)
 
 ## Open questions
 
 - `@ton/sandbox` and the Acton emulator can differ in small behavior. How does the repo check that the console runs the same contract code that the Acton tests pass?
 - How does the console store the custodial test keys?
 - Which acceptance checks can run with no human step (principle 8)? The spec must list each UI check that needs a human as an exception with the reason, or name an automated browser test.
-- Which backend message gives the status bar the send state of a Timeout ("sent")? The backend API does not set it yet.
+- Which backend message gives the status bar the send state of a Timeout ("sent"), the address of the maintainer wallet and the number of Timeouts that it sent? The backend API does not set them yet.

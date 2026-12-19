@@ -29,7 +29,7 @@ fun expectShootAccepted(table: TestGameTable, from: address, bet: int, choice: C
     expect(result).toHaveSuccessfulTx({ to: table.address });
 }
 
-// p1 has the gates 3 and 9 (ranks differ). The third card 18 wins.
+// p1 has the gates 3 and 9 (ranks differ). The hit card 18 wins.
 const WIN_CARDS = [3, 9, 18, 28, 35]
 
 get fun `test round#4 a bet below one blind fails with 1400`() {
@@ -71,9 +71,9 @@ get fun `test round#4 a balance below three bets fails with 1402 when the gate r
     expectShootAccepted(enough, player(1).address, TEST_BLIND, Choice.High);
 }
 
-// Round 1: p1 loses one bet on the gates 3 and 9 with the third card 14 (rank 1). The pot is then
-// 3 blinds, and p2 is on turn with the gates 28 and 35. The queue ends with `third` for p2.
-fun tableOfRound2(turnTime: int, third: int): TestGameTable {
+// Round 1: p1 loses one bet on the gates 3 and 9 with the hit card 14 (rank 1). The pot is then
+// 3 blinds, and p2 is on turn with the gates 28 and 35. The queue ends with `hit` for p2.
+fun tableOfRound2(turnTime: int, hit: int): TestGameTable {
     val table = joinedTable(
         { turnTime: turnTime },
         [
@@ -82,7 +82,7 @@ fun tableOfRound2(turnTime: int, third: int): TestGameTable {
             14,
             28,
             35,
-            third,
+            hit,
         ],
     );
     expectShootAccepted(table, player(1).address, TEST_BLIND, null);
@@ -95,7 +95,7 @@ get fun `test round#4 a bet of exactly one blind succeeds`() {
     // The pot is 3 blinds, so the bet is the blind and below the pot.
     val table = tableOfRound2(146, 18);
     expectShootAccepted(table, player(2).address, TEST_BLIND, null);
-    // The third card 18 wins one bet: p2 paid the blind and wins 100.
+    // The hit card 18 wins one bet: p2 paid the blind and wins 100.
     expect(table.getBalance(player(2).address)).toEqual(10 * TEST_BLIND);
     expect(table.getLedger().pot).toEqual(2 * TEST_BLIND);
 }
@@ -104,7 +104,7 @@ get fun `test round#4 a bet of exactly the pot succeeds`() {
     val table = tableOfRound2(147, 18);
     // The balance of p2 is 900 and covers the worst loss of 2 × 300.
     expect(table.getBalance(player(2).address)).toEqual(9 * TEST_BLIND);
-    // The queue keeps the third card 18 and adds the gates 0 and 5 of p1. A random draw could
+    // The queue keeps the hit card 18 and adds the gates 0 and 5 of p1. A random draw could
     // give adjacent gates, and then p2 would pay a second blind.
     queueCards(table, [18, 0, 5]);
     expectShootAccepted(table, player(2).address, 3 * TEST_BLIND, null);

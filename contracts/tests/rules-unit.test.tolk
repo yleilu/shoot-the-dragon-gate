@@ -30,31 +30,31 @@ get fun `test round#1 the ace and the king are not adjacent`() {
 fun expectShoot(
     gate1: int,
     gate2: int,
-    third: int,
+    hit: int,
     choice: Choice?,
     bet: int,
     outcome: Outcome,
     toPot: int,
 ) {
-    val result = shootResult(gate1, gate2, third, choice, bet);
+    val result = shootResult(gate1, gate2, hit, choice, bet);
     expect(result.outcome == outcome).toBeTrue();
     expect(result.toPot).toEqual(toPot);
 }
 
-get fun `test round#2 a table-driven test checks each gate pair and third rank when the gate ranks differ`() {
+get fun `test round#2 a table-driven test checks each gate pair and hit card rank when the gate ranks differ`() {
     val bet = 7;
     var low = 0;
     while (low < 13) {
         var high = low + 1;
         while (high < 13) {
-            var third = 0;
-            while (third < 13) {
+            var hit = 0;
+            while (hit < 13) {
                 var outcome = Outcome.Lose;
                 var toPot = bet;
-                if (third > low && third < high) {
+                if (hit > low && hit < high) {
                     outcome = Outcome.Win;
                     toPot = -bet;
-                } else if (third == low || third == high) {
+                } else if (hit == low || hit == high) {
                     outcome = Outcome.Post;
                     toPot = 2 * bet;
                 }
@@ -62,7 +62,7 @@ get fun `test round#2 a table-driven test checks each gate pair and third rank w
                 expectShoot(
                     low,
                     high,
-                    third + 13,
+                    hit + 13,
                     null,
                     bet,
                     outcome,
@@ -71,7 +71,7 @@ get fun `test round#2 a table-driven test checks each gate pair and third rank w
                 expectShoot(
                     high + 26,
                     low,
-                    third,
+                    hit,
                     Choice.High,
                     bet,
                     outcome,
@@ -80,13 +80,13 @@ get fun `test round#2 a table-driven test checks each gate pair and third rank w
                 expectShoot(
                     low,
                     high + 13,
-                    third + 39,
+                    hit + 39,
                     Choice.Low,
                     bet,
                     outcome,
                     toPot,
                 );
-                third += 1;
+                hit += 1;
             }
             high += 1;
         }
@@ -142,7 +142,7 @@ get fun `test round#2 gates 3 and 9`() {
     );
 }
 
-get fun `test round#3 round#7 a table-driven test checks each equal gate rank, choice and third rank`() {
+get fun `test round#3 round#7 a table-driven test checks each equal gate rank, choice and hit card rank`() {
     val bet = 5;
     var g = 0;
     while (g < 13) {

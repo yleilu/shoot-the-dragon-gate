@@ -102,7 +102,7 @@ get fun `test round#6 a Timeout at the deadline succeeds and moves no money`() {
     expect(ended.roundId).toEqual(upkeep.roundId);
     expect(ended.player == p1).toBeTrue();
     expect(ended.outcome == Outcome.Timeout).toBeTrue();
-    expect(ended.thirdCard == null).toBeTrue();
+    expect(ended.hitCard == null).toBeTrue();
     expect(ended.bet).toEqual(0);
     expect(ended.amount).toEqual(0);
     val events = eventsOf<UpkeepState>(result, table.address);
@@ -290,7 +290,7 @@ get fun `test round#6 a second Timeout of the last player in the seat order wrap
 // The turn time differs for each table, so each table has its own address.
 fun timeoutActTimeout(act: int, turnTime: int): TestGameTable {
     val table = deployTestTable({ minPlayers: 2, turnTime: turnTime });
-    // The third card 11 (rank 11) is outside the gates 41 and 48 (ranks 2 and 9): the Shoot loses.
+    // The hit card 11 (rank 11) is outside the gates 41 and 48 (ranks 2 and 9): the Shoot loses.
     if (act == 0) {
         queueCards(
             table,
@@ -361,7 +361,7 @@ get fun `test round#6 a Shoot or a Pass between two Timeouts keeps the seat`() {
 
 get fun `test round#6 the timeout count stays when a pot ends`() {
     val table = deployTestTable({ minPlayers: 3, turnTime: 70 });
-    // p2 gets 15 and 22, and the third card 31 (rank 5) wins.
+    // p2 gets 15 and 22, and the hit card 31 (rank 5) wins.
     queueCards(
         table,
         [

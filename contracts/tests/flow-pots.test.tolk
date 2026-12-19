@@ -173,7 +173,7 @@ get fun `test table-flow#2 a player who joins during a pot pays nothing at Join 
 
 get fun `test table-flow#3 when the pot check fails a new pot starts and no blind moves at its start`() {
     val table = deployTestTable({ minPlayers: 3 });
-    // p1 gets 2 and 9. p2 gets 15 and 22, and the third card 31 (rank 5) wins. Then p3, p1 and
+    // p1 gets 2 and 9. p2 gets 15 and 22, and the hit card 31 (rank 5) wins. Then p3, p1 and
     // p2 get gates that are not adjacent.
     queueCards(
         table,

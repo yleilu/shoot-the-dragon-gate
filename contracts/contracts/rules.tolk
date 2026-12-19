@@ -41,10 +41,10 @@ fun worstLossFactor(gate1: int, gate2: int): int {
 
 // Result of a shot, for gate cards that are not adjacent. The gate order has no effect.
 // With equal gate ranks, a null choice counts as High.
-fun shootResult(gate1: int, gate2: int, third: int, choice: Choice?, bet: int): ShootResult {
+fun shootResult(gate1: int, gate2: int, hitCard: int, choice: Choice?, bet: int): ShootResult {
     val rank1 = rankOf(gate1);
     val rank2 = rankOf(gate2);
-    val r = rankOf(third);
+    val r = rankOf(hitCard);
     if (rank1 == rank2) {
         if (r == rank1) {
             return { outcome: Outcome.SameRank, toPot: 3 * bet };

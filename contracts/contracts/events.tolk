@@ -98,12 +98,12 @@ fun emitPotEnded(pot: coins) {
     event.send(SEND_MODE_REGULAR);
 }
 
-// A round that ends with no Shoot leaves the defaults: no third card, no choice, no bet and no amount.
+// A round that ends with no Shoot leaves the defaults: no hit card, no choice, no bet and no amount.
 fun emitRoundEnded(
     roundId: int,
     player: address,
     outcome: Outcome,
-    thirdCard: uint8? = null,
+    hitCard: uint8? = null,
     choice: Choice? = null,
     bet: coins = 0,
     amount: coins = 0,
@@ -114,7 +114,7 @@ fun emitRoundEnded(
             roundId: roundId,
             player: player,
             outcome: outcome,
-            thirdCard: thirdCard,
+            hitCard: hitCard,
             choice: choice,
             bet: bet,
             amount: amount,

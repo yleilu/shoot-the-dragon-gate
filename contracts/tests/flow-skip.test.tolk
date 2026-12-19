@@ -185,7 +185,7 @@ get fun `test table-flow#6 a loss that leaves a balance of exactly 0 gives a sho
         fundedPlayers: SHORT_TABLE_FUNDED,
         balance: 3 * TEST_BLIND,
     });
-    // p1 gets 2 and 9, and the third card 15 (rank 2) is a post. Then p2 gets 28 and 35, and
+    // p1 gets 2 and 9, and the hit card 15 (rank 2) is a post. Then p2 gets 28 and 35, and
     // p2 again gets 41 and 48.
     queueCards(
         table,

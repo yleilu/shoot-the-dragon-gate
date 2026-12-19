@@ -159,8 +159,8 @@ fun handleShoot(
     assert (!equalRanks || msg.choice != null) throw TableError.ChoiceMissing as int;
     requireTon(in, MIN_TON_SHOOT);
 
-    val third = state.game.shoe.draw(mutate sourceState, pick);
-    val result = shootResult(turn.gate1, turn.gate2, third, msg.choice, msg.bet);
+    val hitCard = state.game.shoe.draw(mutate sourceState, pick);
+    val result = shootResult(turn.gate1, turn.gate2, hitCard, msg.choice, msg.bet);
     // payFromPot gets only an amount above 0, so it never stores a balance of 0.
     if (result.toPot >= 0) {
         state.ledger.payToPot(seat.player, result.toPot);
@@ -180,7 +180,7 @@ fun handleShoot(
         state.game.roundId,
         seat.player,
         result.outcome,
-        third,
+        hitCard,
         equalRanks ? msg.choice : null, // the table ignores the choice when the ranks differ
         msg.bet,
         abs(result.toPot),

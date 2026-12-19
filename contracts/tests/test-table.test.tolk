@@ -127,7 +127,7 @@ get fun `test test-table#2 queuePick with an empty queue gives the randomPick ca
     expect(state!.hash()).toEqual(createEmptyCell().hash());
 }
 
-get fun `test test-table#2 after SetNextCards 4 9 6 the round draws 4 and 9 as gates and 6 as the third card`() {
+get fun `test test-table#2 after SetNextCards 4 9 6 the round draws 4 and 9 as gates and 6 as the hit card`() {
     val table = deployTestTable({});
     queueCards(table, [4, 9, 6]);
     table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
@@ -145,12 +145,12 @@ get fun `test test-table#2 after SetNextCards 4 9 6 the round draws 4 and 9 as g
     expect(result).toHaveSuccessfulTx({ to: table.address });
     val ended = eventsOf<RoundEnded>(result, table.address).get(0);
     expect(ended.roundId).toEqual(1);
-    expect(ended.thirdCard!).toEqual(6);
+    expect(ended.hitCard!).toEqual(6);
 }
 
 get fun `test test-table#2 a draw from the queue lowers cardsLeft by 1`() {
     val table = deployTestTable({});
-    // The gates of p1, the third card, the gates of p2: five draws from the queue.
+    // The gates of p1, the hit card, the gates of p2: five draws from the queue.
     queueCards(
         table,
         [4, 9, 6, 28, 35],
@@ -177,7 +177,7 @@ get fun `test test-table#2 a draw from the queue lowers cardsLeft by 1`() {
 const PARITY_SEED = 42
 
 // The card values that `from` drew in `result`, in the order of the draws: the two gates of each
-// RoundStarted event and the third card of each RoundEnded event. Each draw sends one of them.
+// RoundStarted event and the hit card of each RoundEnded event. Each draw sends one of them.
 fun drawsOf(result: SendResultList, from: address): array<int> {
     val started = reflect.serializationPrefixOf<RoundStarted>().0;
     val ended = reflect.serializationPrefixOf<RoundEnded>().0;
@@ -197,8 +197,8 @@ fun drawsOf(result: SendResultList, from: address): array<int> {
                 draws.push(round.gate2);
             } else if (event.info.src == from && body.preloadUint(32) == ended) {
                 val round = RoundEnded.fromSlice(body);
-                if (round.thirdCard != null) {
-                    draws.push(round.thirdCard);
+                if (round.hitCard != null) {
+                    draws.push(round.hitCard);
                 }
             }
             index += 1;
@@ -286,7 +286,7 @@ get fun `test test-table#1 the same game on GameTable and TestGameTable with the
         expect(test.parityView()).toEqual(game.parityView());
         step += 1;
     }
-    // The game draws gates and a third card, so the comparison covers the draws.
+    // The game draws gates and a hit card, so the comparison covers the draws.
     expect(drawnTotal > 2).toBeTrue();
 }
 

@@ -78,7 +78,7 @@ fun shootBody(): cell {
 }
 
 // p1 is on turn with the gates 3 and 9, so the Shoot of p1 passes all checks before the TON check.
-// The queue also holds the third card and the gates of p2.
+// The queue also holds the hit card and the gates of p2.
 fun tableWithTurn(): TestGameTable {
     val table = deployTestTable({ minPlayers: 2 });
     queueCards(
@@ -315,7 +315,7 @@ get fun `test table#3 the minimum TON of Join covers its worst path`() {
     );
     playWith(table, player(10).address, joinBody(), deal);
     // p6 to p9 each bet 450 and hit a post, so each balance of 900 goes to 0. Each queue holds
-    // the third card, then the gates of the next player.
+    // the hit card, then the gates of the next player.
     playWith(table, player(6).address, shootBodyOf(450), [45, 33, 51]);
     playWith(table, player(7).address, shootBodyOf(450), [46, 0, 8]);
     playWith(table, player(8).address, shootBodyOf(450), [21, 1, 9]);
@@ -326,7 +326,7 @@ get fun `test table#3 the minimum TON of Join covers its worst path`() {
         index += 1;
     }
     // p10 and p1 to p3 pass. p4 (gates 7 and 16, ranks 7 and 3) bets the whole pot and wins
-    // with 43 (rank 4). The pot ends, so each seat has `paid` false. The third card of p4
+    // with 43 (rank 4). The pot ends, so each seat has `paid` false. The hit card of p4
     // brings the shoe below half.
     playWith(table, player(10).address, Pass {}.toCell(), [4, 12]);
     playWith(table, player(1).address, Pass {}.toCell(), [5, 13]);
@@ -382,7 +382,7 @@ fun tableForShootOrPass(): TestGameTable {
 
 get fun `test table#3 the minimum TON of Shoot covers its worst path`() {
     val table = tableForShootOrPass();
-    // The third card 36 (rank 10) wins the bet of the whole pot, so the pot ends and each seat
+    // The hit card 36 (rank 10) wins the bet of the whole pot, so the pot ends and each seat
     // pays its blind again.
     var cards = [36];
     appendAll(mutate cards, fiveAdjacentRoundsThen(39, 45));
@@ -393,7 +393,7 @@ get fun `test table#3 the minimum TON of Shoot covers its worst path`() {
     }.toCell();
     val result = expectWorstPathCovered(table, player(1).address, body, MIN_TON_SHOOT, 13);
     expect(eventsOf<PotEnded>(result, table.address)).toHaveLength(1);
-    // 29 cards after the third card, a reshuffle before round 3, then 4 rounds from 52 cards.
+    // 29 cards after the hit card, a reshuffle before round 3, then 4 rounds from 52 cards.
     expectChain(
         result,
         table,

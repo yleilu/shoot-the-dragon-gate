@@ -172,7 +172,7 @@ get fun `test table-flow#4 after the turn time expires a Leave from the player o
 
 get fun `test table-flow#5 after the last player leaves the pot stays, and a new player plays with it`() {
     val table = deployTestTable({ minPlayers: 2 });
-    // p1 gets 2 and 9. Later p3 gets 15 and 22, and the third card 31 (rank 5) wins.
+    // p1 gets 2 and 9. Later p3 gets 15 and 22, and the hit card 31 (rank 5) wins.
     queueCards(
         table,
         [2, 9, 15, 22, 31],

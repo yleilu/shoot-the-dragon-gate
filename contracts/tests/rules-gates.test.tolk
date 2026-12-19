@@ -30,7 +30,7 @@ get fun `test round#1 each adjacent gate pair ends the round with no move`() {
         expect(ended.roundId).toEqual(1);
         expect(ended.player == p1).toBeTrue();
         expect(ended.outcome == Outcome.Adjacent).toBeTrue();
-        expect(ended.thirdCard == null).toBeTrue();
+        expect(ended.hitCard == null).toBeTrue();
         expect(ended.choice == null).toBeTrue();
         expect(ended.bet).toEqual(0);
         expect(ended.amount).toEqual(0);
@@ -58,19 +58,19 @@ get fun `test round#1 gates of rank 0 and 12 do not end the round`() {
 }
 
 // A Shoot on the table. p1 is on turn with the gates `gate1` and `gate2`. The queue then holds
-// `third` and the gates 28 and 35 (ranks 2 and 9) of p2. The bet is one blind, which is the pot.
+// `hit` and the gates 28 and 35 (ranks 2 and 9) of p2. The bet is one blind, which is the pot.
 // The options set the address: two tables with the same options are the same table.
 fun shootOnGates(
     opts: TableOptions,
     gate1: int,
     gate2: int,
-    third: int,
+    hit: int,
     choice: Choice? = null,
 ): (TestGameTable, SendResultList) {
     val table = deployTestTable(opts);
     queueCards(
         table,
-        [gate1, gate2, third, 28, 35],
+        [gate1, gate2, hit, 28, 35],
     );
     table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
     table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
@@ -89,7 +89,7 @@ fun shootOnGates(
 fun expectShotEnded(
     table: TestGameTable,
     result: SendResultList,
-    third: int,
+    hit: int,
     outcome: Outcome,
     amount: int,
     p1Balance: int,
@@ -102,7 +102,7 @@ fun expectShotEnded(
     expect(ended.roundId).toEqual(1);
     expect(ended.player == p1).toBeTrue();
     expect(ended.outcome == outcome).toBeTrue();
-    expect(ended.thirdCard!).toEqual(third);
+    expect(ended.hitCard!).toEqual(hit);
     expect(ended.bet).toEqual(TEST_BLIND);
     expect(ended.amount).toEqual(amount);
     val round = table.getRound();
@@ -113,7 +113,7 @@ fun expectShotEnded(
 }
 
 // p1 pays the blind (pot 100), shoots one blind, then p2 pays the blind.
-get fun `test round#2 gates 3 and 9 and a third card of rank 5 win one bet`() {
+get fun `test round#2 gates 3 and 9 and a hit card of rank 5 win one bet`() {
     val (table, result) = shootOnGates({}, 3, 9, 18);
     expectShotEnded(
         table,
@@ -133,16 +133,16 @@ get fun `test round#2 gates 3 and 9 and a third card of rank 5 win one bet`() {
     expect(upkeeps.get(1)).toEqual(table.getUpkeepState());
 }
 
-get fun `test round#2 gates 3 and 9 and a third card of rank 1 or 11 lose one bet`() {
-    var thirds: array<int> = [1, 11];
+get fun `test round#2 gates 3 and 9 and a hit card of rank 1 or 11 lose one bet`() {
+    var hitCards: array<int> = [1, 11];
     var index = 0;
-    while (index < thirds.size()) {
-        val third = thirds.get(index);
-        val (table, result) = shootOnGates({ turnTime: 60 + index }, 3, 9, third);
+    while (index < hitCards.size()) {
+        val hit = hitCards.get(index);
+        val (table, result) = shootOnGates({ turnTime: 60 + index }, 3, 9, hit);
         expectShotEnded(
             table,
             result,
-            third,
+            hit,
             Outcome.Lose,
             TEST_BLIND,
             8 * TEST_BLIND,
@@ -152,17 +152,17 @@ get fun `test round#2 gates 3 and 9 and a third card of rank 1 or 11 lose one be
     }
 }
 
-get fun `test round#2 gates 3 and 9 and a third card of rank 3 or 9 lose two bets`() {
+get fun `test round#2 gates 3 and 9 and a hit card of rank 3 or 9 lose two bets`() {
     // Rank 3 of suit 1 and rank 9 of suit 1.
-    var thirds: array<int> = [16, 22];
+    var hitCards: array<int> = [16, 22];
     var index = 0;
-    while (index < thirds.size()) {
-        val third = thirds.get(index);
-        val (table, result) = shootOnGates({ turnTime: 70 + index }, 3, 9, third);
+    while (index < hitCards.size()) {
+        val hit = hitCards.get(index);
+        val (table, result) = shootOnGates({ turnTime: 70 + index }, 3, 9, hit);
         expectShotEnded(
             table,
             result,
-            third,
+            hit,
             Outcome.Post,
             2 * TEST_BLIND,
             7 * TEST_BLIND,
@@ -219,22 +219,22 @@ get fun `test round#2 with gate ranks that differ the RoundEnded choice is null`
     expect(expectEvent<RoundEnded>(result, table.address).choice == null).toBeTrue();
 }
 
-// Shoots on the equal gates of rank 6 with `choice` and the third card `third`. `salt` makes a
+// Shoots on the equal gates of rank 6 with `choice` and the hit card `hit`. `salt` makes a
 // different table address for each call in one test. Expects the outcome of the result table.
 fun expectEqualGateShot(
     salt: int,
     choice: Choice,
-    third: int,
+    hit: int,
     outcome: Outcome,
     amount: int,
     p1Balance: int,
     pot: int,
 ) {
-    val (table, result) = shootOnGates({ turnTime: 100 + salt }, 6, 19, third, choice);
+    val (table, result) = shootOnGates({ turnTime: 100 + salt }, 6, 19, hit, choice);
     expectShotEnded(
         table,
         result,
-        third,
+        hit,
         outcome,
         amount,
         p1Balance,
@@ -243,7 +243,7 @@ fun expectEqualGateShot(
     expect(expectEvent<RoundEnded>(result, table.address).choice! == choice).toBeTrue();
 }
 
-get fun `test round#3 equal gates 6 with high and a third card of rank 8 win one bet`() {
+get fun `test round#3 equal gates 6 with high and a hit card of rank 8 win one bet`() {
     expectEqualGateShot(
         0,
         Choice.High,
@@ -282,7 +282,7 @@ get fun `test round#3 equal gates 6 with high and a third card of rank 8 win one
     );
 }
 
-get fun `test round#3 equal gates 6 and a third card of rank 6 lose three bets for each choice`() {
+get fun `test round#3 equal gates 6 and a hit card of rank 6 lose three bets for each choice`() {
     // Rank 6 of suit 2 is the card 32.
     expectEqualGateShot(
         4,
@@ -329,7 +329,7 @@ get fun `test round#3 a Shoot on equal gates with no choice fails with 1403 and 
 }
 
 get fun `test round#7 equal aces with low succeed`() {
-    // The aces 0 and 13. Low cannot win: a third card of rank 5 loses 1×, rank 0 loses 3×.
+    // The aces 0 and 13. Low cannot win: a hit card of rank 5 loses 1×, rank 0 loses 3×.
     val (table, result) = shootOnGates({ turnTime: 120 }, 0, 13, 5, Choice.Low);
     expectShotEnded(
         table,
@@ -353,7 +353,7 @@ get fun `test round#7 equal aces with low succeed`() {
 }
 
 get fun `test round#7 equal kings with high succeed`() {
-    // The kings 12 and 25. High cannot win: a third card of rank 5 loses 1×.
+    // The kings 12 and 25. High cannot win: a hit card of rank 5 loses 1×.
     val (table, result) = shootOnGates({ turnTime: 130 }, 12, 25, 5, Choice.High);
     expectShotEnded(
         table,
@@ -394,7 +394,7 @@ get fun `test round#5 a Pass moves no money and passes the turn`() {
     expect(ended.roundId).toEqual(1);
     expect(ended.player == p1).toBeTrue();
     expect(ended.outcome == Outcome.Pass).toBeTrue();
-    expect(ended.thirdCard == null).toBeTrue();
+    expect(ended.hitCard == null).toBeTrue();
     expect(ended.choice == null).toBeTrue();
     expect(ended.bet).toEqual(0);
     expect(ended.amount).toEqual(0);

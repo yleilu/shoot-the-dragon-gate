@@ -31,7 +31,7 @@ const DEADLINE_MS = FAKE_START_MS + 60_000;
 const DEADLINE_ALARM_MS = DEADLINE_MS + DEFAULT_ALARM_MARGIN_MS;
 const RECHECK_MS = DEADLINE_ALARM_MS + EXPIRY_MS;
 const NEXT_DEADLINE_MS = DEADLINE_MS + 600_000;
-const SEARCH_PATH = '/api/v3/transactionsByMessage';
+const SEARCH_PATH = '/api/v3/traces';
 const BLOCK_TIME_PATH = '/api/v3/masterchainInfo';
 const SEQNO_PATH = '/api/v3/walletInformation';
 const SEND_PATH = '/api/v3/message';
@@ -81,8 +81,13 @@ describe('Timeout scheduling', () => {
     return lastLt;
   };
 
-  // Adds a table transaction for a Timeout of the maintainer that fails with an exit code or starts a new round.
-  const addTableTimeout = (roundId: bigint, outcome: { readonly exitCode: number } | { readonly nextRound: bigint }): void => {
+  // Adds a table transaction for a Timeout of the maintainer that fails with an exit code or starts a
+  // new round. `traceOf` is the hash of the external message of the maintainer wallet.
+  const addTableTimeout = (
+    roundId: bigint,
+    outcome: { readonly exitCode: number } | { readonly nextRound: bigint },
+    traceOf?: string
+  ): void => {
     const lt = takeLt();
     fake.transactions.push({
       account: TABLE_RAW,
@@ -90,6 +95,7 @@ describe('Timeout scheduling', () => {
       lt,
       nowMs: 0,
       inMessageHash: `timeout-${lt}`,
+      traceOf,
       inMessage: { source: MAINTAINER, body: Timeout.toCell(Timeout.create({ roundId })).toBoc().toString('base64') },
       ...('exitCode' in outcome
         ? { exitCode: outcome.exitCode }
@@ -98,8 +104,8 @@ describe('Timeout scheduling', () => {
   };
 
   // The fake chain applies the sent Timeout of position `index`: a wallet transaction for its message
-  // hash, the next seqno, and the table transaction.
-  const applyTimeout = (index: number, outcome: { readonly exitCode: number } | { readonly nextRound: bigint }): void => {
+  // hash and the next seqno. With an outcome, also the table transaction in the trace of the message.
+  const applyTimeout = (index: number, outcome?: { readonly exitCode: number } | { readonly nextRound: bigint }): void => {
     const boc = fake.sentBocs.at(index);
     if (boc === undefined) {
       throw new Error(`No sent Timeout at position ${index}`);
@@ -108,7 +114,9 @@ describe('Timeout scheduling', () => {
     const { seqno, roundId } = sentMessageOf(boc);
     fake.seqnos.set(MAINTAINER, seqno + 1);
     fake.transactions.push({ account: MAINTAINER, hash: `wallet-${index}`, lt: takeLt(), nowMs: 0, inMessageHash: `fake-hash-${index + 1}` });
-    addTableTimeout(roundId, outcome);
+    if (outcome !== undefined) {
+      addTableTimeout(roundId, outcome, `fake-hash-${index + 1}`);
+    }
   };
 
   // Sends three Timeouts and lets each one fail with the exit code 1100.
@@ -261,6 +269,22 @@ describe('Timeout scheduling', () => {
     await advanceTo(NEXT_DEADLINE_MS + DEFAULT_ALARM_MARGIN_MS, stubs());
 
     expect(sentMessages(fake).map(({ roundId }) => roundId)).toEqual([3n, 3n, 3n, 4n]);
+  });
+
+  test('architecture#2 a Timeout whose wallet transaction the indexer shows one search before its table transaction keeps its marker until the table transaction is in the trace, then reads the new turn deadline', async () => {
+    await start();
+    await fireDeadline();
+    applyTimeout(0);
+    await advanceBy(SEARCH_INTERVAL_MS, stubs());
+    const atWalletOnly = { marker: await markerOf(), reads: countOf(fake, TRANSACTIONS_PATH) };
+    addTableTimeout(3n, { nextRound: 4n }, 'fake-hash-1');
+    await advanceBy(SEARCH_INTERVAL_MS, stubs());
+
+    expect(atWalletOnly.marker).toMatchObject({ hash: 'fake-hash-1' });
+    expect(countOf(fake, TRANSACTIONS_PATH) - atWalletOnly.reads).toBe(1);
+    expect(await markerOf()).toBeUndefined();
+    expect(await lastTimeoutOf()).toMatchObject({ state: 'confirmed' });
+    expect(await alarmOf()).toBe(NEXT_DEADLINE_MS + DEFAULT_ALARM_MARGIN_MS);
   });
 
   test('architecture#2 one failed search of the TON HTTP API keeps the in-flight marker and adds no failed Timeout', async () => {

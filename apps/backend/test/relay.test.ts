@@ -1,79 +1,35 @@
 // The first import: it sets `globalThis.window` before a TON library loads.
 import '../src/window';
-import { Address, beginCell, contractAddress } from '@ton/core';
-import { Join } from '@stdg/contracts-ts/src/gen/GameTable.gen';
-import { AskToTransfer, PayloadInline } from '@stdg/contracts-ts/src/gen/JettonWallet.gen';
-import { listDurableObjectIds, reset, runInDurableObject } from 'cloudflare:test';
+import { beginCell, contractAddress } from '@ton/core';
+import { listDurableObjectIds, reset } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { LobbyTableCache } from '../src/lobby-tables';
 import { relayBoc } from '../src/relay';
-import { tonApiOf } from '../src/ton-api';
-import { advanceBy, FAKE_START_MS, useFakeClock } from './fake-clock';
+import { FAKE_START_MS, useFakeClock } from './fake-clock';
 import { setJettonWallet, setLobbyTable, setNextTableIndex } from './fake-lobby';
-import { EMPTY_TABLE, setTableGetters } from './fake-table';
 import { useFakeTonApi } from './fake-ton-api';
-import { setActiveWallet, signedBocOf, v4WalletOf, v5r1WalletOf } from './player-wallet';
+import { sendAction, setActiveWallet, signedBocOf, v4WalletOf, v5r1RequestBocOf, v5r1WalletOf } from './player-wallet';
+import {
+  alarmOf,
+  countOf,
+  deposit,
+  depsOf,
+  JETTON_MASTER,
+  join,
+  LOBBY,
+  PLAYER,
+  PLAYER_JETTON_WALLET,
+  setRelayChain,
+  STRANGER,
+  TABLE,
+  TABLE_INDEX,
+  TABLE_RAW
+} from './relay-fixtures';
 import { addressOf } from './sockets';
-import type { FakeTableState } from './fake-table';
 import type { FakeTonApi } from './fake-ton-api';
-import type { RelayDeps } from '../src/relay';
 
-const LOBBY = Address.parse(env.LOBBY_ADDRESS);
-const JETTON_MASTER = Address.parse(env.JETTON_MASTER_ADDRESS);
-const TABLE = addressOf(0x7a);
-const TABLE_RAW = TABLE.toRawString();
-const TABLE_INDEX = 5;
-const STRANGER = addressOf(0x99);
-const PLAYER_JETTON_WALLET = addressOf(0x1e);
-const PLAYER = v5r1WalletOf(0x21);
 const SEARCH_INTERVAL_MS = 3_000;
-const EXPIRY_MS = 60_000;
-const DEFAULT_ALARM_MARGIN_MS = 1_500;
-const DEADLINE_S = FAKE_START_MS / 1000 + 60;
-const SEARCH_PATH = '/api/v3/transactionsByMessage';
-const READ_PATH = '/api/v3/masterchainInfo';
-
-const join = (to: Address = TABLE) => ({ to, body: Join.toCell(Join.create()) });
-
-const deposit = (recipient: Address) => ({
-  to: PLAYER_JETTON_WALLET,
-  body: AskToTransfer.toCell(
-    AskToTransfer.create({
-      queryId: 1n,
-      jettonAmount: 100n,
-      transferRecipient: recipient,
-      sendExcessesTo: PLAYER.address,
-      customPayload: null,
-      forwardTonAmount: 1n,
-      forwardPayload: PayloadInline.create({ value: beginCell().endCell().beginParse() })
-    })
-  )
-});
-
-const turnStarted: FakeTableState = {
-  ...EMPTY_TABLE,
-  seats: [{ seatKey: 1, player: PLAYER.address, timeoutCount: 0 }],
-  roundId: 1n,
-  turn: { player: PLAYER.address, gate1: 2, gate2: 11, deadlineS: DEADLINE_S }
-};
-
-// The relay dependencies with new caches. `known` holds each table whose TableOpened the backend knows.
-const depsOf = (known: readonly Address[] = []): RelayDeps => ({
-  api: tonApiOf(env),
-  lobby: LOBBY,
-  jettonMaster: JETTON_MASTER,
-  lobbyTables: new LobbyTableCache(LOBBY),
-  v5r1Wallets: new Set(),
-  jettonWallets: new Map(),
-  knownOpenTables: { has: async (address) => known.some((table) => table.equals(Address.parse(address))) },
-  tables: exports.TableObject
-});
-
-const countOf = (fake: FakeTonApi, path: string): number => fake.requests.filter((request) => request.path === path).length;
-
-const alarmOf = (): Promise<number | null> =>
-  runInDurableObject(exports.TableObject.getByName(TABLE_RAW), (_, state) => state.storage.getAlarm());
+const GET_METHOD_PATH = '/api/v3/runGetMethod';
 
 const postRelay = async (boc: string): Promise<{ status: number; body: unknown }> => {
   const response = await exports.default.fetch('https://backend.test/relay', {
@@ -91,10 +47,7 @@ describe('player message relay', () => {
   beforeEach(async () => {
     await reset();
     fake = useFakeTonApi();
-    setActiveWallet(fake, PLAYER.address, PLAYER.init);
-    setLobbyTable(fake, LOBBY, TABLE, TABLE_INDEX);
-    setNextTableIndex(fake, LOBBY, TABLE_INDEX + 1);
-    setTableGetters(fake, TABLE_RAW, EMPTY_TABLE);
+    setRelayChain(fake);
   });
 
   afterEach(() => {
@@ -201,12 +154,69 @@ describe('player message relay', () => {
     expect(fake.sentBocs).toHaveLength(1);
   });
 
+  test('architecture#1 a deposit whose sendExcessesTo is not the player wallet is refused', async () => {
+    setJettonWallet(fake, JETTON_MASTER, PLAYER.address, PLAYER_JETTON_WALLET);
+
+    const refused = await relayBoc({ boc: signedBocOf(PLAYER, [deposit(TABLE, { sendExcessesTo: STRANGER })]) }, depsOf());
+
+    expect(refused).toEqual({ ok: false, error: expect.any(String) });
+    expect(fake.sentBocs).toEqual([]);
+  });
+
+  test('architecture#1 a v5r1 request with extended actions, a setCode action or no action is refused, and the same request with one send action is sent', async () => {
+    const refusals = await Promise.all(
+      [
+        v5r1RequestBocOf(PLAYER, { actions: [sendAction(join(LOBBY))], extendedTo: STRANGER }),
+        v5r1RequestBocOf(PLAYER, { actions: [sendAction(join(LOBBY)), { type: 'setCode', newCode: beginCell().endCell() }] }),
+        v5r1RequestBocOf(PLAYER, { actions: null }),
+        v5r1RequestBocOf(PLAYER, { actions: [] })
+      ].map((boc) => relayBoc({ boc }, depsOf()))
+    );
+    const sent = await relayBoc({ boc: v5r1RequestBocOf(PLAYER, { actions: [sendAction(join(LOBBY))] }) }, depsOf());
+
+    expect(refusals).toEqual(Array.from({ length: 4 }, () => ({ ok: false, error: expect.any(String) })));
+    expect(sent).toEqual({ ok: true, hash: 'fake-hash-1' });
+    expect(fake.sentBocs).toHaveLength(1);
+  });
+
+  test('architecture#1 a BOC with two internal messages whose second goes to a stranger is refused, and two to game contracts are sent', async () => {
+    const refused = await relayBoc({ boc: signedBocOf(PLAYER, [join(LOBBY), join(STRANGER)]) }, depsOf());
+    const sent = await relayBoc({ boc: signedBocOf(PLAYER, [join(LOBBY), join()]) }, depsOf());
+
+    expect(refused).toEqual({ ok: false, error: expect.any(String) });
+    expect(sent).toEqual({ ok: true, hash: 'fake-hash-1' });
+    expect(fake.sentBocs).toHaveLength(1);
+  });
+
+  test('architecture#1 an AskToTransfer straight to a known or cached table reads no jetton wallet address, and a deposit reads it one time', async () => {
+    // The known table wakes its table object. The fake clock keeps its alarm far from the real time.
+    useFakeClock(FAKE_START_MS);
+    setJettonWallet(fake, JETTON_MASTER, PLAYER.address, PLAYER_JETTON_WALLET);
+    const toKnown = await relayBoc({ boc: signedBocOf(PLAYER, [deposit(TABLE, { to: TABLE })]) }, depsOf([TABLE]));
+    const deps = depsOf();
+    await relayBoc({ boc: signedBocOf(PLAYER, [join()]) }, deps);
+    const toCached = await relayBoc({ boc: signedBocOf(PLAYER, [deposit(TABLE, { to: TABLE })]) }, deps);
+    const masterReadsBefore = fake.requests.filter(({ address }) => address === JETTON_MASTER.toRawString()).length;
+    await relayBoc({ boc: signedBocOf(PLAYER, [deposit(TABLE)]) }, deps);
+    await relayBoc({ boc: signedBocOf(PLAYER, [deposit(TABLE)]) }, deps);
+
+    expect([toKnown.ok, toCached.ok]).toEqual([true, true]);
+    expect(masterReadsBefore).toBe(0);
+    expect(fake.requests.filter(({ address }) => address === JETTON_MASTER.toRawString())).toHaveLength(1);
+  });
+
   test('architecture#4 a relayed Join to a table that passes the relay check and whose TableOpened the backend does not know is sent, and no table object exists', async () => {
-    const boc = signedBocOf(PLAYER, [join()]);
+    // A table that no other test wakes: the list of object ids is not empty after a test that wakes TABLE.
+    const unknownTable = addressOf(0x7c);
+    setLobbyTable(fake, LOBBY, unknownTable, TABLE_INDEX + 1);
+    setNextTableIndex(fake, LOBBY, TABLE_INDEX + 2);
+    const boc = signedBocOf(PLAYER, [join(unknownTable)]);
 
     expect(await relayBoc({ boc }, depsOf())).toEqual({ ok: true, hash: 'fake-hash-1' });
     expect(fake.sentBocs).toEqual([boc]);
-    expect(await listDurableObjectIds(env.TABLES)).toEqual([]);
+    expect((await listDurableObjectIds(env.TABLES)).map((id) => id.toString())).not.toContain(
+      env.TABLES.idFromName(unknownTable.toRawString()).toString()
+    );
   });
 
   test('architecture#4 a relayed message to a table whose TableOpened the backend knows wakes its table object, and the relay check makes no TON request for that table', async () => {
@@ -214,47 +224,8 @@ describe('player message relay', () => {
 
     expect(await relayBoc({ boc: signedBocOf(PLAYER, [join()]) }, depsOf([TABLE]))).toEqual({ ok: true, hash: 'fake-hash-1' });
     expect(fake.requests.filter(({ address }) => address === TABLE_RAW)).toEqual([]);
-    expect(countOf(fake, '/api/v3/runGetMethod')).toBe(0);
+    expect(countOf(fake, GET_METHOD_PATH)).toBe(0);
     expect((await listDurableObjectIds(env.TABLES)).map((id) => id.toString())).toEqual([env.TABLES.idFromName(TABLE_RAW).toString()]);
     expect(await alarmOf()).toBe(FAKE_START_MS + SEARCH_INTERVAL_MS);
-  });
-
-  test('architecture#4 a relayed message that the fake API applies 7 s later gets a search every 3 s, then one read, then the alarm of the new turn deadline', async () => {
-    useFakeClock(FAKE_START_MS);
-    const stubs = [exports.TableObject.getByName(TABLE_RAW)];
-    const { ok } = await relayBoc({ boc: signedBocOf(PLAYER, [join()]) }, depsOf([TABLE]));
-    await advanceBy(SEARCH_INTERVAL_MS, stubs);
-    await advanceBy(SEARCH_INTERVAL_MS, stubs);
-    const searchesBefore = countOf(fake, SEARCH_PATH);
-    await advanceBy(1_000, stubs);
-    // The message lands in the wallet of the player 7 s after the send, and the table starts a turn.
-    setTableGetters(fake, TABLE_RAW, turnStarted);
-    fake.transactions.push({ account: PLAYER.address.toRawString(), hash: 'wallet-1', lt: 5n, nowMs: 0, inMessageHash: 'fake-hash-1' });
-    await advanceBy(1_000, stubs);
-    const readsBeforeFind = countOf(fake, READ_PATH);
-    await advanceBy(1_000, stubs);
-
-    expect(ok).toBe(true);
-    expect(searchesBefore).toBe(2);
-    expect(readsBeforeFind).toBe(0);
-    expect(countOf(fake, SEARCH_PATH)).toBe(3);
-    expect(countOf(fake, READ_PATH)).toBe(1);
-    expect(await alarmOf()).toBe(DEADLINE_S * 1000 + DEFAULT_ALARM_MARGIN_MS);
-  });
-
-  test('architecture#4 a relayed message that never lands stops its search at the expiry time, then one read, and with nothing pending no alarm', async () => {
-    useFakeClock(FAKE_START_MS);
-    const stubs = [exports.TableObject.getByName(TABLE_RAW)];
-    await relayBoc({ boc: signedBocOf(PLAYER, [join()]) }, depsOf([TABLE]));
-    for (let step = 0; step < EXPIRY_MS / SEARCH_INTERVAL_MS - 1; step += 1) {
-      await advanceBy(SEARCH_INTERVAL_MS, stubs);
-    }
-    const readsBeforeExpiry = countOf(fake, READ_PATH);
-    await advanceBy(SEARCH_INTERVAL_MS, stubs);
-
-    expect(readsBeforeExpiry).toBe(0);
-    expect(countOf(fake, SEARCH_PATH)).toBe(EXPIRY_MS / SEARCH_INTERVAL_MS - 1);
-    expect(countOf(fake, READ_PATH)).toBe(1);
-    expect(await alarmOf()).toBeNull();
   });
 });

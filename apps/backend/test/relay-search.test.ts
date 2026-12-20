@@ -1,0 +1,140 @@
+// The first import: it sets `globalThis.window` before a TON library loads.
+import '../src/window';
+import { reset } from 'cloudflare:test';
+import { exports } from 'cloudflare:workers';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { relayBoc } from '../src/relay';
+import { advanceBy, FAKE_START_MS, useFakeClock } from './fake-clock';
+import { setJettonWallet } from './fake-lobby';
+import { setTableGetters } from './fake-table';
+import { useFakeTonApi } from './fake-ton-api';
+import { signedBocOf } from './player-wallet';
+import {
+  alarmOf,
+  countOf,
+  deposit,
+  depsOf,
+  JETTON_MASTER,
+  join,
+  PLAYER,
+  PLAYER_JETTON_WALLET,
+  READ_PATH,
+  SEARCH_PATH,
+  setRelayChain,
+  TABLE,
+  TABLE_JETTON_WALLET,
+  TABLE_RAW,
+  traceOfRelayed,
+  TURN_DEADLINE_ALARM_MS,
+  turnStarted
+} from './relay-fixtures';
+import { closeSockets, openTableSocket } from './sockets';
+import type { FakeTonApi } from './fake-ton-api';
+
+// The search for a relayed message (architecture.md, *Chain reads*, time 2). Each test uses a table
+// whose TableOpened the backend knows, with no connected browser unless the test connects one.
+
+const SEARCH_INTERVAL_MS = 3_000;
+const EXPIRY_MS = 60_000;
+const STEP_MS = 1_000;
+
+const stubs = () => [exports.TableObject.getByName(TABLE_RAW)];
+
+describe('search for a relayed message', () => {
+  let fake: FakeTonApi;
+
+  // Moves the fake clock 1 s at a time to `ms` after the start, and runs each due alarm.
+  const stepTo = async (ms: number): Promise<void> => {
+    while (Date.now() < FAKE_START_MS + ms) {
+      await advanceBy(STEP_MS, stubs());
+    }
+  };
+
+  beforeEach(async () => {
+    await reset();
+    fake = useFakeTonApi();
+    useFakeClock(FAKE_START_MS);
+    setRelayChain(fake);
+  });
+
+  afterEach(() => {
+    closeSockets();
+    vi.useRealTimers();
+  });
+
+  test('architecture#4 a relayed Join whose wallet transaction the indexer shows at 7 s and its table transaction at 13 s gets a search every 3 s, then one read after the table transaction, then the alarm of the new turn deadline', async () => {
+    const nextInTrace = traceOfRelayed(fake, [TABLE]);
+    const { ok } = await relayBoc({ boc: signedBocOf(PLAYER, [join()]) }, depsOf([TABLE]));
+    await stepTo(7_000);
+    nextInTrace();
+    await stepTo(13_000);
+    const atTableTransaction = { searches: countOf(fake, SEARCH_PATH), reads: countOf(fake, READ_PATH) };
+    // The table transaction starts a turn.
+    nextInTrace();
+    setTableGetters(fake, TABLE_RAW, turnStarted);
+    await stepTo(15_000);
+
+    expect(ok).toBe(true);
+    expect(atTableTransaction).toEqual({ searches: 4, reads: 0 });
+    expect(countOf(fake, SEARCH_PATH)).toBe(5);
+    expect(countOf(fake, READ_PATH)).toBe(1);
+    expect(await alarmOf()).toBe(TURN_DEADLINE_ALARM_MS);
+  });
+
+  test('architecture#4 a relayed deposit waits for the table transaction 3 hops after the wallet transaction, then reads one time and sets the alarm of the new turn deadline', async () => {
+    setJettonWallet(fake, JETTON_MASTER, PLAYER.address, PLAYER_JETTON_WALLET);
+    const nextInTrace = traceOfRelayed(fake, [PLAYER_JETTON_WALLET, TABLE_JETTON_WALLET, TABLE]);
+    await relayBoc({ boc: signedBocOf(PLAYER, [deposit(TABLE)]) }, depsOf([TABLE]));
+    // The indexer shows one more step of the trace each 3 s, from 4 s after the send.
+    for (const at of [4_000, 7_000, 10_000]) {
+      await stepTo(at);
+      nextInTrace();
+    }
+    await stepTo(13_000);
+    const readsBeforeTable = countOf(fake, READ_PATH);
+    nextInTrace();
+    setTableGetters(fake, TABLE_RAW, turnStarted);
+    await stepTo(15_000);
+
+    expect(readsBeforeTable).toBe(0);
+    expect(countOf(fake, SEARCH_PATH)).toBe(5);
+    expect(countOf(fake, READ_PATH)).toBe(1);
+    expect(await alarmOf()).toBe(TURN_DEADLINE_ALARM_MS);
+  });
+
+  test('architecture#4 a relayed message that never reaches the table stops its search at the expiry time, then one read, and with nothing pending no alarm', async () => {
+    const nextInTrace = traceOfRelayed(fake, [TABLE]);
+    await relayBoc({ boc: signedBocOf(PLAYER, [join()]) }, depsOf([TABLE]));
+    // The wallet transaction lands, and the table transaction never comes.
+    nextInTrace();
+    for (let step = 0; step < EXPIRY_MS / SEARCH_INTERVAL_MS - 1; step += 1) {
+      await advanceBy(SEARCH_INTERVAL_MS, stubs());
+    }
+    const readsBeforeExpiry = countOf(fake, READ_PATH);
+    await advanceBy(SEARCH_INTERVAL_MS, stubs());
+
+    expect(readsBeforeExpiry).toBe(0);
+    expect(countOf(fake, SEARCH_PATH)).toBe(EXPIRY_MS / SEARCH_INTERVAL_MS - 1);
+    expect(countOf(fake, READ_PATH)).toBe(1);
+    expect(await alarmOf()).toBeNull();
+  });
+
+  test('architecture#4 with a connected browser during a relayed search the table object reads one time each 2 s, and a search-only alarm and the read after the find add no read', async () => {
+    const socket = await openTableSocket(TABLE);
+    await socket.next();
+    await socket.next();
+    const readsAtConnect = countOf(fake, READ_PATH);
+    const nextInTrace = traceOfRelayed(fake, [TABLE]);
+    await relayBoc({ boc: signedBocOf(PLAYER, [join()]) }, depsOf([TABLE]));
+    nextInTrace();
+    await stepTo(10_000);
+    nextInTrace();
+    await stepTo(12_000);
+
+    // Reads at 2, 4, 6, 8, 10 and 12 s. The search at 12 s finds the table transaction at the same
+    // alarm as the read for the browser, so that alarm reads one time.
+    expect(readsAtConnect).toBe(1);
+    expect(countOf(fake, READ_PATH) - readsAtConnect).toBe(6);
+    expect(countOf(fake, SEARCH_PATH)).toBe(4);
+  });
+});

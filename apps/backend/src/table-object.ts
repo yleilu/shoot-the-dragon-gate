@@ -11,6 +11,7 @@ import {
   deadlineCheckAt,
   failedTimeoutsOf,
   nextAlarmAt,
+  READ_INTERVAL_MS,
   SEARCH_INTERVAL_MS,
   timeoutsStopped
 } from './timeout-schedule';
@@ -35,6 +36,7 @@ const FAILED_KEY = 'failed';
 const LAST_TIMEOUT_KEY = 'lastTimeout';
 const RETRY_KEY = 'retry';
 const SAMPLES_KEY = 'samples';
+const READ_AT_KEY = 'readAt';
 
 // The table object keeps the latest block lag samples only, so the storage value stays small.
 // Provisional, not measured: 100 samples are 5 times the 20 samples that the 95th percentile needs.
@@ -128,18 +130,45 @@ export class TableObject extends DurableObject<Env> {
    */
   override async alarm(): Promise<void> {
     const now = nowMs();
-    if (await this.relayed.run(now)) {
-      await this.alarmRead(now);
+    const read = this.readOnce(now);
+    if (await this.relayed.run(now, this.address)) {
+      await read();
     }
 
     const marker = await this.ctx.storage.get<StoredMarker>(MARKER_KEY);
     if (marker === undefined) {
-      await this.runSchedule();
+      await this.runSchedule(now, read);
     } else {
-      await this.checkMarker(marker);
+      await this.checkMarker(marker, now, read);
     }
 
     await this.scheduleAlarm();
+  }
+
+  // One read for each alarm: a later call in the same alarm gets the result of the first read.
+  private readOnce(now: number): () => Promise<number | null> {
+    let result: Promise<number | null> | null = null;
+
+    return () => {
+      if (result === null) {
+        result = this.alarmRead(now);
+      }
+
+      return result;
+    };
+  }
+
+  // The read for the connected browsers: at most one each 2 s, so an alarm for a search only reads
+  // when the read of the browsers is due.
+  private async browserRead(now: number, read: () => Promise<number | null>): Promise<void> {
+    if (this.ctx.getWebSockets().length === 0) {
+      return;
+    }
+
+    const readAt = await this.ctx.storage.get<number>(READ_AT_KEY);
+    if (readAt === undefined || now - readAt >= READ_INTERVAL_MS) {
+      await read();
+    }
   }
 
   /** A browser sends no message to the table object, so the table object ignores each message. */
@@ -151,18 +180,15 @@ export class TableObject extends DurableObject<Env> {
   }
 
   // The read for the connected browsers, and the deadline check when its time came.
-  private async runSchedule(): Promise<void> {
-    const now = nowMs();
+  private async runSchedule(now: number, read: () => Promise<number | null>): Promise<void> {
     const checkAt = await this.deadlineCheck();
-    const due = checkAt !== null && now >= checkAt;
-    if (!due && this.ctx.getWebSockets().length === 0) {
+    if (checkAt === null || now < checkAt) {
+      await this.browserRead(now, read);
+
       return;
     }
 
-    const blockTime = await this.alarmRead(now);
-    if (due) {
-      await this.timeoutStep(now, blockTime);
-    }
+    await this.timeoutStep(now, await read());
   }
 
   // *Timeout scheduling* steps 2 to 5. The read before this step gave the block time and the current
@@ -191,45 +217,44 @@ export class TableObject extends DurableObject<Env> {
   }
 
   // *In-flight marker* steps 2 to 5: a search every 3 s until the re-check time, then the re-check.
-  private async checkMarker(marker: StoredMarker): Promise<void> {
-    const now = nowMs();
+  private async checkMarker(marker: StoredMarker, now: number, read: () => Promise<number | null>): Promise<void> {
     if (now >= marker.recheckAt) {
-      await this.recheck(marker, now);
+      await this.recheck(marker, now, read);
 
       return;
     }
     if (now < marker.searchAt) {
-      // The alarm came for the read of a connected browser.
-      if (this.ctx.getWebSockets().length > 0) {
-        await this.alarmRead(now);
-      }
+      // The alarm came for the read of a connected browser or for a relayed search.
+      await this.browserRead(now, read);
 
       return;
     }
 
     // A failed search keeps the marker: the next search or the re-check decides.
-    const found = await this.api.findTransactionByMessageHash(marker.hash).catch((error: unknown) => {
+    // The wallet transaction comes first. The table transaction in the trace of the message shows that
+    // the Timeout reached the table, so the read after it sees the Timeout.
+    const found = await this.api.findTraceTransaction(marker.hash, this.address).catch((error: unknown) => {
       console.error('The search for the Timeout %s of table %s failed: %o', marker.hash, this.address, error);
 
       return null;
     });
     if (found === null) {
       await this.ctx.storage.put<StoredMarker>(MARKER_KEY, { ...marker, searchAt: Math.min(now + SEARCH_INTERVAL_MS, marker.recheckAt) });
-      if (this.ctx.getWebSockets().length > 0) {
-        await this.alarmRead(now);
-      }
+      await this.browserRead(now, read);
 
       return;
     }
 
     await this.confirm(marker);
-    // This read folds the Timeout. A failed Timeout adds to the count of *Failed Timeouts*.
-    await this.alarmRead(now);
+    // This read folds the Timeout. A failed Timeout adds to the count of *Failed Timeouts*. When a
+    // relayed search read in the same alarm, a later read folds the Timeout: the stored copy keeps
+    // the past turn deadline, so the deadline check comes at once.
+    await read();
   }
 
-  private async recheck(marker: StoredMarker, now: number): Promise<void> {
+  private async recheck(marker: StoredMarker, now: number, read: () => Promise<number | null>): Promise<void> {
     const later: StoredMarker = { ...marker, searchAt: now + SEARCH_INTERVAL_MS };
-    if ((await this.alarmRead(now)) === null) {
+    if ((await read()) === null) {
       await this.ctx.storage.put(MARKER_KEY, later);
 
       return;
@@ -309,6 +334,7 @@ export class TableObject extends DurableObject<Env> {
   // Reads the chain and sends the state message to each browser. Returns the block time, or null
   // after a failed read. A failed read sends nothing.
   private async refresh(): Promise<number | null> {
+    await this.ctx.storage.put(READ_AT_KEY, nowMs());
     try {
       const state = await this.read();
       const text = JSON.stringify(state);
@@ -451,12 +477,13 @@ export class TableObject extends DurableObject<Env> {
   }
 
   private async scheduleAlarm(): Promise<void> {
-    const [marker, checkAt, searchAt] = await Promise.all([
+    const [marker, checkAt, searchAt, lastReadAt] = await Promise.all([
       this.ctx.storage.get<StoredMarker>(MARKER_KEY),
       this.deadlineCheck(),
-      this.relayed.nextAt()
+      this.relayed.nextAt(),
+      this.ctx.storage.get<number>(READ_AT_KEY)
     ]);
-    const next = nextAlarmAt({ now: nowMs(), browsers: this.ctx.getWebSockets().length, deadlineCheckAt: checkAt, marker });
+    const next = nextAlarmAt({ now: nowMs(), browsers: this.ctx.getWebSockets().length, lastReadAt, deadlineCheckAt: checkAt, marker });
     const alarm = next === null || searchAt === null ? (next ?? searchAt) : Math.min(next, searchAt);
     if (alarm === null) {
       await this.ctx.storage.deleteAlarm();

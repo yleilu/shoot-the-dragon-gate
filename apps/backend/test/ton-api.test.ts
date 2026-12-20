@@ -25,17 +25,29 @@ describe('TON HTTP API client', () => {
       lastLt: 30n
     });
     expect((await api.getTransactions(ACCOUNT, 10n)).map(({ lt }) => lt)).toEqual([20n, 30n]);
-    expect(await api.findTransactionByMessageHash('m20')).toEqual({
-      hash: 'h20',
-      lt: 20n,
+  });
+
+  test('architecture#4 the client finds the transaction of one account in the trace of a message, and nothing before that account has a transaction in the trace', async () => {
+    const fake = useFakeTonApi();
+    const TABLE = '0:2222222222222222222222222222222222222222222222222222222222222222';
+    fake.transactions.push({ account: ACCOUNT, hash: 'h1', lt: 1n, nowMs: 1_766_300_000_000, inMessageHash: 'ext1' });
+    const api = tonApiWith(FAKE_API_KEY);
+    const beforeTable = await api.findTraceTransaction('ext1', TABLE);
+    fake.transactions.push({ account: TABLE, hash: 'h2', lt: 2n, nowMs: 1_766_300_000_000, inMessageHash: 'int2', traceOf: 'ext1', exitCode: 1100 });
+
+    expect(beforeTable).toBeNull();
+    expect(await api.findTraceTransaction('ext1', TABLE.toLowerCase())).toEqual({
+      hash: 'h2',
+      lt: 2n,
       nowMs: 1_766_300_000_000,
-      inMessageHash: 'm20',
+      inMessageHash: 'int2',
       inMessageSource: null,
       inMessageBody: null,
-      exitCode: null,
+      exitCode: 1100,
       events: []
     });
-    expect(await api.findTransactionByMessageHash('m99')).toBeNull();
+    expect(await api.findTraceTransaction('ext9', TABLE)).toBeNull();
+    expect(fake.requests.map(({ path }) => path)).toEqual(['/api/v3/traces', '/api/v3/traces', '/api/v3/traces']);
   });
 
   test('architecture#2 the client gives the sender, the body and the exit code of a failed transaction, and no exit code for a transaction that succeeded', async () => {

@@ -1,3 +1,5 @@
+import { Address } from '@ton/core';
+
 // The client of the TON HTTP API (architecture.md, *TON HTTP API*). It uses toncenter API v3, and
 // API v2 for the one call that v3 does not have: a config parameter.
 
@@ -246,18 +248,22 @@ export class TonApi {
   }
 
   /**
-   * Finds the transaction that an inbound message started.
+   * Finds the transaction of one account in the trace of a message (`GET /api/v3/traces` with
+   * `msg_hash`). The trace holds each transaction that the message started, also the later steps of
+   * other accounts, as far as toncenter indexed them.
    *
-   * @param hash - The hash of the inbound message.
-   * @returns The transaction, or `null` when the chain has none yet.
+   * @param hash - The hash of the external message that started the trace.
+   * @param account - The account address.
+   * @returns The transaction, or `null` when the indexed trace has no transaction of the account yet.
    */
-  async findTransactionByMessageHash(hash: string): Promise<TonTransaction | null> {
-    const { transactions } = await this.get<{ transactions: readonly RawTransaction[] }>('/transactionsByMessage', {
-      msg_hash: hash,
-      direction: 'in',
-      limit: '1'
-    });
-    const transaction = transactions.at(0);
+  async findTraceTransaction(hash: string, account: string): Promise<TonTransaction | null> {
+    const { traces } = await this.get<{
+      traces: readonly { transactions: Readonly<Record<string, RawTransaction & { readonly account: string }>> }[];
+    }>('/traces', { msg_hash: hash, include_actions: 'false', limit: '1' });
+    const target = Address.parse(account);
+    const transaction = traces
+      .flatMap(({ transactions }) => Object.values(transactions))
+      .find((candidate) => Address.parse(candidate.account).equals(target));
 
     return transaction === undefined ? null : transactionOf(transaction);
   }

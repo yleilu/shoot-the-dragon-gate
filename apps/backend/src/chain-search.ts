@@ -17,9 +17,10 @@ interface StoredRelayed extends RelayedMessage {
 const RELAYED_KEY = 'relayed';
 
 /**
- * The relayed messages that wait in a table object. The table object looks for the transaction of
- * each one by its hash every 3 s, until it finds the transaction or the expiry time passes. Then the
- * table object reads the chain one time.
+ * The relayed messages that wait in a table object. Every 3 s, the table object looks for a
+ * transaction of the table in the trace of each message, found by the message hash. The transaction
+ * of the player wallet comes first, so the table transaction shows that the message reached the
+ * table. When the trace has it, or the expiry time passes, the table object reads the chain one time.
  */
 export class RelayedSearch {
   private readonly storage: DurableObjectStorage;
@@ -61,9 +62,10 @@ export class RelayedSearch {
    * stops waiting. A failed search keeps the message: the next search or the expiry time decides.
    *
    * @param now - The current time.
+   * @param table - The raw address of the table.
    * @returns True when a message stopped waiting, so the table object reads the chain one time.
    */
-  async run(now: number): Promise<boolean> {
+  async run(now: number, table: string): Promise<boolean> {
     const due = (await this.stored()).filter(({ searchAt }) => searchAt <= now);
     const done = await Promise.all(
       due.map(async ({ hash, expiresAt }) => {
@@ -71,7 +73,7 @@ export class RelayedSearch {
           return true;
         }
 
-        const found = await this.api.findTransactionByMessageHash(hash).catch((error: unknown) => {
+        const found = await this.api.findTraceTransaction(hash, table).catch((error: unknown) => {
           console.error('The search for the relayed message %s failed: %o', hash, error);
 
           return null;

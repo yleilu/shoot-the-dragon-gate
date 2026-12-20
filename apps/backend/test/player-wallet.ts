@@ -1,7 +1,7 @@
-import { beginCell, external, internal, SendMode, storeMessage } from '@ton/core';
+import { beginCell, external, internal, SendMode, storeMessage, storeOutList } from '@ton/core';
 import { keyPairFromSeed } from '@ton/crypto';
 import { WalletContractV4, WalletContractV5R1 } from '@ton/ton';
-import type { Address, Cell, StateInit } from '@ton/core';
+import type { Address, Cell, OutAction, StateInit } from '@ton/core';
 import type { FakeTonApi } from './fake-ton-api';
 
 /** A test wallet with its key. Each test key is fixed and holds no real funds. */
@@ -93,3 +93,46 @@ export const setActiveWallet = (fake: FakeTonApi, address: Address, init: StateI
     data: init.data === null || init.data === undefined ? null : init.data.toBoc().toString('base64')
   });
 };
+
+// The opcode of a signed external request of wallet v5r1 ("sign").
+const SIGNED_EXTERNAL = 0x7369676e;
+const SIGNATURE_BITS = 512;
+// The op of the extended action add_extension of wallet v5r1.
+const ADD_EXTENSION = 2;
+
+/**
+ * Builds an external message of wallet v5r1 with any out list, with a zero signature. The relay checks
+ * no signature, so the message tests only the checks of the relay.
+ *
+ * @param wallet - The test wallet v5r1.
+ * @param options - `actions`: the out list, or null for none. `extendedTo`: an address for an add_extension action.
+ */
+export const v5r1RequestBocOf = (
+  wallet: TestWallet,
+  { actions, extendedTo }: { readonly actions: OutAction[] | null; readonly extendedTo?: Address }
+): string => {
+  const body = beginCell()
+    .storeUint(SIGNED_EXTERNAL, 32)
+    .storeUint(0, 32)
+    .storeUint(VALID_UNTIL_S, 32)
+    .storeUint(SEQNO, 32)
+    .storeMaybeRef(actions === null ? null : beginCell().store(storeOutList(actions)).endCell());
+  if (extendedTo === undefined) {
+    body.storeBit(false);
+  } else {
+    body.storeBit(true).storeRef(beginCell().storeUint(ADD_EXTENSION, 8).storeAddress(extendedTo).endCell());
+  }
+
+  return beginCell()
+    .store(storeMessage(external({ to: wallet.address, body: body.storeUint(0, SIGNATURE_BITS).endCell() })))
+    .endCell()
+    .toBoc()
+    .toString('base64');
+};
+
+/** A send action of an internal message, for `v5r1RequestBocOf`. */
+export const sendAction = ({ to, body }: { readonly to: Address; readonly body: Cell }): OutAction => ({
+  type: 'sendMsg',
+  mode: SendMode.PAY_GAS_SEPARATELY,
+  outMsg: internal({ to, value: MESSAGE_VALUE, bounce: true, body })
+});

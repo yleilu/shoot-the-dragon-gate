@@ -26,6 +26,11 @@ export interface FakeTransaction {
   readonly inMessageHash: string | null;
   /** The sender and the body (a base64 BOC) of the inbound message, when the test sets them. */
   readonly inMessage?: { readonly source: string; readonly body: string };
+  /**
+   * The hash of the external message whose trace holds this transaction, when an internal message
+   * started it. The trace of a message also holds the transaction whose inbound message has that hash.
+   */
+  readonly traceOf?: string;
   /** The exit code of a failed transaction. A transaction with no exit code succeeded. */
   readonly exitCode?: number;
   /** The body of each external out message (each event) as a base64 BOC. */
@@ -137,7 +142,7 @@ export class FakeTonApi {
   /**
    * Answers the next request to a path with the status 500.
    *
-   * @param path - The path, for example `/api/v3/transactionsByMessage`.
+   * @param path - The path, for example `/api/v3/traces`.
    */
   failNextRequest(path: string): void {
     this.failures.add(path);
@@ -281,11 +286,28 @@ export class FakeTonApi {
 
         return HttpResponse.json({ transactions: found.map(transactionJson) });
       }),
-      http.get(`${V3}/transactionsByMessage`, ({ request }) => {
+      http.get(`${V3}/traces`, ({ request }) => {
         const hash = new URL(request.url).searchParams.get('msg_hash');
-        const found = this.transactions.filter((transaction) => transaction.inMessageHash === hash);
+        const found = this.transactions
+          .filter((transaction) => transaction.inMessageHash === hash || transaction.traceOf === hash)
+          .sort((a, b) => (a.lt < b.lt ? -1 : 1));
+        // The account of a trace transaction is the raw address in upper case, as toncenter writes it.
+        const traces =
+          found.length === 0
+            ? []
+            : [
+                {
+                  trace_id: `trace-${hash}`,
+                  external_hash: hash,
+                  is_incomplete: false,
+                  transactions_order: found.map(({ hash: txHash }) => txHash),
+                  transactions: Object.fromEntries(
+                    found.map((transaction) => [transaction.hash, { ...transactionJson(transaction), account: transaction.account.toUpperCase() }])
+                  )
+                }
+              ];
 
-        return this.refuseWithoutKey(request) ?? HttpResponse.json({ transactions: found.map(transactionJson) });
+        return this.refuseWithoutKey(request) ?? HttpResponse.json({ traces });
       }),
       http.post(`${V3}/runGetMethod`, async ({ request }) => {
         const { address, method, stack: args } = (await request.clone().json()) as {

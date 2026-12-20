@@ -152,7 +152,9 @@ interface Target {
 }
 
 // The target of one internal message: GameLobby, a lobby table, or a lobby table as the
-// `transferRecipient` of a deposit through the jetton wallet of the player.
+// `transferRecipient` of a deposit through the jetton wallet of the player. A deposit sends the
+// excesses to the player wallet (`contracts/jetton.md`, *Deposit*, step 1). A known or cached table
+// needs no read of the jetton wallet address.
 const targetOf = async ({ info, body }: MessageRelaxed, wallet: Address, deps: RelayDeps): Promise<Target> => {
   if (info.type !== 'internal') {
     return { table: null, check: 'refused' };
@@ -161,13 +163,24 @@ const targetOf = async ({ info, body }: MessageRelaxed, wallet: Address, deps: R
     return { table: null, check: 'checked' };
   }
 
+  const dest = info.dest.toRawString();
   const transfer = askToTransferOf(body);
-  const table =
-    transfer !== null && info.dest.toRawString() === (await jettonWalletOf(wallet, deps))
-      ? transfer.transferRecipient.toRawString()
-      : info.dest.toRawString();
+  if (transfer !== null && !deps.lobbyTables.has(dest)) {
+    if (await deps.knownOpenTables.has(dest)) {
+      return { table: dest, check: 'known' };
+    }
+    if (dest === (await jettonWalletOf(wallet, deps))) {
+      if (transfer.sendExcessesTo === null || !transfer.sendExcessesTo.equals(wallet)) {
+        return { table: null, check: 'refused' };
+      }
 
-  return { table, check: await deps.lobbyTables.checkTarget(table, deps.api, deps.knownOpenTables) };
+      const table = transfer.transferRecipient.toRawString();
+
+      return { table, check: await deps.lobbyTables.checkTarget(table, deps.api, deps.knownOpenTables) };
+    }
+  }
+
+  return { table: dest, check: await deps.lobbyTables.checkTarget(dest, deps.api, deps.knownOpenTables) };
 };
 
 // Wakes the table object of each table whose TableOpened event the backend knows, with the hash and

@@ -563,6 +563,11 @@ The reaction shows in the area of the control that caused it:
 
 The reaction stays until the next action of the same row, card, popover or form.
 
+**Reaction layout.** A reaction of any length never moves the other parts of its row or its form:
+
+- The result area of each player row has the same fixed place and the same fixed width in each row. Long text wraps inside the result area. So the parts of all player rows, for example the balance popovers and the actions, line up in columns.
+- On a refusal, the result line of the Open a table form shows `TableOpenRefused`, the separator "·", the mark ⚠, the code and its name on one line, for example `TableOpenRefused · ⚠ 1005 BlindZero`. These parts never wrap apart. The why line and the fix line show below that line.
+
 **Console refusals.** The console refuses an action before the send only for a value that no contract checks. So a console refusal never replaces a check of a contract (*Visual style*). The console has three kinds of console refusal:
 
 1. **Amount text.** The Deposit field, the Withdraw field and the blind field each hold a DGS amount as text. A text that no message can carry gets a console refusal. The console runs these checks in this order on the text with no space at its start or end:

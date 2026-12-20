@@ -52,7 +52,7 @@ This spec sets how the system splits the work between the contracts, the backend
 - **Block lag:** the clock of the table object minus the block time that it reads when its alarm fires.
 - **Relay:** the part of the backend that sends a signed message of a test player wallet of the console to the chain (see *Player message relay*).
 - **State message:** a message that a table object sends to each browser of the table through a WebSocket (see *State message*).
-- **Maintainer field:** the part of a state message that gives the status of the maintainer (see *State message*).
+- **Maintainer field:** the part of a state message that gives the Timeout values of one table: the last Timeout to that table and the state Timeout failing (see *State message*).
 - **Console object:** the Durable Object of the backend that reads the lobby data, the wallet data and the maintainer status for the testnet console (see *Console object*).
 - **Console channel:** the WebSocket from a browser of the testnet console to the console object.
 - **Console message:** a message that the console object sends to each browser through the console channel (see *Console object*).
@@ -164,15 +164,15 @@ Serves intents 2 and 4.
 
 | Source | Requests | Rate |
 |---|---|---|
-| Table object, read every 2 s with a connected browser | The account of the table, the new transactions, the balance of the maintainer wallet and the block time: up to 4 | 2 each second |
+| Table object, read every 2 s with a connected browser | The account of the table, the new transactions and the block time: up to 3 | 1.5 each second |
 | Table object, fee prices | Config parameters 21 and 25: 2, at most one time each 60 s | 0.03 each second |
 | Table object, search every 3 s for a Timeout in flight or a relayed message | 1 for each search | 0.33 each second for each message |
 | Console object, read every 5 s with an open console channel | The maintainer wallet: 1. Each of the 5 test player wallets, its seqno and TON balance: 5. The DGS balance of each: 5. The account and the new transactions of GameLobby: 2. Total 13 | 2.6 each second |
 | Console object, fee prices | 2, at most one time each 60 s | 0.03 each second |
 
-The Timeout count comes from the wallet object, so it needs no request (see *Wallet object*). A relay send and a Timeout send are 1 request each.
+Only the console object reads the maintainer balance (see *State message*). The Timeout count comes from the wallet object, so it needs no request (see *Wallet object*). A relay send and a Timeout send are 1 request each.
 
-For the demo, with 2 tables with a connected browser, the console object, one Timeout in flight on each table and one relayed message, the estimate is about 2 × 2 + 2.6 + 3 × 0.03 + 3 × 0.33 = about 7.7 requests each second. This is less than the limit of 10 requests each second. Each further open console channel adds about 2 requests each second, so the demo opens one console at a time.
+For the demo, with 2 tables with a connected browser, the console object, one Timeout in flight on each table and one relayed message, the estimate is about 2 × 1.5 + 2.6 + 3 × 0.03 + 3 × 0.33 = about 6.7 requests each second. This is less than the limit of 10 requests each second. Each further open console channel adds about 2 requests each second, so the demo opens one console at a time.
 
 ### Table object
 
@@ -267,7 +267,7 @@ The wallet object sends each message of the maintainer wallet, one at a time. So
 
 After the expiry time, a lost message can never arrive. So the wallet object can use that seqno again with no risk.
 
-The wallet object keeps the Timeout count of the maintainer wallet: the number of Timeouts that it sent, for all tables. It also keeps the last Timeout that it sent, with its table. It gives these values to each table object for its state messages and to the console object for its console messages. So the count needs no request to the TON HTTP API.
+The wallet object keeps the Timeout count of the maintainer wallet: the number of Timeouts that it sent, for all tables. It also keeps the last Timeout that it sent, with its table. It gives these values to the console object for its console messages. So the count needs no request to the TON HTTP API. Each table object keeps the last Timeout to its own table for its state messages.
 
 ### Maintainer key
 
@@ -313,15 +313,12 @@ Each state message holds these values:
 - The fee prices of the basechain: config parameters 21 and 25 of the chain. The console computes the minimum TON of each message from them (`contracts/table.md`, *Gas and fees*). The table object reads them at most one time each 60 s, and keeps the last values.
 - The maintainer field.
 
-The maintainer field holds these values:
+The maintainer field holds only the values of this table:
 
-- The address of the maintainer wallet.
-- The TON balance of the maintainer wallet.
-- The state of the maintainer: ok, low, too low, lost contact or Timeout failing. The states ok, low and too low follow the rule of `demo.md`, *Maintainer status*. The state is lost contact when the last read of the maintainer wallet through the TON HTTP API failed. The state is Timeout failing after 3 failed Timeouts for the current round id of this table (see *Timeout scheduling*). Then the maintainer field also holds the exit code of the last failed Timeout. Timeout failing takes the place of each other state.
-- The number of Timeouts that the maintainer sent, for all tables. The wallet object keeps it (see *Wallet object*).
 - The last Timeout to this table: its round id, its send time, and its state, sent or confirmed.
+- The state Timeout failing, after 3 failed Timeouts for the current round id of this table (see *Timeout scheduling*), with the exit code of the last failed Timeout. When the table object did not stop its Timeouts, the field holds no state.
 
-The maintainer field has the same shape as the maintainer status that the chain connection of simulated mode gives (`demo.md`, *Maintainer status*). So the status bar of the console works in the same way in both modes.
+The maintainer field holds no address, no TON balance, no other state and no Timeout count of the maintainer wallet. The console message gives these values (see *Console object*). So the table object reads no value of the maintainer wallet for its state messages.
 
 ### Player message relay
 
@@ -372,7 +369,7 @@ Each console message holds these values:
 
 - The block time of the last read.
 - The fee prices.
-- The maintainer status: the address and the TON balance of the maintainer wallet, the Timeout count, the last Timeout with its table, and the state of the maintainer. The state is ok, low, too low or lost contact, with the rules of *State message*.
+- The maintainer status: the address and the TON balance of the maintainer wallet, the Timeout count, the last Timeout with its table, and the state of the maintainer. The state is ok, low, too low or lost contact. The states ok, low and too low follow the rule of `demo.md`, *Maintainer status*. The state is lost contact when the last read of the maintainer wallet through the TON HTTP API failed. The maintainer status has the same shape as the maintainer status that the chain connection of simulated mode gives (`demo.md`, *Maintainer status*). So the status bar of the console works in the same way in both modes.
 - The lobby table list: the address of each lobby table.
 - The open results: each `TableOpenRefused` and each `TableDeployBounced` message to a test player wallet of that channel, with its `queryId` and its exit code.
 - For each test player wallet of that channel: its address, its seqno, its TON balance and its DGS balance.
@@ -430,9 +427,9 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test in workerd with a fake TON HTTP API and a fake clock opens one console channel and sends 5 player wallet addresses. The console object reads the fake API about every 5 s and sends one console message after each read. The message holds the block time, the fee prices, the maintainer status, the lobby table list, the open results, and the seqno, the TON balance and the DGS balance of each of the 5 wallets. The test uses no network. (intent 4, `demo.md` intent 6)
 - [ ] The same test closes the console channel. After that, the console object makes no read and sets no alarm. (intent 4)
 - [ ] A backend test with a fake clock lets the fake TON HTTP API fail each read of the maintainer wallet. The next console message shows the maintainer state lost contact. (intent 4, `demo.md` intent 6)
-- [ ] A backend test sends 2 Timeouts from 2 table objects through one wallet object. The Timeout count in the console message and in the state message of each table is 2. The fake TON HTTP API receives no request for the count. (intent 2)
+- [ ] A backend test sends 2 Timeouts from 2 table objects through one wallet object. The Timeout count in the console message is 2. The fake TON HTTP API receives no request for the count. (intent 2)
 - [ ] A backend test with a fake clock counts the requests to the fake TON HTTP API for 60 s, with 2 tables with a connected browser and one open console channel. The count is less than 600. (intent 4)
 - [ ] A backend test sends to the relay a BOC whose internal message goes to an address that is not a contract of this game. The relay sends nothing to the fake TON HTTP API and returns an error. A BOC to a wallet with a different code gets the same result. (intent 1)
 - [ ] A backend test sends to the relay a valid BOC of a test player wallet. The fake TON HTTP API receives the same BOC, byte for byte. (intent 1)
-- [ ] A backend test reads a state message. It holds the block time, the fee prices and the maintainer field with the address, the TON balance, the state, the Timeout count and the last Timeout. When the read of the maintainer wallet fails, the state is lost contact. (intent 4, `demo.md` intent 6)
+- [ ] A backend test reads a state message after one Timeout to the table. It holds the block time, the fee prices and the maintainer field with the last Timeout to this table. The maintainer field holds no address, no TON balance and no Timeout count. During the reads of the table object, the fake TON HTTP API receives no request for the maintainer wallet. (intent 4, `demo.md` intent 6)
 - [ ] A backend test gives the table object one transaction two times. The table object applies it one time, and the last applied `lt` does not decrease. (intent 4)

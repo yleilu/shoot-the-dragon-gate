@@ -74,14 +74,35 @@ const getMethodsOnly = (): never => {
   throw new Error('The getter provider only runs get methods');
 };
 
-// A contract provider for the generated wrapper that runs each getter through the TON HTTP API.
-const getterProvider = (api: TonApi, address: string): ContractProvider => ({
+// A get method argument as toncenter takes it. A getter of this game takes only numbers and addresses.
+const stackEntryOf = (item: TupleItem): StackEntry => {
+  switch (item.type) {
+    case 'int':
+      return { type: 'num', value: item.value < 0n ? `-0x${(-item.value).toString(16)}` : `0x${item.value.toString(16)}` };
+    case 'slice':
+    case 'cell':
+      return { type: item.type, value: item.cell.toBoc().toString('base64') };
+    case 'null':
+      return { type: 'null' };
+    default:
+      throw new Error(`The getter provider sends no ${item.type} argument`);
+  }
+};
+
+/**
+ * A contract provider for a generated wrapper that runs each getter through the TON HTTP API.
+ *
+ * @param api - The TON HTTP API client.
+ * @param address - The contract address.
+ * @returns The provider. A getter with a non-zero exit code throws. Each other provider method throws.
+ */
+export const getterProvider = (api: TonApi, address: string): ContractProvider => ({
   get: async (name, args) => {
-    if (typeof name !== 'string' || args.length > 0) {
-      throw new Error('The getter provider runs only get methods with a name and no arguments');
+    if (typeof name !== 'string') {
+      throw new Error('The getter provider runs only get methods with a name');
     }
 
-    const { exitCode, stack } = await api.runGetMethod(address, name, []);
+    const { exitCode, stack } = await api.runGetMethod(address, name, args.map(stackEntryOf));
     if (exitCode !== 0) {
       throw new Error(`${name}() of ${address} failed with exit code ${exitCode}`);
     }

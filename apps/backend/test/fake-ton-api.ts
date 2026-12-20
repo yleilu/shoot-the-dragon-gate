@@ -77,6 +77,10 @@ const forwardParam = ({ forward }: FeePrices): string =>
 
 const num = (value: bigint): StackEntry => ({ type: 'num', value: `0x${value.toString(16)}` });
 
+// The key of a get method result: the method name, and the arguments when the result has them.
+const methodKey = (method: string, args?: readonly StackEntry[]): string =>
+  args === undefined ? method : `${method}(${JSON.stringify(args)})`;
+
 const transactionJson = (transaction: FakeTransaction): Record<string, unknown> => ({
   account: transaction.account,
   hash: transaction.hash,
@@ -114,7 +118,7 @@ export class FakeTonApi {
   readonly requests: FakeRequest[] = [];
   readonly accounts = new Map<string, FakeAccount>();
   readonly transactions: FakeTransaction[] = [];
-  /** The get methods of each address: address, then method name, then the result stack. */
+  /** The get methods of each address: address, then the method key (see `methodKey`), then the result stack. */
   readonly getMethods = new Map<string, Map<string, readonly StackEntry[]>>();
   readonly seqnos = new Map<string, number>();
   readonly jettonBalances = new Map<string, bigint>();
@@ -189,10 +193,13 @@ export class FakeTonApi {
     await turn;
   }
 
-  /** Sets the result of one get method of an address. */
-  setGetMethod(address: string, method: string, stack: readonly StackEntry[]): void {
+  /**
+   * Sets the result of one get method of an address. With `args`, the result serves only a call with
+   * these arguments. Else it serves each call of the method that has no result for its own arguments.
+   */
+  setGetMethod(address: string, method: string, stack: readonly StackEntry[], args?: readonly StackEntry[]): void {
     const methods = this.getMethods.get(address) ?? new Map<string, readonly StackEntry[]>();
-    methods.set(method, stack);
+    methods.set(methodKey(method, args), stack);
     this.getMethods.set(address, methods);
   }
 
@@ -281,13 +288,18 @@ export class FakeTonApi {
         return this.refuseWithoutKey(request) ?? HttpResponse.json({ transactions: found.map(transactionJson) });
       }),
       http.post(`${V3}/runGetMethod`, async ({ request }) => {
-        const { address, method } = (await request.clone().json()) as { address: string; method: string };
+        const { address, method, stack: args } = (await request.clone().json()) as {
+          address: string;
+          method: string;
+          stack: readonly StackEntry[];
+        };
         const refused = this.refuseWithoutKey(request, address);
         if (refused !== null) {
           return refused;
         }
 
-        const stack = this.getMethods.get(address)?.get(method);
+        const methods = this.getMethods.get(address);
+        const stack = methods === undefined ? undefined : (methods.get(methodKey(method, args)) ?? methods.get(method));
 
         return HttpResponse.json(
           stack === undefined ? { gas_used: 0, exit_code: 11, stack: [] } : { gas_used: 0, exit_code: 0, stack }

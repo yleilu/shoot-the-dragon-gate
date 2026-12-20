@@ -1,9 +1,14 @@
 // The first import: it sets `globalThis.window` before a TON library loads.
 import './window';
 import { Address } from '@ton/core';
-import type { HelloMessage, StateMessage } from '@stdg/backend-api';
+import type { HelloMessage, RelayResponse, StateMessage } from '@stdg/backend-api';
+import { LobbyTableCache } from './lobby-tables';
 import { isNotReady, readFeePrices, readTableVersion } from './reads';
-import { tonApiOf } from './ton-api';
+import { relayBoc } from './relay';
+import { TonApiError, tonApiOf } from './ton-api';
+import type { KnownOpenTables } from './lobby-tables';
+import type { RelayDeps } from './relay';
+import type { TableObject } from './table-object';
 import type { TonApi } from './ton-api';
 import { BACKEND_VERSION } from './version';
 
@@ -18,6 +23,15 @@ const READ_FAILED_CLOSE = { code: 4001, reason: 'readFailed' } as const;
 const HELLO: HelloMessage = { kind: 'hello', version: BACKEND_VERSION };
 const CONSOLE_OBJECT_NAME = 'console';
 const TABLE_PATH = /^\/tables\/([^/]+)$/;
+const RELAY_PATH = '/relay';
+
+// WIP not final: docs/specs/architecture.md Player message relay step 5, tracked in M4 — no known TableOpened events before the console object
+const NO_KNOWN_OPEN_TABLES: KnownOpenTables = { has: async () => false };
+// WIP end: docs/specs/architecture.md Player message relay step 5
+
+// The caches of the relay live as long as the isolate. A new isolate checks each target and each
+// wallet again, with the same result.
+let relayCaches: Pick<RelayDeps, 'lobbyTables' | 'v5r1Wallets' | 'jettonWallets'> | null = null;
 
 const rawAddressOf = (text: string): string | null => {
   try {
@@ -74,9 +88,54 @@ const tableSocket = async (request: Request, env: Env, addressText: string): Pro
   return env.TABLES.getByName(address).fetch(request);
 };
 
+const relayDepsOf = (env: Env): RelayDeps => {
+  const lobby = Address.parse(env.LOBBY_ADDRESS);
+  if (relayCaches === null) {
+    relayCaches = { lobbyTables: new LobbyTableCache(lobby), v5r1Wallets: new Set(), jettonWallets: new Map() };
+  }
+
+  return {
+    ...relayCaches,
+    api: tonApiOf(env),
+    lobby,
+    jettonMaster: Address.parse(env.JETTON_MASTER_ADDRESS),
+    knownOpenTables: NO_KNOWN_OPEN_TABLES,
+    // The generated type of a binding to a class of this Worker is `DurableObjectNamespace<undefined>`,
+    // so the class type comes from this cast.
+    tables: env.TABLES as unknown as DurableObjectNamespace<TableObject>
+  };
+};
+
+const relayAnswer = (response: RelayResponse, status: number): Response => Response.json(response, { status });
+
+// The player message relay (architecture.md, *Player message relay*). A refused BOC gets 400, and a
+// failed request to the TON HTTP API gets 502. In each case the browser gets the error.
+const relay = async (request: Request, env: Env): Promise<Response> => {
+  const body: unknown = await request.json().catch(() => null);
+  if (typeof body !== 'object' || body === null || !('boc' in body) || typeof body.boc !== 'string') {
+    return relayAnswer({ ok: false, error: 'expected a JSON body with a base64 BOC' }, 400);
+  }
+
+  try {
+    const response = await relayBoc({ boc: body.boc }, relayDepsOf(env));
+
+    return relayAnswer(response, response.ok ? 200 : 400);
+  } catch (error) {
+    console.error('The relay failed: %o', error);
+
+    return error instanceof TonApiError
+      ? relayAnswer({ ok: false, error: 'the TON HTTP API failed' }, 502)
+      : relayAnswer({ ok: false, error: 'the relay failed' }, 500);
+  }
+};
+
 export default {
   async fetch(request, env): Promise<Response> {
     const { pathname } = new URL(request.url);
+    if (request.method === 'POST' && pathname === RELAY_PATH) {
+      return relay(request, env);
+    }
+
     const tableMatch = TABLE_PATH.exec(pathname);
     const isTable = request.method === 'GET' && tableMatch !== null;
     const isConsole = request.method === 'GET' && pathname === '/console';

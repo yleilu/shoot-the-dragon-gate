@@ -1,5 +1,6 @@
 import { minTon } from '@stdg/contracts-ts/src/fees';
 import { DurableObject } from 'cloudflare:workers';
+import { RelayedSearch } from './chain-search';
 import { nowMs } from './clock';
 import { FeePriceCache, feePricesOfMessage } from './fee-prices';
 import { alarmMarginMs } from './latency';
@@ -18,6 +19,7 @@ import { BACKEND_VERSION } from './version';
 import { maintainerWalletOf, WALLET_OBJECT_NAME } from './wallet-object';
 import type { Address } from '@ton/core';
 import type { HelloMessage, MaintainerField, StateMessage } from '@stdg/backend-api';
+import type { RelayedMessage } from './chain-search';
 import type { TableCopy } from './table-fold';
 import type { DeadlineRetry, FailedTimeout, FailedTimeouts, LastTimeout, StoredMarker } from './timeout-schedule';
 import type { TonApi } from './ton-api';
@@ -62,12 +64,14 @@ const maintainerFieldOf = (
 export class TableObject extends DurableObject<Env> {
   private readonly api: TonApi;
   private readonly feePrices: FeePriceCache;
+  private readonly relayed: RelayedSearch;
   private maintainerAddress: Address | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.api = tonApiOf(env);
     this.feePrices = new FeePriceCache(ctx.storage, this.api);
+    this.relayed = new RelayedSearch(ctx.storage, this.api);
   }
 
   private get address(): string {
@@ -101,16 +105,20 @@ export class TableObject extends DurableObject<Env> {
   }
 
   /**
-   * Wakes the table object for one read of the chain.
+   * Wakes the table object. With a relayed message, the table object looks for its transaction every
+   * 3 s, then reads the chain one time (architecture.md, *Chain reads*, time 2). With null, it reads
+   * the chain one time now.
    *
    * @param message - The hash and the expiry time of a relayed message, or null for one read only.
    */
-  async wake(message: { readonly hash: string; readonly expiresAt: number } | null): Promise<void> {
-    // WIP not final: docs/specs/architecture.md Chain reads time 2, tracked in M4 — no search every 3 s for the relayed message yet
-    void message;
-    await this.refresh();
+  async wake(message: RelayedMessage | null): Promise<void> {
+    if (message === null) {
+      await this.refresh();
+    } else {
+      await this.relayed.add(message, nowMs());
+    }
+
     await this.scheduleAlarm();
-    // WIP end: docs/specs/architecture.md Chain reads time 2
   }
 
   /**
@@ -119,6 +127,11 @@ export class TableObject extends DurableObject<Env> {
    * sends a Timeout, and workerd runs one alarm at a time, so two Timeouts never start together.
    */
   override async alarm(): Promise<void> {
+    const now = nowMs();
+    if (await this.relayed.run(now)) {
+      await this.alarmRead(now);
+    }
+
     const marker = await this.ctx.storage.get<StoredMarker>(MARKER_KEY);
     if (marker === undefined) {
       await this.runSchedule();
@@ -438,8 +451,13 @@ export class TableObject extends DurableObject<Env> {
   }
 
   private async scheduleAlarm(): Promise<void> {
-    const [marker, checkAt] = await Promise.all([this.ctx.storage.get<StoredMarker>(MARKER_KEY), this.deadlineCheck()]);
-    const alarm = nextAlarmAt({ now: nowMs(), browsers: this.ctx.getWebSockets().length, deadlineCheckAt: checkAt, marker });
+    const [marker, checkAt, searchAt] = await Promise.all([
+      this.ctx.storage.get<StoredMarker>(MARKER_KEY),
+      this.deadlineCheck(),
+      this.relayed.nextAt()
+    ]);
+    const next = nextAlarmAt({ now: nowMs(), browsers: this.ctx.getWebSockets().length, deadlineCheckAt: checkAt, marker });
+    const alarm = next === null || searchAt === null ? (next ?? searchAt) : Math.min(next, searchAt);
     if (alarm === null) {
       await this.ctx.storage.deleteAlarm();
     } else {

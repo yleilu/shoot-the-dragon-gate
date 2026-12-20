@@ -45,7 +45,3 @@ The M4 specs change the interface of GameLobby and GameTable. This PRD holds the
 ## Supersedes
 
 - M3 §Exit criteria item 3 → the two `demo.md` criteria of simulated mode for the lobby table list from the getters and for the doubled gas prices are P1 work, not M3 work. Why: these criteria test the new contract interface, and the work of the contract changes goes into one PRD that runs first.
-
-## Open questions
-
-- Can an Acton test change the gas prices of the fee config of the emulator? The criterion of `contracts/table.md` that doubles the gas prices needs it. When Acton cannot do it, R10 item 1 cannot pass for that criterion.

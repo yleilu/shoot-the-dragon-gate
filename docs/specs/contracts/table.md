@@ -537,4 +537,3 @@ The README has a heading `## Known risks`. The text under that heading states th
 
 - When the gate ranks differ, must a Shoot with a choice fail, or does the table ignore the choice? This spec ignores it. `gameplay/round.md` does not set it.
 - Can Tolk 1.5 load one reference of the root cell with `lazy` and save it with no rewrite of the other two? The storage layout assumes it.
-- Can an Acton test change the gas prices of the fee config of the emulator? The acceptance criterion of the fee prices needs it.

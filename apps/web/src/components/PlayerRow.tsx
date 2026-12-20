@@ -30,10 +30,12 @@ interface PlayerRowProps {
 
 // demo.md *Reaction layout*: the result area has the same place and the same width in each row, so
 // a reaction of any length moves no other part of the row. The parts align at the top of the row, so
-// a taller reaction makes the row taller and moves no part down. The padding puts the first line of
-// the reaction level with the text of the buttons. The left part of the row wraps when it has no
-// room, and the right part keeps its place.
-const RESULT_AREA = 'w-[220px] pt-2';
+// a taller reaction makes the row taller and moves no part down. The controls are in a band of
+// CONTROL_BAND, the height of the name and the address, so they share one centre line with the
+// avatar. The padding puts the first line of the reaction on that centre line too. The left part of
+// the row wraps when it has no room, and the right part keeps its place.
+const CONTROL_BAND = 'flex h-9 items-center gap-3.5';
+const RESULT_AREA = 'w-[220px] pt-2.5';
 
 const POPOVER_ACTIONS: ReadonlySet<string> = new Set(['Deposit', 'Withdraw']);
 
@@ -101,41 +103,43 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse }:
         {seat !== null && table.skipMarks.has(name) ? <SkipMark needed={table.config.blind - balance} /> : null}
       </div>
       <div className="flex shrink-0 items-start gap-3.5">
-        <BalancePopover
-          testId={`wallet-balance-${name}`}
-          label="wallet"
-          balance={dgs}
-          action="Deposit"
-          reaction={popoverReaction('Deposit')}
-          onSend={(amount) => run({ action: 'Deposit', amount }, () => chain.deposit(name, table.address, amount))}
-          onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Deposit' }, reaction: refused })}
-        />
-        <BalancePopover
-          testId={`table-balance-${name}`}
-          label="balance"
-          balance={balance}
-          action="Withdraw"
-          reaction={popoverReaction('Withdraw')}
-          onSend={(amount) => run({ action: 'Withdraw', amount }, () => chain.withdraw(name, table.address, amount))}
-          onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Withdraw' }, reaction: refused })}
-        />
-        <div className="flex gap-1.5">
-          <Button variant="outline" size="sm" onClick={() => run({ action: 'Join' }, () => chain.join(name, table.address))}>
-            Join
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => run({ action: 'Leave' }, () => chain.leave(name, table.address))}>
-            Leave
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => run({ action: 'Shoot', bet }, () => chain.shoot(name, table.address, bet, equalGates ? choice : null))}
-          >
-            Shoot
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => run({ action: 'Pass' }, () => chain.pass(name, table.address))}>
-            Pass
-          </Button>
+        <div className={CONTROL_BAND}>
+          <BalancePopover
+            testId={`wallet-balance-${name}`}
+            label="wallet"
+            balance={dgs}
+            action="Deposit"
+            reaction={popoverReaction('Deposit')}
+            onSend={(amount) => run({ action: 'Deposit', amount }, () => chain.deposit(name, table.address, amount))}
+            onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Deposit' }, reaction: refused })}
+          />
+          <BalancePopover
+            testId={`table-balance-${name}`}
+            label="balance"
+            balance={balance}
+            action="Withdraw"
+            reaction={popoverReaction('Withdraw')}
+            onSend={(amount) => run({ action: 'Withdraw', amount }, () => chain.withdraw(name, table.address, amount))}
+            onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Withdraw' }, reaction: refused })}
+          />
+          <div className="flex gap-1.5">
+            <Button variant="outline" size="sm" onClick={() => run({ action: 'Join' }, () => chain.join(name, table.address))}>
+              Join
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => run({ action: 'Leave' }, () => chain.leave(name, table.address))}>
+              Leave
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => run({ action: 'Shoot', bet }, () => chain.shoot(name, table.address, bet, equalGates ? choice : null))}
+            >
+              Shoot
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => run({ action: 'Pass' }, () => chain.pass(name, table.address))}>
+              Pass
+            </Button>
+          </div>
         </div>
         <ReactionLines
           reaction={reaction === null ? null : reaction.reaction}

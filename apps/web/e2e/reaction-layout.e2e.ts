@@ -84,6 +84,11 @@ test('demo#8 a long refusal and balances of different lengths move no part of th
   for (const other of ['Bob', 'Alice', 'Carol', 'Erin']) {
     expect(await columnsOf(page, other), other).toEqual(dave);
   }
+  // In a row with no reaction, the avatar and the buttons share one centre line.
+  const centre = ({ y, height }: Box): number => y + height / 2;
+  const bob = await rowPartsOf(page, 'Bob');
+  expect(centre(bob.avatar)).toBe(centre(bob.Join));
+  expect(centre(bob.wallet)).toBe(centre(bob.Join));
 
   const row = await boxOf(playerRow(page, 'Dave'));
   const lines = await Promise.all(['row-result-Dave', 'row-result-Dave-why', 'row-result-Dave-fix'].map((id) => boxOf(page.getByTestId(id))));

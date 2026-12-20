@@ -27,7 +27,11 @@ This spec sets how the GameLobby contract opens GameTable contracts.
 - **Opener:** the sender of the message that asks the lobby to open a table.
 - **Funds:** the TON value of the message of the opener, less the fees that the lobby and the deploy spent.
 - **Table index:** a whole number that the lobby gives to each table that it opens. The lobby keeps a counter `nextTableIndex` in its storage. The counter starts at 0.
-- **Open minimum:** the least TON that an open message must carry. The lobby computes it at run time with the method of `contracts/table.md`, *Gas and fees*: the gas fee of the lobby step and the forward fee of the deploy message, at the current fee prices, plus the minimum TON of an `InitTable`, times the safety factor 1.5. The lobby step removes up to 4 expired pending opens and sends the deploy message. So the open minimum covers the deploy of a table and its first messages.
+- **Open minimum:** the least TON that an open message must carry. The lobby computes it at run time with the method of `contracts/table.md`, *Gas and fees*. It is the sum of two parts:
+  1. The gas fee of the lobby step and the forward fee of the deploy message, at the current fee prices, times the safety factor 1.5. The lobby computes the gas fee from `GAS_OPEN_TABLE` and the forward fee from `DEPLOY_MESSAGE_BITS` and `DEPLOY_MESSAGE_CELLS`.
+  2. The minimum TON of an `InitTable`. It already includes the safety factor 1.5, so the lobby does not multiply it again.
+
+  The lobby step removes up to 4 expired pending opens and sends the deploy message. So the open minimum covers the deploy of a table and its first messages.
 - **Pending open:** a record that the lobby keeps from the open of a table until a bounce uses it or it expires. It holds the opener, the `queryId` of the open message, the table index and the time of the open. The lobby stores it in the map `pendingOpens`, under the table address.
 - **Open order:** a map `openOrder: map<uint64, address>` in the lobby storage. Its key is the table index. Its value is the table address of a pending open. A pending open has one entry in `pendingOpens` and one entry in `openOrder`.
 - **Open bounce window:** 86400 seconds. A pending open that is older than this window expires.

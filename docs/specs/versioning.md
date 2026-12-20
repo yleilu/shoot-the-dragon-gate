@@ -31,7 +31,7 @@ This spec sets how the contracts, the backend and the web client carry a version
 
 - **Component:** the contracts, the backend or the web client. The contracts are one component.
 - **Contract interface:** the messages, the getters and the events of a production contract (GameLobby and GameTable). The ABI that the Acton build writes for a contract describes its contract interface.
-- **Backend API:** each request and each message that the backend accepts from the web client or sends to it.
+- **Backend API:** each request and each message that the backend accepts from the web client or sends to it. This includes the requests to the relay, the state messages and the console messages (`architecture.md`).
 - **Release:** one set of builds and deploys that carries one version. A git tag marks each release.
 - **Out of date:** a table whose contract MAJOR.MINOR is not equal to the MAJOR.MINOR of the backend.
 - **Upkeep interface:** the part of the contract interface of GameTable that the backend uses to send a Timeout and to find an out-of-date table: the Timeout message, the upkeep getter, the upkeep event and the version getter `get_version`. The upkeep getter and the upkeep event give the player on turn, the turn deadline and the round id. The version getter gives MAJOR, MINOR and PATCH. `contracts/table.md` sets their names and fields.
@@ -104,7 +104,7 @@ Serves intent 3 and principle 9.
 
 Serves intent 3.
 
-1. The web client reads the version of the backend from the first message of the WebSocket.
+1. The web client reads the version of the backend from the first message of each WebSocket: the WebSocket of each table and the console channel.
 2. The web client reads the version of the table through the getter.
 3. When a MAJOR.MINOR value is not equal to the MAJOR.MINOR of the web client, the web client reports the mismatch to the player. It sends no message for the player to that table.
 
@@ -117,7 +117,7 @@ Serves intents 2, 3 and 4.
 - CI computes one hash of the layout of the upkeep interface, from the ABI of GameTable. The hash covers the Timeout message, the upkeep getter, the upkeep event and the version getter.
 - `version.json` stores each hash together with the version.
 
-The file `version.json` is at the root of the repo. It has two fields. The field `version` holds MAJOR.MINOR.PATCH. The field `hashes` holds one hash for each of the keys `GameLobby`, `GameTable` and `upkeep`. The key `upkeep` is the hash of the layout of the upkeep interface.
+The file `version.json` is at the root of the repo. It has two fields. The field `version` holds MAJOR.MINOR.PATCH. The field `hashes` holds one hash for each of the keys `GameLobby`, `GameTable`, `upkeep` and `backend`. The key `upkeep` is the hash of the layout of the upkeep interface. The key `backend` is the hash of the backend API schema.
 
 The ABI of GameTable holds each part of the upkeep layout. The ABI lists the emitted events, and it gives the return type of each getter as a type index. So CI builds the layout from the ABI of GameTable alone. The layout holds these parts:
 

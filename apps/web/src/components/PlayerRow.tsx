@@ -28,6 +28,11 @@ interface PlayerRowProps {
   readonly onRefuse: (reaction: RowReaction) => void;
 }
 
+// demo.md *Reaction layout*: the result area has the same place and the same width in each row, so
+// a reaction of any length moves no other part of the row. At a page width of 1280 px, a seated row
+// with this width keeps its name and its blind tag on one line.
+const RESULT_AREA = 'w-[220px]';
+
 const POPOVER_ACTIONS: ReadonlySet<string> = new Set(['Deposit', 'Withdraw']);
 
 /**
@@ -67,73 +72,76 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse }:
     <div
       data-testid={seat === null ? `bench-row-${name}` : `seated-row-${name}`}
       className={cn(
-        'flex flex-wrap items-center gap-3.5 rounded-lg border px-4 py-2.5',
+        'flex items-center gap-3.5 rounded-lg border px-4 py-2.5',
         seat === null ? 'border-dashed' : 'bg-card',
         onTurn && 'border-[var(--acc-line)]',
       )}
     >
-      <span className="w-[18px] font-mono text-[13px] text-muted-foreground">{place === null ? '' : place}</span>
-      <div
-        aria-hidden="true"
-        className="flex size-8 items-center justify-center rounded-md bg-[#d4d4d8] text-sm font-bold text-[#18181b]"
-      >
-        {name.slice(0, 1)}
-      </div>
-      <div className="flex min-w-[120px] flex-col">
-        <span className="text-sm font-semibold">{name}</span>
-        <span className="max-w-40 truncate font-mono text-xs text-muted-foreground" title={address}>
-          {address}
-        </span>
-      </div>
-      {seat === null ? null : (
-        <span className="rounded-md bg-[#222226] px-2 py-0.5 text-xs text-muted-foreground">
-          blind {seat.paid ? 'paid' : 'due'} · Timeouts <span className="font-mono">{seat.timeoutCount}</span>
-        </span>
-      )}
-      {seat !== null && table.skipMarks.has(name) ? <SkipMark needed={table.config.blind - balance} /> : null}
-      <div className="flex-auto" />
-      <BalancePopover
-        testId={`wallet-balance-${name}`}
-        label="wallet"
-        balance={dgs}
-        action="Deposit"
-        reaction={popoverReaction('Deposit')}
-        onSend={(amount) => run({ action: 'Deposit', amount }, () => chain.deposit(name, table.address, amount))}
-        onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Deposit' }, reaction: refused })}
-      />
-      <BalancePopover
-        testId={`table-balance-${name}`}
-        label="balance"
-        balance={balance}
-        action="Withdraw"
-        reaction={popoverReaction('Withdraw')}
-        onSend={(amount) => run({ action: 'Withdraw', amount }, () => chain.withdraw(name, table.address, amount))}
-        onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Withdraw' }, reaction: refused })}
-      />
-      <div className="flex gap-1.5">
-        <Button variant="outline" size="sm" onClick={() => run({ action: 'Join' }, () => chain.join(name, table.address))}>
-          Join
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => run({ action: 'Leave' }, () => chain.leave(name, table.address))}>
-          Leave
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => run({ action: 'Shoot', bet }, () => chain.shoot(name, table.address, bet, equalGates ? choice : null))}
+      <div className="flex min-w-0 flex-auto flex-wrap items-center gap-3.5">
+        <span className="w-[18px] font-mono text-[13px] text-muted-foreground">{place === null ? '' : place}</span>
+        <div
+          aria-hidden="true"
+          className="flex size-8 items-center justify-center rounded-md bg-[#d4d4d8] text-sm font-bold text-[#18181b]"
         >
-          Shoot
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => run({ action: 'Pass' }, () => chain.pass(name, table.address))}>
-          Pass
-        </Button>
+          {name.slice(0, 1)}
+        </div>
+        <div className="flex min-w-[120px] flex-col">
+          <span className="text-sm font-semibold">{name}</span>
+          <span className="max-w-40 truncate font-mono text-xs text-muted-foreground" title={address}>
+            {address}
+          </span>
+        </div>
+        {seat === null ? null : (
+          <span className="rounded-md bg-[#222226] px-2 py-0.5 text-xs text-muted-foreground">
+            blind {seat.paid ? 'paid' : 'due'} · Timeouts <span className="font-mono">{seat.timeoutCount}</span>
+          </span>
+        )}
+        {seat !== null && table.skipMarks.has(name) ? <SkipMark needed={table.config.blind - balance} /> : null}
       </div>
-      <ReactionLines
-        reaction={reaction === null ? null : reaction.reaction}
-        testId={`row-result-${name}`}
-        compact={reaction !== null && POPOVER_ACTIONS.has(reaction.input.action)}
-        className="max-w-[360px] min-w-[120px]"
-      />
+      <div className="flex shrink-0 items-center gap-3.5">
+        <BalancePopover
+          testId={`wallet-balance-${name}`}
+          label="wallet"
+          balance={dgs}
+          action="Deposit"
+          reaction={popoverReaction('Deposit')}
+          onSend={(amount) => run({ action: 'Deposit', amount }, () => chain.deposit(name, table.address, amount))}
+          onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Deposit' }, reaction: refused })}
+        />
+        <BalancePopover
+          testId={`table-balance-${name}`}
+          label="balance"
+          balance={balance}
+          action="Withdraw"
+          reaction={popoverReaction('Withdraw')}
+          onSend={(amount) => run({ action: 'Withdraw', amount }, () => chain.withdraw(name, table.address, amount))}
+          onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Withdraw' }, reaction: refused })}
+        />
+        <div className="flex gap-1.5">
+          <Button variant="outline" size="sm" onClick={() => run({ action: 'Join' }, () => chain.join(name, table.address))}>
+            Join
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => run({ action: 'Leave' }, () => chain.leave(name, table.address))}>
+            Leave
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => run({ action: 'Shoot', bet }, () => chain.shoot(name, table.address, bet, equalGates ? choice : null))}
+          >
+            Shoot
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => run({ action: 'Pass' }, () => chain.pass(name, table.address))}>
+            Pass
+          </Button>
+        </div>
+        <ReactionLines
+          reaction={reaction === null ? null : reaction.reaction}
+          testId={`row-result-${name}`}
+          compact={reaction !== null && POPOVER_ACTIONS.has(reaction.input.action)}
+          className={RESULT_AREA}
+        />
+      </div>
     </div>
   );
 };

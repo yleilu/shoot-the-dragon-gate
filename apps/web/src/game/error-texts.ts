@@ -23,7 +23,7 @@ export const ERROR_TEXTS: readonly ErrorText[] = [
   {
     code: '-1',
     name: 'VersionMismatch',
-    why: 'The table has version <tableVersion>. The console has version <consoleVersion>. The console sends no message to a table with a different MAJOR.MINOR.',
+    why: 'The table has version <tableVersion>. The console has version <consoleVersion>. The console sends no action of a player wallet to a table with a different MAJOR.MINOR.',
     fix: 'Use a table of version <consoleVersion>. Or use a console build of version <tableVersion> for this table.',
   },
   {

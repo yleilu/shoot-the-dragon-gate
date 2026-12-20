@@ -179,7 +179,7 @@ describe('tableActionReaction', () => {
     expect(tableActionReaction(result, { player: 'Alice', action: 'Join' }, createSnapshot(), TABLE)).toEqual({
       kind: 'refused',
       head: '-1 VersionMismatch',
-      why: 'Why: The table has version 0.2. The console has version 0.1. The console sends no message to a table with a different MAJOR.MINOR.',
+      why: 'Why: The table has version 0.2. The console has version 0.1. The console sends no action of a player wallet to a table with a different MAJOR.MINOR.',
       fix: 'Fix: Use a table of version 0.1. Or use a console build of version 0.2 for this table.',
     });
   });

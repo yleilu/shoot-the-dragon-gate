@@ -220,7 +220,7 @@ test('demo#8 case 41: a Join to a table with another MINOR gets -1, sends nothin
 
   await expectRowRefusal(page, 'Alice', 'Join', {
     code: '-1 VersionMismatch',
-    why: `The table has version ${tableVersion}. The console has version ${consoleVersion}. The console sends no message to a table with a different MAJOR.MINOR.`,
+    why: `The table has version ${tableVersion}. The console has version ${consoleVersion}. The console sends no action of a player wallet to a table with a different MAJOR.MINOR.`,
     fix: `Use a table of version ${consoleVersion}. Or use a console build of version ${tableVersion} for this table.`,
   });
   expect((await messageLog(page)).length).toBe(sent);

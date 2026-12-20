@@ -19,15 +19,15 @@ The backend sends each Timeout on testnet with no human step, and the console pl
 1. Create `apps/backend` on Cloudflare Workers: the Durable Objects, the wallet object, the Timeout from an alarm, and the WebSocket push.
 2. Deploy to testnet.
 3. Create testnet mode of the console.
-4. *(proposed)* Create the console object and the console channel of the backend (`architecture.md`, *Console object*).
-5. *(proposed)* Create the relay check of the player message relay: the target must be a table that GameLobby deployed (`architecture.md`, *Player message relay*).
-6. *(proposed)* Keep the requests of the backend to the TON HTTP API at the request rate of `architecture.md`, *TON HTTP API*, *Request rate*.
-7. *(proposed)* Send the state message with only the per-table values in its maintainer field (`architecture.md`, *State message*).
-8. *(proposed)* Stop the Timeouts of a round after 3 failed Timeouts, and report the state "Timeout failing" in the backend and the console (`architecture.md`, *Timeout scheduling*. `demo.md`, *Maintainer status*).
-9. *(proposed)* Show the reaction `C8 OpenNoReply` in the console when an open gets no result before its expiry time, with misuse case 42 (`demo.md`, *Open a table form*, *Reactions*, *Misuse cases*).
-10. *(proposed)* Show the table state "not ready" for a table whose version is 0.0.0, in the backend and the console (`versioning.md`, *Checks of the backend*, *Checks of the web client*. `demo.md`, *Table not ready*).
-11. *(proposed)* Add the key `backend` to `version.json`, and make the CI check compute the hash of the backend API schema (`versioning.md`, *CI check*).
-12. *(proposed)* Create the README text-search tests of the Known risks items for the maintainer, the storage fee, the wallet discovery, and `localStorage` with `TON Connect` (`architecture.md`, `contracts/table.md`, `contracts/jetton.md` and `demo.md`, *Acceptance criteria*).
+4. Create the console object and the console channel of the backend (`architecture.md`, *Console object*).
+5. Create the relay check of the player message relay: the target must be a table that GameLobby deployed (`architecture.md`, *Player message relay*).
+6. Keep the requests of the backend to the TON HTTP API at the request rate of `architecture.md`, *TON HTTP API*, *Request rate*.
+7. Send the state message with only the per-table values in its maintainer field (`architecture.md`, *State message*).
+8. Stop the Timeouts of a round after 3 failed Timeouts, and report the state "Timeout failing" in the backend and the console (`architecture.md`, *Timeout scheduling*. `demo.md`, *Maintainer status*).
+9. Show the reaction `C8 OpenNoReply` in the console when an open gets no result before its expiry time, with misuse case 42 (`demo.md`, *Open a table form*, *Reactions*, *Misuse cases*).
+10. Show the table state "not ready" for a table whose version is 0.0.0, in the backend and the console (`versioning.md`, *Checks of the backend*, *Checks of the web client*. `demo.md`, *Table not ready*).
+11. Add the key `backend` to `version.json`, and make the CI check compute the hash of the backend API schema (`versioning.md`, *CI check*).
+12. Create the README text-search tests of the Known risks items for the maintainer, the storage fee, the wallet discovery, and `localStorage` with `TON Connect` (`architecture.md`, `contracts/table.md`, `contracts/jetton.md` and `demo.md`, *Acceptance criteria*).
 
 ## Exit criteria
 

@@ -5,7 +5,7 @@ tags:
   - milestone
   - shoot-the-dragon-gate
 type: milestone
-status: planned
+status: done
 ---
 
 # M3 — Test console on the simulated chain
@@ -21,9 +21,9 @@ One person plays a full game on one web page, on a simulated chain in the browse
 
 ## Exit criteria
 
-- [ ] An automated browser test, with the network blocked, plays a full game on one page of the console in simulated mode. Two players deposit, join, shoot and pass, and one player leaves and withdraws.
-- [ ] For each intent of `gameplay/round.md` and `gameplay/table-flow.md`, an automated browser test shows the rule on one page in simulated mode, with the next-cards control or the chain time control.
-- [ ] Each acceptance criterion of `demo.md` for simulated mode that names an automated test or a search passes in CI, with no human step.
+- [x] An automated browser test, with the network blocked, plays a full game on one page of the console in simulated mode. Two players deposit, join, shoot and pass, and one player leaves and withdraws.
+- [x] For each intent of `gameplay/round.md` and `gameplay/table-flow.md`, an automated browser test shows the rule on one page in simulated mode, with the next-cards control or the chain time control.
+- [ ] Each acceptance criterion of `demo.md` for simulated mode that names an automated test or a search passes in CI, with no human step. — void: the criteria added later belong to P1 and M4
 
 ## Out of scope
 

@@ -214,6 +214,6 @@ docs/
 |---|---|---|
 | [M1](docs/milestones/m1-contract-core.md) | GameTable and TestGameTable play the game rules on the Acton emulator. | Done |
 | [M2](docs/milestones/m2-money-and-lobby.md) | Players deposit and withdraw the jetton, and GameLobby opens tables. | Done |
-| [M3](docs/milestones/m3-test-console.md) | One person plays a full game in the console, on a simulated chain. | In progress |
+| [M3](docs/milestones/m3-test-console.md) | One person plays a full game in the console, on a simulated chain. | Done |
 | [M4](docs/milestones/m4-backend-and-testnet.md) | A backend sends each Timeout on testnet, and the console plays on testnet. | Planned |
 | [M5](docs/milestones/m5-readme-and-release.md) | The README states each known risk, and the release `v0.1.0` passes CI. | Planned |

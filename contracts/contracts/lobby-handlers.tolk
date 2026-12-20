@@ -18,8 +18,8 @@ enum LobbyError {
 
 // The lobby step of an open (contracts/lobby.md, Terms, Open minimum): it removes 4 expired pending
 // opens and sends the deploy message.
-// worst path 26722 gas (tests/lobby.test.tolk), Acton 1.2.1
-const GAS_OPEN_TABLE: int = 27000
+// worst path with 256 pending opens: up to 70147 gas (tests/lobby.test.tolk), Acton 1.2.1
+const GAS_OPEN_TABLE: int = 71000
 // The bits and the cells of the deploy message with the state init and InitTable, less its root
 // cell, as the forward fee counts them. Measured 55793 bits and 112 cells (tests/lobby.test.tolk),
 // Acton 1.2.1.

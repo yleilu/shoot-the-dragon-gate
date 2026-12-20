@@ -27,8 +27,8 @@ const GAS_PASS: int = 529000
 // worst path 512896 gas (tests/table-fees-gas.test.tolk), Acton 1.2.1: 290896 on TestGameTable
 // plus 12 random draws
 const GAS_TIMEOUT: int = 513000
-// worst path 38389 gas (tests/jetton.test.tolk), Acton 1.2.1
-const GAS_WITHDRAW: int = 39000
+// worst path with 256 withdraws in flight: up to 57689 gas (tests/jetton.test.tolk), Acton 1.2.1
+const GAS_WITHDRAW: int = 58000
 // The init step of contracts/jetton.md, InitTable TON.
 // worst path 25558 gas (tests/table-fees-jetton.test.tolk), Acton 1.2.1
 const GAS_INIT_TABLE: int = 26000
@@ -40,8 +40,8 @@ const GAS_MASTER_STEP: int = 4000
 const GAS_REPLY_STEP: int = 20000
 // The ready step of the lobby. GameTable computes the InitTable minimum, so this constant of
 // GameLobby is here.
-// worst path 9678 gas (tests/table-fees-jetton.test.tolk), Acton 1.2.1
-const GAS_READY_STEP: int = 10000
+// worst path with 256 pending opens: up to 16703 gas (tests/lobby.test.tolk), Acton 1.2.1
+const GAS_READY_STEP: int = 17000
 
 // The gas of the later steps of a Withdraw (contracts/jetton.md, Withdraw TON).
 // worst path 6327 gas (tests/jetton.test.tolk), Acton 1.2.1

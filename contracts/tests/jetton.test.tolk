@@ -157,13 +157,24 @@ get fun `test jetton#1 DEPOSIT_FORWARD_TON covers the notification handler of a 
     expect(DEPOSIT_FORWARD_TON >= stepFeesOf(handler)).toBeTrue();
 }
 
-// The worst path of a Withdraw: it also removes 4 withdraws in flight older than the bounce window.
-get fun `test jetton#2 the gas of the Withdraw handler, the table wallet step and the receiver wallet step are each at most their constant`() {
+// No count bounds the withdraws in flight of the bounce window, so the gas test uses a table that
+// holds this count of fresh withdraws in flight. A map step costs more gas for a deeper map.
+const WORST_WITHDRAWS_IN_FLIGHT = 256
+
+// The worst path of a Withdraw, with 256 withdraws in flight: it removes 4 withdraws in flight
+// older than the bounce window and adds one to a map of 256 entries.
+get fun `test jetton#2 the gas of the Withdraw handler with 256 withdraws in flight, the table wallet step and the receiver wallet step are each at most their constant`() {
     val table = deployTestTable({});
     val start = testing.getNow();
     repeat (4) {
         val old = sendWithdraw(table, player(1).address, TEST_BLIND);
         expect(old).toHaveSuccessfulTx({ to: table.address });
+    }
+    testing.setNow(start + WITHDRAW_BOUNCE_WINDOW / 2);
+    var index = 0;
+    while (index < WORST_WITHDRAWS_IN_FLIGHT) {
+        withdrawUndelivered(table, player(1).address, 1);
+        index += 1;
     }
     testing.setNow(start + WITHDRAW_BOUNCE_WINDOW + 1);
     val walletBefore = jettonBalanceOf(player(1).address);
@@ -177,6 +188,7 @@ get fun `test jetton#2 the gas of the Withdraw handler, the table wallet step an
     // The Withdraw removed the 4 old records, and both jetton steps completed.
     expect(table.getWithdrawsInFlight().exists(3)).toBeFalse();
     expect(table.getWithdrawsInFlight().exists(4)).toBeTrue();
+    expect(table.getWithdrawsInFlight().exists(WORST_WITHDRAWS_IN_FLIGHT + 4)).toBeTrue();
     expect(jettonBalanceOf(player(1).address)).toEqual(walletBefore + TEST_BLIND);
     // The table wallet throws NotEnoughGas at or below calcMinimalTransferAmount (contracts/jetton.md,
     // Withdraw TON). The forward fees of the handler include the forward fee of AskToTransfer.

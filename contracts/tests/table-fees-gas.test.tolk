@@ -42,8 +42,6 @@ get fun `test table#3 a random draw costs at most RANDOM_DRAW_EXTRA_GAS more tha
     expect(walk.gasUsed + RANDOM_FUNCTIONS_GAS <= RANDOM_DRAW_EXTRA_GAS).toBeTrue();
 }
 
-// table#3, the worst path. The message with exactly `minimum` succeeds on TestGameTable, and the
-// table balance after it is not less than before, less the storage fee. So the minimum covers the
 // table#3, the worst path. The message with exactly `minimum` succeeds on TestGameTable. GameTable
 // runs the same path with `draws` random draws, so the gas of TestGameTable plus the extra gas of
 // those draws must not be more than `gas`, the gas constant of the message.

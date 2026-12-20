@@ -18,17 +18,19 @@ import "@jetton/contracts/messages"
 import "@tests/helpers/fee-config"
 import "@tests/helpers/fee-setup"
 import "@tests/helpers/lobby-setup"
+import "@tests/helpers/money-setup"
 import "@tests/helpers/table-setup"
 
 // The minimum after the price rise is more than the minimum before it. A message with the old
 // minimum fails with 1100 and changes nothing. The same message with the new minimum passes.
+// Returns the result of the message with the new minimum.
 fun expectOldMinimumRefused(
     table: TestGameTable,
     from: address,
     body: cell,
     oldMinimum: coins,
     newMinimum: coins,
-) {
+): SendResultList {
     expect(newMinimum > oldMinimum).toBeTrue();
     val before = table.snapshot();
     val low = table.sendAny(from, body, { value: oldMinimum, bounce: true });
@@ -36,6 +38,7 @@ fun expectOldMinimumRefused(
     expect(table.snapshot()).toEqual(before);
     val exact = table.sendAny(from, body, { value: newMinimum, bounce: true });
     expect(exact).toHaveSuccessfulTx({ to: table.address });
+    return exact;
 }
 
 get fun `test table#3 doubling the gas prices raises the minimum TON of Join, and a Join with the old minimum fails with 1100`() {
@@ -77,7 +80,11 @@ get fun `test table#3 doubling the gas prices raises the minimum TON of Withdraw
     scaleFeePrices(2, 1);
     val table = deployTestTable({});
     val body = Withdraw { amount: TEST_BLIND }.toCell();
-    expectOldMinimumRefused(table, player(1).address, body, old, minTonWithdraw());
+    val walletBefore = jettonBalanceOf(player(1).address);
+    val exact = expectOldMinimumRefused(table, player(1).address, body, old, minTonWithdraw());
+    // The new minimum also pays both jetton steps at the doubled prices.
+    expect(exact).toHaveSuccessfulTx<InternalTransferStep>({ to: walletOf(player(1).address) });
+    expect(jettonBalanceOf(player(1).address)).toEqual(walletBefore + TEST_BLIND);
 }
 
 get fun `test table#3 doubling the gas prices raises the minimum TON of InitTable, and an InitTable with the old minimum fails with 1100`() {

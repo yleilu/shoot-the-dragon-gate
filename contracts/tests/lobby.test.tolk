@@ -181,28 +181,51 @@ get fun `test lobby#1 a non-bounceable open message with a bad parameter also re
     expectOpenRefused(params, openMinimum(), false, 1000);
 }
 
-// The worst path of an open: the lobby removes 4 expired pending opens from both maps and deploys
-// the table. Then the table runs InitTable, the jetton master replies, and the table stores its
-// table wallet. The table rejects an InitTable below its minimum, so the open minimum pays the gas
-// and the forward fees of the lobby step, the deploy with the state init included, plus the
-// InitTable minimum, which covers the rest of the chain.
-get fun `test lobby#1 the worst path of the lobby step removes 4 expired pending opens and uses at most GAS_OPEN_TABLE`() {
+// No count bounds the pending opens of the open bounce window, so the gas tests use a lobby that
+// holds this count of fresh pending opens. A map step costs more gas for a deeper map.
+const WORST_PENDING_OPENS = 256
+
+// A lobby with 4 expired pending opens, then `fresh` pending opens inside the open bounce window.
+// The deploy of each open stays undelivered.
+fun lobbyWithPendingOpens(fresh: int): GameLobby {
     val lobby = deployLobby(V010);
     val start = testing.getNow();
     repeat (4) {
         openUndelivered(lobby, opener(), validParams(), openMinimum());
     }
+    testing.setNow(start + OPEN_BOUNCE_WINDOW / 2);
+    var index = 0;
+    while (index < fresh) {
+        openUndelivered(lobby, opener(), validParams(), openMinimum());
+        index += 1;
+    }
     testing.setNow(start + OPEN_BOUNCE_WINDOW + 1);
+    return lobby;
+}
+
+// The worst path of an open, with 256 pending opens: the lobby removes 4 expired pending opens from
+// both maps, adds one to maps of 256 entries and deploys the table. Then the table runs InitTable,
+// the jetton master replies, and the table stores its table wallet. The ready step removes the
+// pending open from maps of 257 entries. The open minimum pays the gas and the forward fees of the
+// lobby step, the deploy with the state init included, plus the InitTable minimum, which covers
+// the rest of the chain.
+get fun `test lobby#1 the worst path of the lobby step and the ready step with 256 pending opens uses at most GAS_OPEN_TABLE and GAS_READY_STEP`() {
+    val lobby = lobbyWithPendingOpens(WORST_PENDING_OPENS);
+    val tableIndex = WORST_PENDING_OPENS + 4;
     val result = openTable(lobby, opener(), validParams(), openMinimum());
-    val table = openedTable(lobby, 4);
+    val table = openedTable(lobby, tableIndex);
     val minter = jettonMinter();
     val open = result.findTransaction<OpenTable>({ to: lobby.address })!;
+    val ready = result.findTransaction<TableReady>({ to: lobby.address })!;
     expect(result).toHaveSuccessfulTx<ResponseWalletAddress>({ to: table.address });
+    expect(result).toHaveSuccessfulTx<TableReady>({ to: lobby.address });
     expect(table.getTableWallet()! == minter.getWalletAddress(table.address)).toBeTrue();
+    expect(tableOpenedEvents(result, lobby.address).size()).toEqual(1);
     // The open removed the 4 expired pending opens, and the TableReady of the table removed its own.
-    expect(countOf(lobby.getPendingOpens())).toEqual(0);
-    expect(countOf(openOrderOf(lobby))).toEqual(0);
+    expect(countOf(lobby.getPendingOpens())).toEqual(WORST_PENDING_OPENS);
+    expect(countOf(openOrderOf(lobby))).toEqual(WORST_PENDING_OPENS);
     expect(open.getUsedGas() <= GAS_OPEN_TABLE).toBeTrue();
+    expect(ready.getUsedGas() <= GAS_READY_STEP).toBeTrue();
     expectMessageSizeAtMost(open, 0, DEPLOY_MESSAGE_BITS, DEPLOY_MESSAGE_CELLS);
     expect(openMinimum() >= stepFeesOf(open) + minTonInitTable()).toBeTrue();
 }

@@ -8,7 +8,15 @@ const HEAD = 'sticky top-0 bg-card px-2 py-1.5 text-left font-medium text-muted-
 const CELL = 'border-t px-2 py-1.5';
 const NUMBER = `${CELL} text-right font-mono`;
 
-const tableState = ({ turn }: TableView): string => (turn === null ? 'no turn' : `${turn.player} on turn`);
+const NOT_READY_CELL = '—';
+
+const tableState = ({ ready, turn }: TableView): string => {
+  if (!ready) {
+    return 'not ready';
+  }
+
+  return turn === null ? 'no turn' : `${turn.player} on turn`;
+};
 
 const TableRow = ({ table }: { readonly table: TableView }): React.JSX.Element => {
   const setRoute = useSetAtom(routeAtom);
@@ -21,14 +29,25 @@ const TableRow = ({ table }: { readonly table: TableView }): React.JSX.Element =
       <td className={`${CELL} max-w-36 truncate font-mono text-xs text-muted-foreground`} title={address}>
         {address}
       </td>
-      <td className={NUMBER}>{formatDgs(config.blind)}</td>
-      <td className={`${CELL} font-mono`}>
-        {seats.length} / {config.maxSeats} <span className="text-muted-foreground">· min {config.minPlayers}</span>
-      </td>
-      <td className={NUMBER}>{config.turnTime} s</td>
-      <td className={NUMBER}>{config.deckCount}</td>
+      {config === null ? (
+        <>
+          <td className={NUMBER}>{NOT_READY_CELL}</td>
+          <td className={`${CELL} font-mono`}>{NOT_READY_CELL}</td>
+          <td className={NUMBER}>{NOT_READY_CELL}</td>
+          <td className={NUMBER}>{NOT_READY_CELL}</td>
+        </>
+      ) : (
+        <>
+          <td className={NUMBER}>{formatDgs(config.blind)}</td>
+          <td className={`${CELL} font-mono`}>
+            {seats.length} / {config.maxSeats} <span className="text-muted-foreground">· min {config.minPlayers}</span>
+          </td>
+          <td className={NUMBER}>{config.turnTime} s</td>
+          <td className={NUMBER}>{config.deckCount}</td>
+        </>
+      )}
       <td className={NUMBER}>{formatDgs(pot)}</td>
-      <td className={`${CELL} ${turn === null ? 'text-muted-foreground' : ''}`}>{tableState(table)}</td>
+      <td data-testid={`table-state-${address}`} className={`${CELL} ${turn === null ? 'text-muted-foreground' : ''}`}>{tableState(table)}</td>
       <td className={`${CELL} text-right`}>
         <Button
           variant="outline"

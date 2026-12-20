@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { OPEN_BOUNCE_WINDOW_S } from '../chain/simulated/open-window';
 import type { ChainSnapshot, SeatView, TableView } from '../chain/types';
 import { UNIT } from './format';
 import { amountReaction, nextCardsReaction, openReaction, tableActionReaction } from './reactions';
@@ -15,6 +16,7 @@ const createTable = (overrides: Partial<TableView> = {}): TableView => ({
   address: TABLE,
   isTestTable: true,
   label: 'Test table',
+  ready: true,
   config: { blind: UNIT, turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6, version: '0.1.0' },
   compatible: true,
   seats: [seat('Bob', 1), seat('Alice', 2)],
@@ -220,7 +222,7 @@ describe('openReaction', () => {
   });
 
   test('demo#8 an open with no reply before its expiry time shows C8 with the expiry time', () => {
-    const expiry = START_SECONDS + 86400;
+    const expiry = START_SECONDS + OPEN_BOUNCE_WINDOW_S;
     const entry = { queryId: 1n, opener: 'Alice', params, result: { ok: false, code: 'C8', name: 'OpenNoReply', expiry } } as const;
 
     expect(openReaction(entry, 'Alice')).toEqual({

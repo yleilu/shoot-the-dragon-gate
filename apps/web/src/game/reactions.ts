@@ -1,4 +1,5 @@
-import type { ActionResult, ChainSnapshot, ConsoleRefusal, OpenLogEntry, PlayerResult, TableView } from '../chain/types';
+import { isReady } from '../chain/ready';
+import type { ActionResult, ChainSnapshot, ConsoleRefusal, OpenLogEntry, PlayerResult, ReadyTableView, TableView } from '../chain/types';
 import type { AmountRefusal } from './amount-text';
 import { maxBet } from './bet';
 import { RANK_NAMES, rankOf } from './cards';
@@ -70,7 +71,7 @@ const turnSlots = (snapshot: ChainSnapshot, table: TableView, bet: bigint): Slot
 };
 
 /** The value of each slot of *Error texts* for an action of a player row, from the state after the result. */
-const tableSlots = (input: TableActionInput, snapshot: ChainSnapshot, table: TableView, code: string): SlotValues => {
+const tableSlots = (input: TableActionInput, snapshot: ChainSnapshot, table: ReadyTableView, code: string): SlotValues => {
   const { player, action, amount = 0n, bet = 0n } = input;
   const { config, seats, pot, balances } = table;
   const wallet = snapshot.players.find(({ name }) => name === player);
@@ -124,7 +125,7 @@ export const tableActionReaction = (
   }
   const table = snapshot.tables.find(({ address }) => address === tableAddress);
   const code = codeOf(result);
-  const slots = table === undefined ? { player: input.player, action: input.action } : tableSlots(input, snapshot, table, code);
+  const slots = table === undefined || !isReady(table) ? { player: input.player, action: input.action } : tableSlots(input, snapshot, table, code);
 
   return refusedReaction(code, result.name, 'exitCode' in result ? slots : { ...slots, ...consoleSlots(result) });
 };

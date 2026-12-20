@@ -21,6 +21,8 @@ export interface SimulatedOptions {
   readonly playerTon?: Readonly<Partial<Record<string, bigint>>>;
   /** The version of the test table. A test sets a version that differs from the console. */
   readonly testTableVersion?: string;
+  /** False leaves the test table not ready: no `InitTable` (`demo.md` *Table not ready*). The default is true. */
+  readonly initTestTable?: boolean;
   /**
    * A started world. A test passes it to read the getters that a snapshot does not show. The default
    * starts a new world with `maintainerTon` and `testTableVersion`.
@@ -69,12 +71,13 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
     maintainerTon,
     playerTon,
     testTableVersion,
+    initTestTable,
     world: startedWorld,
     run = createSerialRunner(),
     onError = (error) => console.error(error),
   } = options;
   const world =
-    startedWorld ?? (await startSimulated({ nowSeconds: secondsOf(clock.now()), maintainerTon, playerTon, testTableVersion }));
+    startedWorld ?? (await startSimulated({ nowSeconds: secondsOf(clock.now()), maintainerTon, playerTon, testTableVersion, initTestTable }));
   const listeners = new Set<(snapshot: ChainSnapshot) => void>();
   const tables = createTableRegistry(world);
   await tables.add(world.testTable, { label: TEST_TABLE_LABEL, isTestTable: true });

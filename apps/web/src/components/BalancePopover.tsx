@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { Hint } from '@/components/Hint';
 import { ReactionLines } from '@/components/ReactionLines';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,6 +19,8 @@ interface BalancePopoverProps {
   readonly action: 'Deposit' | 'Withdraw';
   /** The reaction to the last action of the popover, or `null` when the last action of the row was another one. */
   readonly reaction: Reaction | null;
+  /** The hint of the disabled trigger, or `null` while the popover is enabled (demo.md *Disabled controls*). */
+  readonly hint: string | null;
   readonly onSend: (amount: bigint) => void;
   /** Records a console refusal of the amount text. The popover sends nothing for it. */
   readonly onRefuse: (reaction: Reaction) => void;
@@ -33,7 +36,7 @@ const AMOUNT_SLOT = 'inline-block w-[14ch] truncate text-right tabular-nums';
  * message can carry gets a console refusal and sends nothing (demo.md *Console refusals*, kind 1).
  * The table checks each other amount. The reaction shows below the amount field.
  */
-export const BalancePopover = ({ testId, label, balance, action, reaction, onSend, onRefuse }: BalancePopoverProps): React.JSX.Element => {
+export const BalancePopover = ({ testId, label, balance, action, reaction, hint, onSend, onRefuse }: BalancePopoverProps): React.JSX.Element => {
   const inputId = useId();
   const amount = formatDgs(balance);
   const [text, setText] = useState('');
@@ -48,12 +51,21 @@ export const BalancePopover = ({ testId, label, balance, action, reaction, onSen
 
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <Button data-testid={testId} variant="ghost" size="sm" className="font-mono text-[13px] font-normal" title={amount}>
-          <span className="text-muted-foreground">{label}</span>{' '}
-          <span className={AMOUNT_SLOT}>{amount}</span>
-        </Button>
-      </PopoverTrigger>
+      <Hint text={hint}>
+        <PopoverTrigger asChild>
+          <Button
+            data-testid={testId}
+            variant="ghost"
+            size="sm"
+            disabled={hint !== null}
+            className="font-mono text-[13px] font-normal"
+            title={amount}
+          >
+            <span className="text-muted-foreground">{label}</span>{' '}
+            <span className={AMOUNT_SLOT}>{amount}</span>
+          </Button>
+        </PopoverTrigger>
+      </Hint>
       <PopoverContent align="end" className="flex w-64 flex-col gap-2.5 rounded-lg">
         <label htmlFor={inputId} className="text-[13px] text-muted-foreground">
           {action} amount (DGS)

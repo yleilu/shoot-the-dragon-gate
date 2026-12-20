@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { UNIT } from '../game/format';
-import { expectOk, seatTwo, START_MS, startTestChain, testTableOf, tickAt } from '../chain/simulated/support';
+import { expectOk, seatTwo, START_MS, startTestChain, tickAt } from '../chain/simulated/support';
 import { chainAtom, createAppStore, snapshotAtom, turnInputAtom } from './atoms';
 
 describe('app atoms', () => {
@@ -29,7 +29,7 @@ describe('turnInputAtom', () => {
 
     const input = store.get(turnInputAtom(table.address));
 
-    expect(input).toEqual({ bet: table.config.blind, choice: 'high' });
+    expect(input).toEqual({ bet: UNIT, choice: 'high' });
     expect(turnInputAtom(table.address)).toBe(turnInputAtom(table.address));
     testChain.chain.stop();
   });
@@ -49,7 +49,7 @@ describe('turnInputAtom', () => {
     const inAlicesRound = store.get(turnInputAtom(table));
 
     expect(inBobsRound).toEqual(written);
-    expect(inAlicesRound).toEqual({ bet: testTableOf(chain).config.blind, choice: 'low' });
+    expect(inAlicesRound).toEqual({ bet: UNIT, choice: 'low' });
     stopFollow();
     chain.stop();
   });

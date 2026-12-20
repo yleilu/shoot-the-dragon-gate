@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { OPEN_BOUNCE_WINDOW_S } from '../src/chain/simulated/open-window';
 import { formatClock } from '../src/game/format';
 import { openConsole, START_TIME } from './support/console';
 import { openButton, openTable, openTablePage, setStepper, stepper, tableRows } from './support/lobby';
@@ -166,9 +167,6 @@ test('demo#8 the open button is disabled while an open waits for the reply of th
   await expect(openButton(page)).toBeEnabled();
   await expect(page.getByRole('tooltip')).toHaveCount(0);
 });
-
-// The open bounce window of contracts/lobby.md, *Terms*.
-const OPEN_BOUNCE_WINDOW_S = 86400;
 
 test('demo#8 case 42: an open with no reply shows C8 OpenNoReply after the expiry time, and the open button is enabled again', async ({
   page,

@@ -1,10 +1,12 @@
 import { useAtomValue } from 'jotai';
 import type { PlayerResult, PlayerView, SeatView, TableView } from '@/chain/types';
 import { BalancePopover } from '@/components/BalancePopover';
+import { Hint } from '@/components/Hint';
 import { ReactionLines } from '@/components/ReactionLines';
 import { Button } from '@/components/ui/button';
 import { rankOf } from '@/game/cards';
 import { formatDgs } from '@/game/format';
+import { hintOf } from '@/game/hints';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { cn } from '@/lib/utils';
 import { chainAtom, turnInputAtom } from '@/state/atoms';
@@ -71,6 +73,8 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse }:
     reaction === null || reaction.input.action !== action ? null : reaction.reaction;
   const place = seat === null ? null : table.seats.indexOf(seat) + 1;
   const balance = table.balances.get(address) ?? 0n;
+  // A table that is not ready takes no action of a player (demo.md *Table not ready*).
+  const hint = table.ready ? null : hintOf('notReady');
 
   return (
     <div
@@ -100,7 +104,7 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse }:
             blind {seat.paid ? 'paid' : 'due'} · Timeouts <span className="font-mono">{seat.timeoutCount}</span>
           </span>
         )}
-        {seat !== null && table.skipMarks.has(name) ? <SkipMark needed={table.config.blind - balance} /> : null}
+        {seat !== null && table.config !== null && table.skipMarks.has(name) ? <SkipMark needed={table.config.blind - balance} /> : null}
       </div>
       <div className="flex shrink-0 items-start gap-3.5">
         <div className={CONTROL_BAND}>
@@ -110,6 +114,7 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse }:
             balance={dgs}
             action="Deposit"
             reaction={popoverReaction('Deposit')}
+            hint={hint}
             onSend={(amount) => run({ action: 'Deposit', amount }, () => chain.deposit(name, table.address, amount))}
             onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Deposit' }, reaction: refused })}
           />
@@ -119,26 +124,36 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse }:
             balance={balance}
             action="Withdraw"
             reaction={popoverReaction('Withdraw')}
+            hint={hint}
             onSend={(amount) => run({ action: 'Withdraw', amount }, () => chain.withdraw(name, table.address, amount))}
             onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Withdraw' }, reaction: refused })}
           />
           <div className="flex gap-1.5">
-            <Button variant="outline" size="sm" onClick={() => run({ action: 'Join' }, () => chain.join(name, table.address))}>
-              Join
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => run({ action: 'Leave' }, () => chain.leave(name, table.address))}>
-              Leave
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => run({ action: 'Shoot', bet }, () => chain.shoot(name, table.address, bet, equalGates ? choice : null))}
-            >
-              Shoot
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => run({ action: 'Pass' }, () => chain.pass(name, table.address))}>
-              Pass
-            </Button>
+            <Hint text={hint}>
+              <Button variant="outline" size="sm" disabled={hint !== null} onClick={() => run({ action: 'Join' }, () => chain.join(name, table.address))}>
+                Join
+              </Button>
+            </Hint>
+            <Hint text={hint}>
+              <Button variant="outline" size="sm" disabled={hint !== null} onClick={() => run({ action: 'Leave' }, () => chain.leave(name, table.address))}>
+                Leave
+              </Button>
+            </Hint>
+            <Hint text={hint}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={hint !== null}
+                onClick={() => run({ action: 'Shoot', bet }, () => chain.shoot(name, table.address, bet, equalGates ? choice : null))}
+              >
+                Shoot
+              </Button>
+            </Hint>
+            <Hint text={hint}>
+              <Button variant="outline" size="sm" disabled={hint !== null} onClick={() => run({ action: 'Pass' }, () => chain.pass(name, table.address))}>
+                Pass
+              </Button>
+            </Hint>
           </div>
         </div>
         <ReactionLines

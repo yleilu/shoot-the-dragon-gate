@@ -93,6 +93,9 @@ interface WrittenInput {
 // The input at the start of a round: one blind, and the side with more cards in the shoe copy.
 const startInput = (view: TableView): TurnInput => {
   const { config, turn, shoeCopy } = view;
+  if (config === null) {
+    return { bet: 0n, choice: 'high' };
+  }
 
   return { bet: config.blind, choice: turn === null ? 'high' : defaultSide(rankOf(turn.gate1), shoeCopy) };
 };

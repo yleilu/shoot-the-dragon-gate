@@ -7,6 +7,7 @@ import { UNIT } from '../../game/format';
 import type { ActionResult, ChainSnapshot, TableParamsInput } from '../types';
 import type { SimulatedChain } from './chain';
 import { openResultOf } from './lobby';
+import { OPEN_BOUNCE_WINDOW_S } from './open-window';
 import { firstFailedTransaction, isTo } from './start';
 import { doublePrices, openSent, startTestChain, walletOf } from './support';
 
@@ -135,7 +136,7 @@ describe('open a table through the lobby', () => {
     const entry = await sent;
     const next = await openSent(chain, 'Dave', createParams());
 
-    expect(pendingOpen).toEqual({ queryId: 1n, openedAt: chainTime, expiresAt: chainTime + 86400 });
+    expect(pendingOpen).toEqual({ queryId: 1n, openedAt: chainTime, expiresAt: chainTime + OPEN_BOUNCE_WINDOW_S });
     expect(atExpiry).toMatchObject({ chainTime: expiresAt, pendingOpen, openLog: [] });
     expect(entry).toEqual({
       queryId: 1n,

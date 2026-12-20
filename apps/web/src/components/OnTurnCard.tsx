@@ -1,6 +1,7 @@
 import { useAtom, useAtomValue } from 'jotai';
 import { useState } from 'react';
-import type { ChainSnapshot, PlayerResult, TableView, TurnView } from '@/chain/types';
+import { isReady } from '@/chain/ready';
+import type { ChainSnapshot, PlayerResult, ReadyTableView, TableView, TurnView } from '@/chain/types';
 import { AdjacentNotice, NoticeRound } from '@/components/AdjacentNotice';
 import { BetControls } from '@/components/BetControls';
 import { ChoicePicker } from '@/components/ChoicePicker';
@@ -31,6 +32,7 @@ interface OnTurnCardProps {
 type CardAct = (input: TableActionInput, run: () => Promise<PlayerResult>) => void;
 
 interface TurnBodyProps extends OnTurnCardProps {
+  readonly table: ReadyTableView;
   readonly turn: TurnView;
   /** The reaction to the last action of the card. It stays until the next action of the card. */
   readonly reaction: Reaction | null;
@@ -190,7 +192,7 @@ export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkip
       return notice.outcome === 'adjacent' ? <AdjacentNotice entry={notice} onNext={acknowledge} /> : <NoticeRound entry={notice} />;
     }
 
-    return turn === null ? (
+    return turn === null || !isReady(table) ? (
       <p className="m-auto p-6 text-sm text-muted-foreground">No turn</p>
     ) : (
       <TurnBody

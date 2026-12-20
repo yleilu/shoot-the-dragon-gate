@@ -85,7 +85,7 @@ export const createPlayerActions = (context: ActionContext): PlayerActions => {
     run(async () => {
       const { endsTurn = false, shownRound } = options;
       const view = tables.view(table);
-      if (!view.compatible) {
+      if (!view.compatible && view.config !== null) {
         return {
           ok: false,
           code: '-1',

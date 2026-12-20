@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { PlayerView, SeatView, TableView } from '@/chain/types';
+import type { PlayerView, ReadyTableView, SeatView, TableView } from '@/chain/types';
 import { formatDgs } from '@/game/format';
 import { cn } from '@/lib/utils';
 
@@ -86,7 +86,7 @@ const SeatDetail = ({ seat, place, table, player, below }: SeatDetailProps): Rea
 };
 
 interface SeatRingProps {
-  readonly table: TableView;
+  readonly table: ReadyTableView;
   readonly players: readonly PlayerView[];
 }
 

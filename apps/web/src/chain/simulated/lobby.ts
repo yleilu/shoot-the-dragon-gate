@@ -3,6 +3,7 @@ import type { Address, Cell, Message, Transaction } from '@ton/core';
 import type { BlockchainTransaction, SendMessageResult } from '@ton/sandbox';
 import { errorName, GameLobby, gameLobby, minTon, TestGameTable } from '@stdg/contracts-ts';
 import type { ActionResult, ConsoleRefusal, OpenLogEntry, OpenTableResult, PendingOpen, TableParamsInput } from '../types';
+import { OPEN_BOUNCE_WINDOW_S } from './open-window';
 import { isTo } from './start';
 import type { SimulatedWorld } from './start';
 import { readLobbyTables } from './table-list';
@@ -42,9 +43,6 @@ export interface Lobby {
    */
   readonly stopOpenReplies: () => void;
 }
-
-/** The open bounce window of `contracts/lobby.md`, *Terms*, in seconds: `OPEN_BOUNCE_WINDOW` of `lobby-storage.tolk`. */
-export const OPEN_BOUNCE_WINDOW_S = 86400;
 
 const OP_BITS = 32;
 

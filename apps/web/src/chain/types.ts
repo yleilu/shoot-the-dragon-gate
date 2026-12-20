@@ -128,7 +128,11 @@ export interface TableView {
   readonly address: string;
   readonly isTestTable: boolean;
   readonly label: string;
-  readonly config: TableConfigView;
+  /** False when `get_version()` gives 0.0.0: the table holds no config yet (`demo.md` *Table not ready*). */
+  readonly ready: boolean;
+  /** `null` while the table is not ready. */
+  readonly config: TableConfigView | null;
+  /** True when the MAJOR.MINOR of the table equals the console build. Always true for a table that is not ready. */
   readonly compatible: boolean;
   readonly seats: readonly SeatView[];
   /** Key: the raw player address. */
@@ -150,6 +154,12 @@ export interface TableView {
   /** The result of the last `SetNextCards` to the table, or `null` before the first one. */
   readonly nextCardsResult: ActionResult | null;
   readonly lastTimeout: LastTimeout | null;
+}
+
+/** A table view of a table that is ready: it holds its config. */
+export interface ReadyTableView extends TableView {
+  readonly ready: true;
+  readonly config: TableConfigView;
 }
 
 export interface TableParamsInput {

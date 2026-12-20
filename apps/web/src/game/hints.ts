@@ -14,6 +14,7 @@ export const DISABLED_HINTS = {
     'This table runs the production build, which has no next-card queue. Open the page of the test table to set the next cards.',
   stepper: '<label> stops at <value>, one step outside the values that the lobby accepts. Press the other button of the stepper.',
   openButton: 'An open waits for the reply of the lobby. The reply enables the button. With no reply, the expiry of the open at <expiry> enables it.',
+  notReady: 'The table is not ready yet.',
 } as const;
 
 export type DisabledControl = keyof typeof DISABLED_HINTS;

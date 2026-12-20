@@ -56,6 +56,11 @@ export interface StartOptions {
   readonly playerTon?: Readonly<Partial<Record<string, bigint>>>;
   /** The version of the test table. The default is the version of the console. */
   readonly testTableVersion?: string;
+  /**
+   * False deploys the test table with an empty body and sends no `InitTable`, so the table is not
+   * ready: its `get_version()` gives 0.0.0 (`demo.md` *Table not ready*). The default is true.
+   */
+  readonly initTestTable?: boolean;
 }
 
 export interface FailedTransaction {
@@ -154,10 +159,10 @@ const holdsTableReady = (result: SendMessageResult, lobby: Address): boolean =>
  *
  * @param options - `nowSeconds` is the first chain time. `maintainerTon` replaces the 1 TON of the maintainer
  *   wallet. `playerTon` replaces the 10 TON of the player wallets that it names. `testTableVersion`
- *   replaces the version of the test table.
+ *   replaces the version of the test table. `initTestTable` false leaves the test table not ready.
  */
 export const startSimulated = async (options: StartOptions): Promise<SimulatedWorld> => {
-  const { nowSeconds, maintainerTon = MAINTAINER_TON, playerTon = {}, testTableVersion = CLIENT_VERSION } = options;
+  const { nowSeconds, maintainerTon = MAINTAINER_TON, playerTon = {}, testTableVersion = CLIENT_VERSION, initTestTable = true } = options;
   const blockchain = await Blockchain.create();
   blockchain.now = nowSeconds;
 
@@ -210,10 +215,14 @@ export const startSimulated = async (options: StartOptions): Promise<SimulatedWo
   const testTable = blockchain.openContract(
     TestGameTable.fromStorage(testTableStorage(origin), { overrideContractCode: contractCode('TestGameTable') }),
   );
-  const init = await testTable.sendInitTable(operator.getSender(), minTon('InitTable', feePrices()), { config: { ref: config } });
-  expectSuccess('deploy the test table', init);
-  if (!holdsTableReady(init, operator.address)) {
-    throw new Error('The test table sent no TableReady to the deploy wallet');
+  if (initTestTable) {
+    const init = await testTable.sendInitTable(operator.getSender(), minTon('InitTable', feePrices()), { config: { ref: config } });
+    expectSuccess('deploy the test table', init);
+    if (!holdsTableReady(init, operator.address)) {
+      throw new Error('The test table sent no TableReady to the deploy wallet');
+    }
+  } else {
+    expectSuccess('deploy the test table with an empty body', await testTable.sendDeploy(operator.getSender(), DEPLOY_TON));
   }
 
   return { blockchain, operator, maintainer, players, minter, lobby, testTable, feePrices };

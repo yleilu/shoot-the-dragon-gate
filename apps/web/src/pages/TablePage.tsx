@@ -1,5 +1,6 @@
 import { useAtom, useAtomValue } from 'jotai';
 import { useEffect, useState } from 'react';
+import { isReady } from '@/chain/ready';
 import type { PlayerResult, PlayerView, SeatView, TableView } from '@/chain/types';
 import { OnTurnCard } from '@/components/OnTurnCard';
 import { PlayerRow } from '@/components/PlayerRow';
@@ -66,6 +67,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       },
     );
   };
+  const ready = isReady(table) ? table : null;
   const rowOf = (player: PlayerView, seat: SeatView | null): React.JSX.Element => (
     <PlayerRow
       key={player.name}
@@ -81,23 +83,31 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   return (
     <>
       <TestControls table={table} />
-      <div className="flex flex-wrap items-stretch gap-5">
-        <RoundArea table={table} snapshot={snapshot} waitLabel={waitLabel(notice)} />
-        <OnTurnCard
-          table={table}
-          snapshot={snapshot}
-          notice={notice}
-          lag={lag}
-          onAcknowledge={acknowledge}
-          onSkipToNow={() => acknowledge(newestSeq(table))}
-        />
-      </div>
+      {ready === null ? (
+        <p data-testid="table-state" className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
+          not ready
+        </p>
+      ) : (
+        <div className="flex flex-wrap items-stretch gap-5">
+          <RoundArea table={ready} snapshot={snapshot} waitLabel={waitLabel(notice)} />
+          <OnTurnCard
+            table={table}
+            snapshot={snapshot}
+            notice={notice}
+            lag={lag}
+            onAcknowledge={acknowledge}
+            onSkipToNow={() => acknowledge(newestSeq(table))}
+          />
+        </div>
+      )}
       <section aria-labelledby="seated-heading" className="flex flex-col gap-2">
         <h2 id="seated-heading" className="text-base font-semibold">
           Seated players{' '}
-          <span className="text-[13px] font-normal text-muted-foreground">
-            {table.seats.length} of {table.config.maxSeats} seats · min {table.config.minPlayers}
-          </span>
+          {ready === null ? null : (
+            <span className="text-[13px] font-normal text-muted-foreground">
+              {ready.seats.length} of {ready.config.maxSeats} seats · min {ready.config.minPlayers}
+            </span>
+          )}
         </h2>
         {seated.map(({ seat, player }) => rowOf(player, seat))}
         <h2 className="mt-4 text-base font-semibold">Bench players</h2>

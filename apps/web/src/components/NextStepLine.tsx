@@ -1,4 +1,4 @@
-import type { MaintainerState, TableView } from '@/chain/types';
+import type { MaintainerState, ReadyTableView } from '@/chain/types';
 
 /**
  * The next action for the tester, from the first rule that matches (demo.md *Round area*, **Next step line**).
@@ -10,7 +10,7 @@ import type { MaintainerState, TableView } from '@/chain/types';
  * @returns The text of the next step line.
  */
 export const nextStepText = (
-  table: TableView,
+  table: ReadyTableView,
   chainTime: number,
   maintainerState: MaintainerState,
   waitLabel: string | null,
@@ -34,7 +34,7 @@ export const nextStepText = (
 };
 
 interface NextStepLineProps {
-  readonly table: TableView;
+  readonly table: ReadyTableView;
   readonly chainTime: number;
   readonly maintainerState: MaintainerState;
   readonly waitLabel: string | null;

@@ -123,6 +123,9 @@ const foldEvent = (fold: Fold, event: TableEvent, events: readonly TableEvent[],
     case 'RoundStarted': {
       const gate1 = Number(event.gate1);
       const gate2 = Number(event.gate2);
+      if (view.config === null) {
+        throw new Error(`RoundStarted ${event.roundId} on the table ${view.address}, which is not ready`);
+      }
       const reshuffled = applyRoundStarted(view.shoeCopy, view.config.deckCount, gate1, gate2);
 
       return {
@@ -180,14 +183,16 @@ export const foldEvents = (view: TableView, events: readonly TableEvent[], names
   events.reduce<Fold>((fold, event) => foldEvent(fold, event, events, names), { view, gates: new Map(), pot: view.pot })
     .view;
 
-const readConfig = async (table: SandboxContract<TestGameTable>): Promise<TableConfigView> => {
-  const config = await table.getConfig();
-  // WIP not final: docs/specs/demo.md *Table not ready*, tracked in M4 — a table with no config throws, it does not show as not ready
-  if (config === null) {
-    throw new Error(`Table ${table.address.toRawString()} has no config`);
-  }
-  // WIP end: docs/specs/demo.md *Table not ready*
+/** The config of a table, or `null` when `get_version()` gives 0.0.0: the table is not ready (`demo.md` *Table not ready*). */
+const readConfig = async (table: SandboxContract<TestGameTable>): Promise<TableConfigView | null> => {
   const [major, minor, patch] = await table.getVersion();
+  if (major === 0n && minor === 0n && patch === 0n) {
+    return null;
+  }
+  const config = await table.getConfig();
+  if (config === null) {
+    throw new Error(`Table ${table.address.toRawString()} has the version ${major}.${minor}.${patch} and no config`);
+  }
 
   return {
     blind: config.blind,
@@ -260,8 +265,9 @@ export const readTableView = async (
 
   return {
     ...view,
+    ready: config !== null,
     config,
-    compatible: majorMinor(config.version) === majorMinor(CLIENT_VERSION),
+    compatible: config === null || majorMinor(config.version) === majorMinor(CLIENT_VERSION),
     seats: await readSeats(table, names),
     balances: await readBalances(table),
     pot,
@@ -288,6 +294,7 @@ export const openTableView = async (
   const start: TableView = {
     address: table.address.toRawString(),
     ...identity,
+    ready: false,
     config,
     compatible: false,
     seats: [],
@@ -299,7 +306,7 @@ export const openTableView = async (
     turn: null,
     history: [],
     skipMarks: new Set(),
-    shoeCopy: fullShoe(config.deckCount),
+    shoeCopy: config === null ? [] : fullShoe(config.deckCount),
     cardsLeft: 0,
     queueCopy: [],
     queueFiller: false,

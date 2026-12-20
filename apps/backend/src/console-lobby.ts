@@ -123,7 +123,14 @@ export class ConsoleLobby {
       const added = this.store(folds, blockedLt);
       await Promise.all(added.map((table) => this.wake(table)));
     }
+  }
 
+  /**
+   * Deletes each open result older than the open bounce window (86400 s) by the block time.
+   *
+   * @param blockTime - The block time of the read, in Unix milliseconds.
+   */
+  prune(blockTime: number): void {
     this.sql.exec('DELETE FROM open_results WHERE at < ?', blockTime - OPEN_WINDOW_MS);
   }
 
@@ -165,7 +172,12 @@ export class ConsoleLobby {
         return { opener: event.opener, result: { kind: 'accepted', queryId, openedAt: event.openedAt } };
       case 'bounced': {
         // The exit code of a bounced deploy comes from the failed transaction of the table in the trace of the bounce.
-        const failed = await this.api.findTraceTransaction(event.bounceHash, event.table);
+        // A failed lookup counts as a lookup that found no table transaction.
+        const failed = await this.api.findTraceTransaction(event.bounceHash, event.table).catch((error: unknown) => {
+          console.error('The trace lookup of the bounce %s failed: %o', event.bounceHash, error);
+
+          return null;
+        });
         if (failed !== null && failed.exitCode !== null) {
           return { opener: event.opener, result: { kind: 'bounced', queryId, exitCode: failed.exitCode } };
         }

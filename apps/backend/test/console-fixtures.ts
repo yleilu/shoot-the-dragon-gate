@@ -76,6 +76,7 @@ export const setConsoleChain = (fake: FakeTonApi, { nextIndex, open }: { readonl
     fake.jettonBalances.set(jettonWalletOf(wallet).toRawString(), 5_000_000_000n + BigInt(n + 1));
   });
   fake.accounts.set(LOBBY_RAW, { status: 'active', balance: 1_000_000_000n, code: null, data: null });
+  fake.accounts.set(JETTON_MASTER.toRawString(), { status: 'active', balance: 1_000_000_000n, code: null, data: null });
   addLobbyTransaction(fake, 10n);
   setNextTableIndex(fake, LOBBY, nextIndex);
   TABLES.slice(0, nextIndex).forEach((table, index) => setLobbyTable(fake, LOBBY, table, index));

@@ -15,6 +15,28 @@ export interface KnownOpenTables {
   has(address: string): Promise<boolean>;
 }
 
+/**
+ * Decides a failed getter request of an address. toncenter can answer a get method of an address with
+ * no account with an error status. Such an address holds no contract of this game. Each other failed
+ * request stays a failed request.
+ *
+ * @param error - The error of the getter.
+ * @param api - The TON HTTP API client.
+ * @param address - The raw address of the contract of the getter.
+ * @returns Nothing when the getter failed for an address with no active account with code. Else it
+ *   throws the `TonApiError` again.
+ */
+const rethrowUnlessNoContract = async (error: unknown, api: TonApi, address: string): Promise<void> => {
+  if (!(error instanceof TonApiError)) {
+    return;
+  }
+
+  const { status, code } = await api.getAccountState(address);
+  if (status === 'active' && code !== null) {
+    throw error;
+  }
+};
+
 /** The result of a target check: a known open table, a table that the getter steps confirm, or a refusal. */
 export type TargetCheck = 'known' | 'checked' | 'refused';
 
@@ -80,9 +102,8 @@ export class LobbyTableCache {
         return 'refused';
       }
     } catch (error) {
-      if (error instanceof TonApiError) {
-        throw error;
-      }
+      // A getter that fails for a target with no contract refuses the target.
+      await rethrowUnlessNoContract(error, api, address);
 
       return 'refused';
     }
@@ -111,10 +132,8 @@ export const readLobbyTableList = async (api: TonApi, lobby: Address): Promise<s
     // A table with no account, no code or no table wallet is not an open table.
     const wallet = await GameTable.fromAddress(table)
       .getTableWallet(getterProvider(api, table.toRawString()))
-      .catch((error: unknown) => {
-        if (error instanceof TonApiError) {
-          throw error;
-        }
+      .catch(async (error: unknown) => {
+        await rethrowUnlessNoContract(error, api, table.toRawString());
 
         return null;
       });

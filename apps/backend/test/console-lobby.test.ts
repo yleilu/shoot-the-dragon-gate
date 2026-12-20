@@ -93,6 +93,14 @@ describe('console object lobby', () => {
     expect(second.openResults).toEqual([{ kind: 'opened', queryId: '42', table: tableAt(3).toRawString() }]);
   });
 
+  test('architecture#4 when toncenter answers a get method of an address with no account with 500, the first list skips that index', async () => {
+    fake.failGetMethodsWithoutAccount = true;
+    setConsoleChain(fake, { nextIndex: 3, open: [0, 2] });
+    const { first } = await connectConsole();
+
+    expect(first.tables).toEqual([tableAt(0).toRawString(), tableAt(2).toRawString()]);
+  });
+
   test('architecture#4 a table with a config and no table wallet is not in the list', async () => {
     setConsoleChain(fake, { nextIndex: 2, open: [0] });
     setOpenTable(fake, tableAt(1));
@@ -168,6 +176,39 @@ describe('console object lobby', () => {
     }
 
     expect(results).toEqual([...Array.from({ length: BOUNCE_TRIES - 1 }, () => 0), 1]);
+  });
+
+  test('architecture#4 a failed trace lookup of a bounce counts as a lookup with no table transaction: the fold keeps the transactions before it, and the 12th failed lookup gives a null exit code', async () => {
+    setConsoleChain(fake, { nextIndex: 1, open: [0] });
+    setOpenTable(fake, tableAt(2));
+    const { socket } = await connectConsole([firstWallet()]);
+    addLobbyTransaction(fake, 20n, { events: [tableOpened(1n, firstWallet(), 2)] });
+    addBounce(21n, 10n, 'bounce-1');
+    fake.failingPaths.add('/api/v3/traces');
+    const results: number[] = [];
+    for (let read = 0; read < BOUNCE_TRIES; read += 1) {
+      results.push((await nextRead(socket)).openResults.length);
+    }
+
+    expect(results).toEqual([...Array.from({ length: BOUNCE_TRIES - 1 }, () => 1), 2]);
+  });
+
+  test('architecture#4 the console object deletes an open result after the open bounce window also when the read of GameLobby fails', async () => {
+    setConsoleChain(fake, { nextIndex: 1, open: [0] });
+    const wallet = firstWallet();
+    const { socket } = await connectConsole([wallet]);
+    addLobbyTransaction(fake, 20n, {
+      nowMs: fake.blockTimeMs - OPEN_WINDOW_MS + 10_000,
+      inMessage: { from: wallet, body: openTable(1n) },
+      outMessages: [{ to: wallet, body: refusal(1n) }]
+    });
+    const kept = await nextRead(socket);
+    fake.failingAddresses.add(LOBBY_RAW);
+    fake.blockTimeMs += 20_000;
+    const pruned = await nextRead(socket);
+
+    expect(kept.openResults).toEqual([{ kind: 'refused', queryId: '1', exitCode: 1003 }]);
+    expect(pruned.openResults).toEqual([]);
   });
 
   test('architecture#4 the console object keeps an open result only inside the open bounce window after its lobby transaction', async () => {

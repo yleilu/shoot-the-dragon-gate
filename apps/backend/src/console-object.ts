@@ -187,6 +187,8 @@ export class ConsoleObject extends DurableObject<Env> {
         this.maintainerStatus(),
         this.api.getBlockTime().then(async (time) => {
           await this.lobby.read(time).catch((error: unknown) => console.error('The lobby read of the console object failed: %o', error));
+          // The window of the open results also passes while the lobby read fails.
+          this.lobby.prune(time);
 
           return time;
         }),

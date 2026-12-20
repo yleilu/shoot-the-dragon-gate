@@ -138,6 +138,10 @@ export class FakeTonApi {
   failSends = false;
   /** The addresses whose requests answer 500 while they are in the set. */
   readonly failingAddresses = new Set<string>();
+  /** The paths whose requests answer 500 while they are in the set, for example `/api/v3/traces`. */
+  readonly failingPaths = new Set<string>();
+  /** When true, a get method of an address with no account answers 500, not the exit code 11. */
+  failGetMethodsWithoutAccount = false;
   // The wallet seqno reads that wait for each other, and the count that releases them (see `releaseSeqnoReadsTogether`).
   private readonly heldSeqnoReads: (() => void)[] = [];
   private seqnoReadsToHold = 0;
@@ -231,7 +235,7 @@ export class FakeTonApi {
     const { pathname, searchParams } = new URL(request.url);
     const named = address ?? searchParams.get('address') ?? searchParams.get('account');
     this.requests.push({ path: pathname, address: named });
-    if (this.failures.delete(pathname) || (named !== null && this.failingAddresses.has(named))) {
+    if (this.failures.delete(pathname) || this.failingPaths.has(pathname) || (named !== null && this.failingAddresses.has(named))) {
       return HttpResponse.json({ ok: false, error: 'the fake fails this request' }, { status: 500 });
     }
 
@@ -326,6 +330,10 @@ export class FakeTonApi {
         const refused = this.refuseWithoutKey(request, address);
         if (refused !== null) {
           return refused;
+        }
+
+        if (this.failGetMethodsWithoutAccount && !this.accounts.has(address)) {
+          return HttpResponse.json({ ok: false, error: 'the fake has no account at this address' }, { status: 500 });
         }
 
         const methods = this.getMethods.get(address);

@@ -5,6 +5,7 @@ import { listDurableObjectIds, reset } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { relayBoc } from '../src/relay';
+import { TonApiError } from '../src/ton-api';
 import { FAKE_START_MS, useFakeClock } from './fake-clock';
 import { setJettonWallet, setLobbyTable, setNextTableIndex } from './fake-lobby';
 import { useFakeTonApi } from './fake-ton-api';
@@ -66,6 +67,18 @@ describe('player message relay', () => {
     expect(otherCode).toEqual({ ok: false, error: expect.any(String) });
     expect(lobby).toEqual({ ok: true, hash: 'fake-hash-1' });
     expect(fake.sentBocs).toHaveLength(1);
+  });
+
+  test('architecture#1 when toncenter answers a get method of an address with no account with 500, a Join to that address is refused, and a 500 for an account with code stays a failed request', async () => {
+    fake.failGetMethodsWithoutAccount = true;
+    const noAccount = await relayBoc({ boc: signedBocOf(PLAYER, [join(STRANGER)]) }, depsOf());
+    fake.accounts.set(STRANGER.toRawString(), { status: 'active', balance: 1n, code: 'te6cckEBAQEAAgAAAEysuc0=', data: null });
+    fake.failNextRequest(GET_METHOD_PATH);
+    const withCode = await relayBoc({ boc: signedBocOf(PLAYER, [join(STRANGER)]) }, depsOf()).catch((error: unknown) => error);
+
+    expect(noAccount).toEqual({ ok: false, error: expect.any(String) });
+    expect(withCode).toBeInstanceOf(TonApiError);
+    expect(fake.sentBocs).toEqual([]);
   });
 
   test('architecture#1 a valid BOC of a test player wallet reaches the fake TON HTTP API byte for byte', async () => {

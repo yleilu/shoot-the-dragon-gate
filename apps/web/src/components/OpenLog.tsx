@@ -24,7 +24,7 @@ const paramsText = ({ blind, minPlayers, maxSeats, turnTime, deckCount }: OpenLo
   `blind ${formatDgs(blind)} · seats ${minPlayers}–${maxSeats} · turn ${turnTime} s · decks ${deckCount}`;
 
 const resultText = ({ result }: OpenLogEntry, tables: readonly TableView[]): string =>
-  result.ok ? openedTableLabel(result.table, tables) : `${result.exitCode} ${result.name}`;
+  result.ok ? openedTableLabel(result.table, tables) : `${'code' in result ? result.code : result.exitCode} ${result.name}`;
 
 /** The Open log area of the lobby page: each `OpenTable` request of the console, newest first. */
 export const OpenLog = (): React.JSX.Element => {

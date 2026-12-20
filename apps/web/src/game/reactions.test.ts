@@ -47,6 +47,7 @@ const createSnapshot = (table: TableView = createTable()): ChainSnapshot => ({
   maintainer: { address: '0:ff', ton: UNIT, timeoutsSent: 0, state: 'ok' },
   tables: [table],
   openLog: [],
+  pendingOpen: null,
 });
 
 const refusal = (exitCode: number, name: string) => ({ ok: false, exitCode, name }) as const;
@@ -215,6 +216,18 @@ describe('openReaction', () => {
 
     expect(openReaction(tonLow, 'Carol')).toMatchObject({
       why: 'Why: Carol holds 0.03 TON. The open needs 0.04 TON: 0.03 TON for the message and 0.01 TON for the wallet fee.',
+    });
+  });
+
+  test('demo#8 an open with no reply before its expiry time shows C8 with the expiry time', () => {
+    const expiry = START_SECONDS + 86400;
+    const entry = { queryId: 1n, opener: 'Alice', params, result: { ok: false, code: 'C8', name: 'OpenNoReply', expiry } } as const;
+
+    expect(openReaction(entry, 'Alice')).toEqual({
+      kind: 'refused',
+      head: 'C8 OpenNoReply',
+      why: 'Why: The lobby got no reply from the table before the open expired at 12:00:00. The table may stay without its jetton wallet.',
+      fix: 'Fix: Open a new table.',
     });
   });
 

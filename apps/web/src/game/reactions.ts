@@ -144,7 +144,7 @@ export const amountReaction = (refusal: AmountRefusal, action: string): RefusedR
 
 /**
  * The reaction to an open of the Open a table form: ok, a refusal of the lobby with the values of
- * the form, or a console refusal of the wallet TON.
+ * the form, `C8 OpenNoReply` with the expiry time, or a console refusal of the wallet TON.
  *
  * @param sent - The log entry of the open, or the console refusal.
  * @param opener - The player name of the opener.
@@ -156,6 +156,9 @@ export const openReaction = (sent: OpenLogEntry | ConsoleRefusal, opener: string
   const { result, params } = sent;
   if (result.ok) {
     return { kind: 'ok' };
+  }
+  if ('code' in result) {
+    return refusedReaction(result.code, result.name, { expiry: formatClock(result.expiry) });
   }
 
   return refusedReaction(String(result.exitCode), result.name, {

@@ -2,12 +2,22 @@ import { describe, expect, test } from 'bun:test';
 import { Address } from '@ton/core';
 import { internal } from '@ton/sandbox';
 import type { BlockchainTransaction } from '@ton/sandbox';
-import { buildHash, GameLobby, gameLobby, minTon } from '@stdg/contracts-ts';
+import { buildHash, errorName, GameLobby, gameLobby, minTon } from '@stdg/contracts-ts';
 import { UNIT } from '../../game/format';
-import type { ActionResult, TableParamsInput } from '../types';
+import type { ActionResult, ChainSnapshot, TableParamsInput } from '../types';
+import type { SimulatedChain } from './chain';
 import { openResultOf } from './lobby';
 import { firstFailedTransaction, isTo } from './start';
 import { doublePrices, openSent, startTestChain, walletOf } from './support';
+
+/** Waits for the next snapshot that the chain publishes. */
+const nextSnapshot = (chain: SimulatedChain): Promise<ChainSnapshot> =>
+  new Promise((resolve) => {
+    const stop = chain.subscribe((snapshot) => {
+      stop();
+      resolve(snapshot);
+    });
+  });
 
 const createParams = (overrides: Partial<TableParamsInput> = {}): TableParamsInput => ({
   blind: UNIT,
@@ -35,7 +45,7 @@ describe('open a table through the lobby', () => {
     const entry = await openSent(chain, 'Carol', createParams());
 
     if (!entry.result.ok) {
-      throw new Error(`The open failed with ${entry.result.exitCode} ${entry.result.name}`);
+      throw new Error(`The open failed with ${entry.result.name}`);
     }
     const { table } = entry.result;
     const { tables } = chain.snapshot();
@@ -97,7 +107,8 @@ describe('open a table through the lobby', () => {
     };
     await collect();
     const failure = firstFailedTransaction({ transactions, events: [], externals: [] });
-    const outcome: ActionResult = failure === null ? { ok: true } : { ok: false, exitCode: failure.exitCode, name: 'NotEnoughTon' };
+    const outcome: ActionResult =
+      failure === null ? { ok: true } : { ok: false, exitCode: failure.exitCode, name: errorName(failure.exitCode) };
 
     const result = openResultOf(transactions, outcome, { lobby: world.lobby.address, opener: carol.address, queryId: 5n });
     const other = openResultOf(transactions, outcome, { lobby: world.lobby.address, opener: carol.address, queryId: 6n });
@@ -105,5 +116,34 @@ describe('open a table through the lobby', () => {
     expect(failure).toEqual({ exitCode: 1100 });
     expect(result).toEqual({ ok: false, exitCode: 1100, name: 'NotEnoughTon' });
     expect(other).toBeNull();
+  });
+
+  test('demo#8 an open whose replies stop gets C8 OpenNoReply after its expiry time and enables the next open', async () => {
+    const { chain } = await startTestChain();
+    chain.stopOpenReplies();
+    const published = nextSnapshot(chain);
+    const sent = chain.openTable('Carol', createParams());
+    const { pendingOpen, chainTime } = await published;
+    if (pendingOpen === null) {
+      throw new Error('The open with no reply has no pending open');
+    }
+    const { expiresAt } = pendingOpen;
+
+    await chain.testControls.moveChainTime(expiresAt - chainTime);
+    const atExpiry = chain.snapshot();
+    await chain.testControls.moveChainTime(1);
+    const entry = await sent;
+    const next = await openSent(chain, 'Dave', createParams());
+
+    expect(pendingOpen).toEqual({ queryId: 1n, openedAt: chainTime, expiresAt: chainTime + 86400 });
+    expect(atExpiry).toMatchObject({ chainTime: expiresAt, pendingOpen, openLog: [] });
+    expect(entry).toEqual({
+      queryId: 1n,
+      opener: 'Carol',
+      params: createParams(),
+      result: { ok: false, code: 'C8', name: 'OpenNoReply', expiry: expiresAt },
+    });
+    expect(next.result.ok).toBe(true);
+    expect(chain.snapshot()).toMatchObject({ pendingOpen: null, openLog: [next, entry] });
   });
 });

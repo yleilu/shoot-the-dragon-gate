@@ -167,6 +167,12 @@ export const ERROR_TEXTS: readonly ErrorText[] = [
     why: 'The amount is 0 DGS. The <action> must move an amount greater than 0.',
     fix: 'Type an amount greater than 0.',
   },
+  {
+    code: 'C8',
+    name: 'OpenNoReply',
+    why: 'The lobby got no reply from the table before the open expired at <expiry>. The table may stay without its jetton wallet.',
+    fix: 'Open a new table.',
+  },
 ];
 
 /** The why text and the fix text of a code that no action of the console causes (demo.md *Error texts*). */

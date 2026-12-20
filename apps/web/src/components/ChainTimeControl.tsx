@@ -1,8 +1,13 @@
 import type { TestControls } from '@/chain/types';
 import { Button } from '@/components/ui/button';
 
-// The amounts of the chain time control (demo.md *Test controls*).
-const STEPS_S = [10, 60] as const;
+// The amounts of the chain time control (demo.md *Test controls*). One day moves the chain time to
+// the expiry time of an open (misuse case 42).
+const STEPS = [
+  { seconds: 10, label: '+10 s' },
+  { seconds: 60, label: '+60 s' },
+  { seconds: 86400, label: '+1 d' },
+] as const;
 
 interface ChainTimeControlProps {
   readonly testControls: TestControls;
@@ -14,7 +19,7 @@ interface ChainTimeControlProps {
  */
 export const ChainTimeControl = ({ testControls }: ChainTimeControlProps): React.JSX.Element => (
   <div role="group" aria-label="Chain time" className="flex gap-1">
-    {STEPS_S.map((seconds) => (
+    {STEPS.map(({ seconds, label }) => (
       <Button
         key={seconds}
         variant="outline"
@@ -26,7 +31,7 @@ export const ChainTimeControl = ({ testControls }: ChainTimeControlProps): React
           });
         }}
       >
-        +{seconds} s
+        {label}
       </Button>
     ))}
   </div>

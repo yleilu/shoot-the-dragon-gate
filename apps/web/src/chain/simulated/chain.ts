@@ -44,6 +44,8 @@ export interface LoggedMessage {
 export interface SimulatedChain extends ChainConnection {
   readonly testControls: TestControls;
   readonly messageLog: () => readonly LoggedMessage[];
+  /** The stop of the open replies for misuse case 42 (`demo.md` *Terms*, *Test handle*). One time only. */
+  readonly stopOpenReplies: () => void;
   readonly stop: () => void;
 }
 
@@ -83,11 +85,12 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
     tables.views().map((view) => ({ ...view, lastTimeout: maintainer.lastTimeout(view.address) }));
   const lobby = createLobby({ world, tables });
   const read = (): Promise<ChainSnapshot> =>
-    readSnapshot(world, chainTime.offset(), views(), maintainer.timeoutsSent(), lobby.openLog());
+    readSnapshot(world, chainTime.offset(), views(), maintainer.timeoutsSent(), lobby.openLog(), lobby.pendingOpen());
   let current = await read();
 
   // Runs inside each serial job, after its transaction or its tick (demo.md, Simulated maintainer).
   const publish = async (): Promise<void> => {
+    lobby.expireOpens();
     await maintainer.check();
     await tables.refresh();
     current = await read();
@@ -114,13 +117,17 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
       };
     },
     ...createPlayerActions(context),
-    openTable: (opener, params) =>
-      run(async () => {
-        const entry = await lobby.openTable(opener, params);
+    openTable: async (opener, params) => {
+      // The serial job ends after the send. An open with no result settles in a later job, at its expiry time.
+      const { settled } = await run(async () => {
+        const sent = await lobby.openTable(opener, params);
         await publish();
 
-        return entry;
-      }),
+        return sent;
+      });
+
+      return settled;
+    },
     testControls: {
       ...createFaucets(context),
       setNextCards: createSetNextCards(context),
@@ -132,6 +139,7 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
         }),
     },
     messageLog: tables.log,
+    stopOpenReplies: lobby.stopOpenReplies,
     stop: stopTicks,
   };
 };

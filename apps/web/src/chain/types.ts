@@ -160,11 +160,32 @@ export interface TableParamsInput {
   readonly maxSeats: number;
 }
 
+/**
+ * The result of a sent open: the table of a `TableOpened` event, the exit code of a
+ * `TableOpenRefused` or a `TableDeployBounced`, or `C8 OpenNoReply` when no result came before the
+ * expiry time of the open (demo.md *Open a table form*). `expiry` is that time, in Unix seconds.
+ */
+export type OpenTableResult =
+  | { readonly ok: true; readonly table: string }
+  | { readonly ok: false; readonly exitCode: number; readonly name: string }
+  | { readonly ok: false; readonly code: 'C8'; readonly name: 'OpenNoReply'; readonly expiry: number };
+
+/** A sent open with its result. The open log gets it when the result is known. */
 export interface OpenLogEntry {
   readonly queryId: bigint;
   readonly opener: string;
   readonly params: TableParamsInput;
-  readonly result: { readonly ok: true; readonly table: string } | { readonly ok: false; readonly exitCode: number; readonly name: string };
+  readonly result: OpenTableResult;
+}
+
+/**
+ * The last open of the console while it waits for its result. `openedAt` is the block time of the
+ * lobby transaction of the open. `expiresAt` is `openedAt` plus the open bounce window, in Unix seconds.
+ */
+export interface PendingOpen {
+  readonly queryId: bigint;
+  readonly openedAt: number;
+  readonly expiresAt: number;
 }
 
 export interface ChainSnapshot {
@@ -175,6 +196,8 @@ export interface ChainSnapshot {
   readonly maintainer: MaintainerStatus;
   readonly tables: readonly TableView[];
   readonly openLog: readonly OpenLogEntry[];
+  /** The last open while it waits for its result, or `null`. */
+  readonly pendingOpen: PendingOpen | null;
 }
 
 export interface TestControls {
@@ -202,7 +225,10 @@ export interface ChainConnection {
   readonly shoot: (player: string, table: string, bet: bigint, choice: Choice | null, shownRound?: bigint) => Promise<PlayerResult>;
   /** `shownRound` as for `shoot`. */
   readonly pass: (player: string, table: string, shownRound?: bigint) => Promise<PlayerResult>;
-  /** Gives the log entry of the sent open, or the console refusal of an open that it did not send. */
+  /**
+   * Gives the log entry of the sent open when its result is known, or the console refusal of an open
+   * that it did not send. An open with no result settles at its expiry time with `C8 OpenNoReply`.
+   */
   readonly openTable: (opener: string, params: TableParamsInput) => Promise<OpenLogEntry | ConsoleRefusal>;
   readonly testControls: TestControls | null;
 }

@@ -67,6 +67,8 @@ export interface OpenResult {
   readonly reaction: Reaction;
   /** The query id of the sent open, or `null` for a console refusal and while it waits. */
   readonly queryId: bigint | null;
+  /** The text before the code of a refusal that came in a message of the lobby: `TableOpenRefused ·`. */
+  readonly lead?: string;
 }
 
 /**

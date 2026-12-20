@@ -12,3 +12,4 @@ apps/web/playwright-report/
 !.env.example
 *.local.json
 *.keys.json
+CLAUDE.md

@@ -102,11 +102,19 @@ export interface TestChainOptions {
   readonly testTableVersion?: string;
 }
 
-/** Starts a simulated chain on a fake clock at `START_MS` and a fake timer. */
+/**
+ * The random seed of each test chain (`testing.md` intent 3). The emulator replaces a seed of 32 zero
+ * bytes, the default of `@ton/sandbox`, with new random bytes for each transaction. So a test chain
+ * needs a seed that is not zero, else each random draw of a table differs from run to run.
+ */
+const TEST_RANDOM_SEED = Buffer.alloc(32, 1);
+
+/** Starts a simulated chain on a fake clock at `START_MS`, a fake timer and a fixed random seed. */
 export const startTestChain = async (options: TestChainOptions = {}): Promise<TestChain> => {
   const clock = createFakeClock();
   const timer = createFakeTimer();
   const world = await startSimulated({ nowSeconds: Math.floor(START_MS / 1e3), ...options });
+  world.blockchain.random = TEST_RANDOM_SEED;
   const chain = await createSimulatedChain({ clock, timer, world });
 
   return { chain, world, clock, timer };

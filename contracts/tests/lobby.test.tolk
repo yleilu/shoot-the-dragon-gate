@@ -257,6 +257,24 @@ get fun `test lobby#1 a message with an unknown opcode fails with 0xFFFF and cha
     expect(lobby.snapshot()).toEqual(before);
 }
 
+get fun `test lobby#1 a message with a body of fewer than 32 bits fails with 0xFFFF and changes nothing`() {
+    val lobby = deployLobby(V010);
+    val before = lobby.snapshot();
+    val body = beginCell().storeUint(0xBEEF, 16).endCell();
+    val result = lobby.sendAny(opener().address, body, { value: grams("1"), bounce: true });
+    expect(result).toHaveFailedTx({ to: lobby.address, exitCode: 0xFFFF });
+    expect(lobby.snapshot()).toEqual(before);
+}
+
+get fun `test lobby#1 a message with an unknown opcode and a body of more than 32 bits fails with 0xFFFF and changes nothing`() {
+    val lobby = deployLobby(V010);
+    val before = lobby.snapshot();
+    val body = beginCell().storeUint(0xDEADBEEF, 32).storeUint(OPEN_QUERY_ID, 64).storeUint(0, 256).endCell();
+    val result = lobby.sendAny(opener().address, body, { value: grams("1"), bounce: true });
+    expect(result).toHaveFailedTx({ to: lobby.address, exitCode: 0xFFFF });
+    expect(lobby.snapshot()).toEqual(before);
+}
+
 get fun `test lobby#1 an open stores a pending open with the opener, the queryId and the time under the table address`() {
     val lobby = deployLobby(V010);
     openUndelivered(lobby, opener(), validParams(), openMinimum());

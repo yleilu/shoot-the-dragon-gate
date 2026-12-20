@@ -1,5 +1,12 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
+import { Cell } from '@ton/core';
+import { defaultConfig } from '@ton/sandbox';
+// The two fee modules by path: the package index imports the JSON build files, which the test runner cannot load.
+import { feePricesOf } from '../../../packages/contracts-ts/src/fee-prices';
+import { minTon } from '../../../packages/contracts-ts/src/fees';
+import { formatDgs } from '../src/game/format';
+import { WALLET_FEE_RESERVE } from '../src/game/wallet-fee';
 import { messageLog, openConsole, tick } from './support/console';
 import { playerOnTurn, seatWithInside, tableState } from './support/flow';
 import { openTable, openTablePage, setStepper } from './support/lobby';
@@ -12,6 +19,9 @@ import { expect, test } from './support/test';
 
 // The version of the console build, from the root `version.json`, as `src/version.ts` reads it.
 const { version: CLIENT_VERSION } = JSON.parse(readFileSync(new URL('../../../version.json', import.meta.url), 'utf8')) as { version: string };
+
+// The minimum TON of a Join at the default fee prices of the simulated chain (demo.md *Chain connection*).
+const JOIN_TON = minTon('Join', feePricesOf(Cell.fromBase64(defaultConfig)));
 
 // The turn time of the test table is 30 s. The fake clock moves past it as a person waits.
 const PAST_DEADLINE_SECONDS = 31;
@@ -195,7 +205,7 @@ test('demo#8 case 29: a Join from a wallet with too little TON gets C5 and sends
 
   await expectRowRefusal(page, 'Carol', 'Join', {
     code: 'C5 WalletTonLow',
-    why: 'Carol holds 0.05 TON. The Join needs 0.07 TON: 0.06 TON for the message and 0.01 TON for the wallet fee.',
+    why: `Carol holds 0.05 TON. The Join needs ${formatDgs(JOIN_TON + WALLET_FEE_RESERVE)} TON: ${formatDgs(JOIN_TON)} TON for the message and 0.01 TON for the wallet fee.`,
     fix: 'Press "+10 TON" for Carol on the lobby page.',
   });
   expect((await messageLog(page)).length).toBe(sent);

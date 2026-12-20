@@ -59,8 +59,19 @@ describe('simulated chain start', () => {
     expect(accountState === undefined ? null : accountState.type).toBe('active');
     const code = accountState !== undefined && accountState.type === 'active' ? accountState.state.code : null;
     expect(code === null || code === undefined ? null : code.hash().toString('hex')).toBe(buildHash('TestGameTable'));
-    expect(config.maintainer.equals(world.maintainer.address)).toBe(true);
+    expect(config === null ? null : config.maintainer.equals(world.maintainer.address)).toBe(true);
     expect(lobbyAccount.accountState === undefined ? null : lobbyAccount.accountState.type).toBe('active');
+  });
+
+  test('demo#2 the origin of the test table names the deploy wallet as its lobby', async () => {
+    const world = await startSimulated({ nowSeconds: START_MS / 1e3 });
+
+    const { lobby, tableIndex } = await world.testTable.getOrigin();
+    const tableWallet = await world.testTable.getTableWallet();
+
+    expect(lobby.equals(world.operator.address)).toBe(true);
+    expect(tableIndex).toBe(2n ** 64n - 1n);
+    expect(tableWallet).not.toBeNull();
   });
 
   test('demo#2 the serial runner runs one job at a time', async () => {

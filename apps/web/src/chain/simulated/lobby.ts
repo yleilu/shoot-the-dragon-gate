@@ -1,8 +1,9 @@
-import type { Address, Transaction } from '@ton/core';
-import { errorName, gameLobby, MIN_TON_OPEN_TABLE, TestGameTable } from '@stdg/contracts-ts';
-import type { ChainConnection, OpenLogEntry, TableParamsInput } from '../types';
+import type { Address, Message, Transaction } from '@ton/core';
+import { errorName, gameLobby, minTon, TestGameTable } from '@stdg/contracts-ts';
+import type { ActionResult, ChainConnection, OpenLogEntry, TableParamsInput } from '../types';
 import { isTo } from './start';
 import type { SimulatedWorld } from './start';
+import { readLobbyTables } from './table-list';
 import type { TableRegistry } from './tables';
 import { walletTonRefusal } from './wallet-ton';
 
@@ -23,19 +24,70 @@ type OpenResult = OpenLogEntry['result'];
 
 const OP_BITS = 32;
 
-/** The exit code of a `TableOpenRefused` message to the opener in the message chain, or `null`. */
-const refusalOf = (transactions: readonly Transaction[], opener: Address): number | null =>
-  transactions.reduce<number | null>((found, { inMessage }) => {
-    if (found !== null || inMessage === undefined || inMessage === null || !isTo(inMessage, opener)) {
-      return found;
-    }
-    const body = inMessage.body.beginParse();
-    if (body.remainingBits < OP_BITS || body.preloadUint(OP_BITS) !== gameLobby.TableOpenRefused.PREFIX) {
-      return found;
-    }
+const hasPrefix = (message: Message, prefix: number): boolean => {
+  const body = message.body.beginParse();
 
-    return Number(gameLobby.TableOpenRefused.fromSlice(body).exitCode);
-  }, null);
+  return body.remainingBits >= OP_BITS && body.preloadUint(OP_BITS) === prefix;
+};
+
+/** The bodies of the internal messages to `opener` in the message chain that have the opcode `prefix`. */
+const repliesTo = (transactions: readonly Transaction[], opener: Address, prefix: number): Message[] =>
+  transactions.flatMap(({ inMessage }) =>
+    inMessage === undefined || inMessage === null || !isTo(inMessage, opener) || !hasPrefix(inMessage, prefix)
+      ? []
+      : [inMessage],
+  );
+
+/** The events `TableOpened` of the lobby in the message chain: its external out messages. */
+const tableOpenedEvents = (transactions: readonly Transaction[], lobby: Address): gameLobby.TableOpened[] =>
+  transactions.flatMap(({ outMessages }) =>
+    outMessages
+      .values()
+      .filter(({ info }) => info.type === 'external-out' && info.src.equals(lobby))
+      .filter((message) => hasPrefix(message, gameLobby.TableOpened.PREFIX))
+      .map(({ body }) => gameLobby.TableOpened.fromSlice(body.beginParse())),
+  );
+
+interface OpenQuery {
+  readonly lobby: Address;
+  readonly opener: Address;
+  readonly queryId: bigint;
+}
+
+/**
+ * The result of one open, from the messages and the events of its send (`demo.md` *Chain
+ * connection*): a `TableOpenRefused` or a `TableDeployBounced` to the opener, or the event
+ * `TableOpened` of the lobby, each with the `queryId` of the open. A bounce gives the exit code of the
+ * failed transaction of the table. Gives `null` when the send holds none of the three.
+ *
+ * @param transactions - The transactions of the send.
+ * @param failure - The `ActionResult` of the send: the first failed transaction, when one failed.
+ * @param query - The lobby, the opener and the `queryId` of the open.
+ */
+export const openResultOf = (
+  transactions: readonly Transaction[],
+  failure: ActionResult,
+  query: OpenQuery,
+): OpenResult | null => {
+  const { lobby, opener, queryId } = query;
+  const refusal = repliesTo(transactions, opener, gameLobby.TableOpenRefused.PREFIX)
+    .map(({ body }) => gameLobby.TableOpenRefused.fromSlice(body.beginParse()))
+    .find((message) => message.queryId === queryId);
+  if (refusal !== undefined) {
+    const exitCode = Number(refusal.exitCode);
+
+    return { ok: false, exitCode, name: errorName(exitCode) };
+  }
+  const bounced = repliesTo(transactions, opener, gameLobby.TableDeployBounced.PREFIX).some(
+    ({ body }) => gameLobby.TableDeployBounced.fromSlice(body.beginParse()).queryId === queryId,
+  );
+  if (bounced && !failure.ok) {
+    return failure;
+  }
+  const opened = tableOpenedEvents(transactions, lobby).find((event) => event.queryId === queryId);
+
+  return opened === undefined ? null : { ok: true, table: opened.table.toRawString() };
+};
 
 const toParams = (params: TableParamsInput): gameLobby.TableParams =>
   gameLobby.TableParams.create({
@@ -48,9 +100,10 @@ const toParams = (params: TableParamsInput): gameLobby.TableParams =>
 
 /**
  * Creates the open of a table (`demo.md` *Open a table form*, `contracts/lobby.md` *Open a table*).
- * An open sends `OpenTable` from the opener with `MIN_TON_OPEN_TABLE`. The query ids count from 1.
- * When the wallet of the opener cannot pay for the open, the open gives `C5 WalletTonLow` and sends nothing.
- * A lobby table goes to the table registry after the test table, in table index order.
+ * An open sends `OpenTable` from the opener with the open minimum at the fee prices of the chain.
+ * The query ids count from 1. When the wallet of the opener cannot pay for the open, the open gives
+ * `C5 WalletTonLow` and sends nothing. After each send, the lobby table list is read again, and each
+ * new lobby table goes to the table registry after the test table, in table index order.
  *
  * @param context - The world and the table registry.
  */
@@ -69,47 +122,52 @@ export const createLobby = (context: LobbyContext): Lobby => {
     return found.wallet;
   };
 
-  const open = async (opener: string, params: TableParamsInput, queryId: bigint): Promise<OpenResult> => {
+  // The table list of contracts/lobby.md, Table list. A table that the registry does not hold yet goes to it.
+  const addNewTables = async (): Promise<void> => {
+    const listed = await readLobbyTables(world);
+    await listed.reduce(async (previous, { index, address }) => {
+      await previous;
+      if (!tables.has(address.toRawString())) {
+        // GameTable has each getter and each player message of TestGameTable. It refuses SetNextCards.
+        await tables.add(blockchain.openContract(TestGameTable.fromAddress(address)), {
+          label: `Table #${index}`,
+          isTestTable: false,
+        });
+      }
+    }, Promise.resolve());
+  };
+
+  const open = async (opener: string, params: TableParamsInput, queryId: bigint, openTon: bigint): Promise<OpenResult> => {
     const wallet = walletOf(opener);
-    const tableParams = toParams(params);
-    const tableIndex = await lobby.getNextTableIndex();
     const { result, outcome } = await tables.sendLogged({
       from: opener,
       to: lobby.address,
       op: 'OpenTable',
-      send: () => lobby.sendOpenTable(wallet.getSender(), MIN_TON_OPEN_TABLE, { queryId, params: tableParams }),
+      send: () =>
+        lobby.sendOpenTable(wallet.getSender(), openTon, { queryId, params: toParams(params) }),
     });
-    const refusal = refusalOf(result.transactions, wallet.address);
-    if (refusal !== null) {
-      return { ok: false, exitCode: refusal, name: errorName(refusal) };
+    await addNewTables();
+    const found = openResultOf(result.transactions, outcome, { lobby: lobby.address, opener: wallet.address, queryId });
+    if (found !== null) {
+      return found;
     }
     if (!outcome.ok) {
       return outcome;
     }
-    const address = await lobby.getTableAddress(tableParams, tableIndex);
-    const { accountState } = await blockchain.getContract(address);
-    if (accountState === undefined || accountState.type !== 'active') {
-      throw new Error(`The open of table #${tableIndex} deployed no table at ${address.toRawString()}`);
-    }
-    // GameTable has each getter and each player message of TestGameTable. It refuses SetNextCards.
-    await tables.add(blockchain.openContract(TestGameTable.fromAddress(address)), {
-      label: `Table #${tableIndex}`,
-      isTestTable: false,
-    });
-
-    return { ok: true, table: address.toRawString() };
+    throw new Error(`The open with the query id ${queryId} got no TableOpenRefused, no TableDeployBounced and no TableOpened`);
   };
 
   return {
     openTable: async (opener, params) => {
       // The wallet check of demo.md *Console refusals*, kind 2: a refused open sends nothing and gets no query id.
-      const tonLow = await walletTonRefusal(world, walletOf(opener).address, MIN_TON_OPEN_TABLE);
+      const openTon = minTon('OpenTable', world.feePrices());
+      const tonLow = await walletTonRefusal(world, walletOf(opener).address, openTon);
       if (tonLow !== null) {
         return tonLow;
       }
       lastQueryId += 1n;
       const queryId = lastQueryId;
-      const entry: OpenLogEntry = { queryId, opener, params, result: await open(opener, params, queryId) };
+      const entry: OpenLogEntry = { queryId, opener, params, result: await open(opener, params, queryId, openTon) };
       log.unshift(entry);
 
       return entry;

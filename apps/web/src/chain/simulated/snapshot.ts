@@ -1,5 +1,5 @@
 import type { Address } from '@ton/core';
-import { JettonWallet, TIMEOUT_RESERVE } from '@stdg/contracts-ts';
+import { JettonWallet, timeoutReserve } from '@stdg/contracts-ts';
 import { maintainerState } from '../../game/maintainer-state';
 import type { ChainSnapshot, OpenLogEntry, PlayerView, TableView } from '../types';
 import type { SimulatedWorld } from './start';
@@ -61,7 +61,7 @@ export const readSnapshot = async (
       address: maintainer.address.toRawString(),
       ton: maintainerTon,
       timeoutsSent,
-      state: maintainerState(maintainerTon, TIMEOUT_RESERVE),
+      state: maintainerState(maintainerTon, timeoutReserve(world.feePrices())),
     },
     tables,
     openLog,

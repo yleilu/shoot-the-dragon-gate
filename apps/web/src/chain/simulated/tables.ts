@@ -39,6 +39,8 @@ export interface LoggedResult {
 /** The tables of the simulated chain with their views, and the message log. */
 export interface TableRegistry {
   readonly add: (contract: SandboxContract<TestGameTable>, identity: TableIdentity) => Promise<void>;
+  /** True when the registry holds the table at the raw address `table`. */
+  readonly has: (table: string) => boolean;
   readonly view: (table: string) => TableView;
   readonly contract: (table: string) => SandboxContract<TestGameTable>;
   readonly views: () => readonly TableView[];
@@ -98,6 +100,7 @@ export const createTableRegistry = (world: SimulatedWorld): TableRegistry => {
     add: async (contract, identity) => {
       entries.set(contract.address.toRawString(), { contract, view: await openTableView(contract, identity, names) });
     },
+    has: (table) => entries.has(table),
     view: (table) => entryOf(table).view,
     contract: (table) => entryOf(table).contract,
     views: () => [...entries.values()].map(({ view }) => view),

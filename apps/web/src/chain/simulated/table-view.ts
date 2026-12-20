@@ -182,6 +182,11 @@ export const foldEvents = (view: TableView, events: readonly TableEvent[], names
 
 const readConfig = async (table: SandboxContract<TestGameTable>): Promise<TableConfigView> => {
   const config = await table.getConfig();
+  // WIP not final: docs/specs/demo.md *Table not ready*, tracked in M4 — a table with no config throws, it does not show as not ready
+  if (config === null) {
+    throw new Error(`Table ${table.address.toRawString()} has no config`);
+  }
+  // WIP end: docs/specs/demo.md *Table not ready*
   const [major, minor, patch] = await table.getVersion();
 
   return {

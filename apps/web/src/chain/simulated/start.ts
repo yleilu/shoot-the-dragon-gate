@@ -2,7 +2,17 @@ import { Cell, Dictionary } from '@ton/core';
 import type { Address, Message, Transaction } from '@ton/core';
 import { Blockchain } from '@ton/sandbox';
 import type { SandboxContract, SendMessageResult, TreasuryContract } from '@ton/sandbox';
-import { contractCode, GameLobby, gameLobby, JettonMinter, TestGameTable, testGameTable } from '@stdg/contracts-ts';
+import {
+  contractCode,
+  feePricesOf,
+  GameLobby,
+  gameLobby,
+  JettonMinter,
+  minTon,
+  TestGameTable,
+  testGameTable,
+} from '@stdg/contracts-ts';
+import type { FeePrices } from '@stdg/contracts-ts';
 import { UNIT } from '../../game/format';
 import { CLIENT_VERSION } from '../../version';
 import { mintDgs } from './jetton';
@@ -16,11 +26,10 @@ const PLAYER_TON = 10n * UNIT;
 const PLAYER_DGS = 200n * UNIT;
 const DEPLOY_TON = UNIT;
 
-// The test table config (demo.md *Chain connection*). The lobby never reaches this table index.
+// The origin and the config of the test table (demo.md *Chain connection*). The table index is the
+// largest uint64.
 const TEST_TABLE_INDEX = 2n ** 64n - 1n;
 const TEST_TABLE_PARAMS = { blind: UNIT, turnTime: 30n, deckCount: 1n, minPlayers: 2n, maxSeats: 6n } as const;
-const CARD_VALUES = 52;
-const COUNT_BITS = 4n;
 
 export interface SimulatedPlayer {
   readonly name: string;
@@ -36,6 +45,8 @@ export interface SimulatedWorld {
   readonly minter: SandboxContract<JettonMinter>;
   readonly lobby: SandboxContract<GameLobby>;
   readonly testTable: SandboxContract<TestGameTable>;
+  /** The fee prices of the current config of the chain. A config change changes each minimum TON. */
+  readonly feePrices: () => FeePrices;
 }
 
 export interface StartOptions {
@@ -95,19 +106,14 @@ const parseVersion = (version: string): { readonly major: bigint; readonly minor
   return { major: BigInt(major), minor: BigInt(minor), patch: BigInt(patch) };
 };
 
-const fullShoeCounts = (deckCount: bigint): bigint =>
-  Array.from({ length: CARD_VALUES }).reduce<bigint>((counts) => (counts << COUNT_BITS) | deckCount, 0n);
-
-// The deploy data of the test table: the initial state of contracts/table.md, Storage layout, and
-// an empty next-card queue (contracts/test-cards.tolk, testTableInitialRoot).
-const testTableStorage = (
-  config: testGameTable.TableConfig,
-): Parameters<typeof TestGameTable.fromStorage>[0] => ({
-  config: { ref: config },
+// The deploy data of the test table: the origin, the initial state of contracts/table.md, Storage
+// layout, and an empty next-card queue (contracts/test-table.md, Deploys).
+const testTableStorage = (origin: testGameTable.TableOrigin): Parameters<typeof TestGameTable.fromStorage>[0] => ({
+  origin,
+  config: null,
   ledger: {
     ref: testGameTable.Ledger.create({
       tableWallet: null,
-      initPayer: null,
       balances: Dictionary.empty(),
       pot: 0n,
       acceptedTotal: 0n,
@@ -123,14 +129,24 @@ const testTableStorage = (
       cursor: 0n,
       roundId: 0n,
       turn: null,
-      shoe: testGameTable.Shoe.create({
-        cardsLeft: config.deckCount * BigInt(CARD_VALUES),
-        counts: fullShoeCounts(config.deckCount),
-      }),
+      shoe: testGameTable.Shoe.create({ cardsLeft: 0n, counts: 0n }),
     }),
   },
   nextCards: Cell.EMPTY,
 });
+
+const OP_BITS = 32;
+
+/** True when the message chain holds a `TableReady` to `lobby`. */
+const holdsTableReady = (result: SendMessageResult, lobby: Address): boolean =>
+  result.transactions.some(({ inMessage }) => {
+    if (inMessage === undefined || inMessage === null || !isTo(inMessage, lobby)) {
+      return false;
+    }
+    const body = inMessage.body.beginParse();
+
+    return body.remainingBits >= OP_BITS && body.preloadUint(OP_BITS) === testGameTable.TableReady.PREFIX;
+  });
 
 /**
  * Creates the `@ton/sandbox` chain, the wallets with their start funding, the jetton, GameLobby
@@ -182,22 +198,23 @@ export const startSimulated = async (options: StartOptions): Promise<SimulatedWo
   );
   expectSuccess('deploy GameLobby', await lobby.sendDeploy(operator.getSender(), DEPLOY_TON));
 
+  const feePrices = (): FeePrices => feePricesOf(blockchain.config);
+  // The deploy wallet is the lobby of the origin of the test table. It sends the InitTable and gets the TableReady.
+  const origin = testGameTable.TableOrigin.create({ lobby: operator.address, tableIndex: TEST_TABLE_INDEX });
   const config = testGameTable.TableConfig.create({
     version: testGameTable.Version.create(parseVersion(testTableVersion)),
-    origin: { ref: testGameTable.TableOrigin.create({ lobby: lobby.address, tableIndex: TEST_TABLE_INDEX }) },
     jettonMaster: minter.address,
     maintainer: maintainer.address,
     ...TEST_TABLE_PARAMS,
   });
   const testTable = blockchain.openContract(
-    TestGameTable.fromStorage(testTableStorage(config), { overrideContractCode: contractCode('TestGameTable') }),
+    TestGameTable.fromStorage(testTableStorage(origin), { overrideContractCode: contractCode('TestGameTable') }),
   );
-  // The table returns the excess of its wallet reply to the operator (contracts/table.md, Gas and fees).
-  const init = await testTable.sendInitTable(operator.getSender(), DEPLOY_TON, { sendExcessesTo: operator.address });
+  const init = await testTable.sendInitTable(operator.getSender(), minTon('InitTable', feePrices()), { config: { ref: config } });
   expectSuccess('deploy the test table', init);
-  if ((await testTable.getTableWallet()) === null) {
-    throw new Error('The test table has no table wallet after the start');
+  if (!holdsTableReady(init, operator.address)) {
+    throw new Error('The test table sent no TableReady to the deploy wallet');
   }
 
-  return { blockchain, operator, maintainer, players, minter, lobby, testTable };
+  return { blockchain, operator, maintainer, players, minter, lobby, testTable, feePrices };
 };

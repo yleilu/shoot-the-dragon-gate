@@ -80,7 +80,9 @@ export interface MaintainerStatusMessage {
 /** One open result of a test player wallet of the console channel. */
 export type OpenResultMessage =
   | { readonly kind: 'refused'; readonly queryId: string; readonly exitCode: number }
-  | { readonly kind: 'bounced'; readonly queryId: string; readonly exitCode: number }
+  // WIP not final: docs/specs/architecture.md Console object, tracked in M4 — a bounce whose failed table transaction is not indexed gets a null exit code
+  | { readonly kind: 'bounced'; readonly queryId: string; readonly exitCode: number | null }
+  // WIP end: docs/specs/architecture.md Console object
   | { readonly kind: 'opened'; readonly queryId: string; readonly table: string }
   | { readonly kind: 'accepted'; readonly queryId: string; readonly openedAt: number };
 

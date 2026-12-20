@@ -2,6 +2,7 @@ import { Address, beginCell } from '@ton/core';
 import { OpenTable, TableOpened } from '@stdg/contracts-ts/src/gen/GameLobby.gen';
 import { env, exports } from 'cloudflare:workers';
 import { maintainerWalletOf } from '../src/wallet-object';
+import { advanceBy } from './fake-clock';
 import { addressSlice, setJettonWallet, setLobbyTable, setNextTableIndex } from './fake-lobby';
 import { EMPTY_TABLE, setTableGetters } from './fake-table';
 import { addressOf, openSocket } from './sockets';
@@ -83,6 +84,7 @@ export const setConsoleChain = (fake: FakeTonApi, { nextIndex, open }: { readonl
 
 /** One transaction of GameLobby. */
 export interface LobbyTransaction {
+  /** The block time of the transaction. By default the block time of the fake. */
   readonly nowMs?: number;
   readonly inMessageHash?: string;
   readonly inMessage?: { readonly from: Address; readonly body: Cell };
@@ -105,7 +107,7 @@ export const addLobbyTransaction = (fake: FakeTonApi, lt: bigint, transaction: L
     account: LOBBY_RAW,
     hash: `lobby-${lt}`,
     lt,
-    nowMs: transaction.nowMs ?? 0,
+    nowMs: transaction.nowMs ?? fake.blockTimeMs,
     inMessageHash: transaction.inMessageHash ?? `lobby-in-${lt}`,
     ...(inMessage === undefined ? {} : { inMessage: { source: inMessage.from.toRawString(), body: boc(inMessage.body) } }),
     events: (transaction.events ?? []).map(boc),
@@ -136,3 +138,17 @@ export const connectConsole = async (
 
   return { socket, hello, first };
 };
+
+/**
+ * Moves the fake clock 5 s, runs the read of the console object at that time, and gives its console message.
+ *
+ * @param socket - The console channel.
+ */
+export const nextRead = async (socket: ClientSocket): Promise<ConsoleMessage> => {
+  await advanceBy(READ_INTERVAL_MS, [consoleStub()]);
+
+  return (await socket.next()) as ConsoleMessage;
+};
+
+/** The number of requests of the fake TON API to a path. */
+export const countOf = (fake: FakeTonApi, path: string): number => fake.requests.filter((request) => request.path === path).length;

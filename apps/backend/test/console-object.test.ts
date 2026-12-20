@@ -1,63 +1,58 @@
 // The first import: it sets `globalThis.window` before a TON library loads.
 import '../src/window';
-import { TableDeployBounced, TableOpenRefused } from '@stdg/contracts-ts/src/gen/GameLobby.gen';
-import { beginCell } from '@ton/core';
 import { reset, runInDurableObject } from 'cloudflare:test';
 import { exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { maintainerState } from '../src/maintainer-state';
 import { BACKEND_VERSION } from '../src/version';
-import { WALLET_OBJECT_NAME } from '../src/wallet-object';
 import {
-  addLobbyTransaction,
   connectConsole,
   consoleStub,
+  countOf,
   LOBBY_PATH,
   MAINTAINER,
   MAINTAINER_TON,
-  openTable,
+  nextRead,
   READ_INTERVAL_MS,
   setConsoleChain,
-  setOpenTable,
-  STRANGER,
   tableAt,
-  tableOpened,
   walletMessageOf,
   WALLETS
 } from './console-fixtures';
-import { advanceBy, FAKE_START_MS, useFakeClock } from './fake-clock';
+import { advanceBy, advanceTo, FAKE_START_MS, useFakeClock } from './fake-clock';
+import { EMPTY_TABLE, setTableGetters } from './fake-table';
 import { useFakeTonApi } from './fake-ton-api';
-import { join, PLAYER } from './relay-fixtures';
-import { setActiveWallet, signedBocOf } from './player-wallet';
-import { closeSockets } from './sockets';
+import { addressOf, closeSockets, openSocket } from './sockets';
 import { until } from './until';
 import type { ConsoleMessage } from '@stdg/backend-api';
-import type { Address } from '@ton/core';
+import type { FakeTableState } from './fake-table';
 import type { FakeTonApi } from './fake-ton-api';
+
+// The console channel of the console object (architecture.md, *Console object*): its reads, its
+// messages and the maintainer status.
 
 const FEE_PRICES = {
   gas: { flatGasLimit: '100', flatGasPrice: '6667', gasPrice: '4369067' },
   forward: { lumpPrice: '66667', bitPrice: '4369067', cellPrice: '436906667' }
 };
+const BLOCK_TIME_PATH = '/api/v3/masterchainInfo';
+// The default alarm margin of a table object before 20 lag samples exist.
+const DEFAULT_ALARM_MARGIN_MS = 1_500;
+
+// The wallets that the console object keeps for its one channel.
+const channelWallets = (): Promise<unknown[]> =>
+  runInDurableObject(consoleStub(), (_, state) => {
+    const attachment: unknown = state.getWebSockets().at(0)?.deserializeAttachment();
+
+    return typeof attachment === 'object' && attachment !== null && 'wallets' in attachment && Array.isArray(attachment.wallets)
+      ? attachment.wallets
+      : [];
+  });
 
 const consoleAlarm = (): Promise<number | null> => runInDurableObject(consoleStub(), (_, state) => state.storage.getAlarm());
 
-const tableAlarm = (table: Address): Promise<number | null> =>
-  runInDurableObject(exports.TableObject.getByName(table.toRawString()), (_, state) => state.storage.getAlarm());
-
-// The requests of the fake TON API that name an address.
-const requestsTo = (fake: FakeTonApi, address: string, path?: string): number =>
-  fake.requests.filter((request) => request.address === address && (path === undefined || request.path === path)).length;
-
 describe('console object', () => {
   let fake: FakeTonApi;
-
-  // Runs the next read of the console object and gives its console message.
-  const nextRead = async (socket: { readonly next: () => Promise<unknown> }): Promise<ConsoleMessage> => {
-    await advanceBy(READ_INTERVAL_MS, [consoleStub()]);
-
-    return (await socket.next()) as ConsoleMessage;
-  };
 
   beforeEach(async () => {
     await reset();
@@ -104,67 +99,50 @@ describe('console object', () => {
       [
         LOBBY_PATH,
         LOBBY_PATH,
-        '/api/v3/masterchainInfo',
+        BLOCK_TIME_PATH,
         ...WALLETS.map(() => '/api/v3/walletInformation'),
         ...WALLETS.map(() => '/api/v3/jetton/wallets')
       ].toSorted()
     );
   });
 
-  test('architecture#4 a lobby with next index 3 and no table wallet at index 1 lists indexes 0 and 2, then a TableOpened of index 3 adds a third table and its open result', async () => {
-    setConsoleChain(fake, { nextIndex: 3, open: [0, 2] });
-    setOpenTable(fake, tableAt(3));
-    const { socket, first } = await connectConsole();
-    addLobbyTransaction(fake, 20n, { events: [tableOpened(42n, WALLETS[0] ?? STRANGER, 3)] });
-    const second = await nextRead(socket);
-
-    expect(first.tables).toEqual([tableAt(0).toRawString(), tableAt(2).toRawString()]);
-    expect(second.tables).toEqual([0, 2, 3].map((index) => tableAt(index).toRawString()));
-    expect(second.openResults).toEqual([{ kind: 'opened', queryId: '42', table: tableAt(3).toRawString() }]);
-  });
-
-  test('architecture#4 a table with a config and no table wallet is not in the list', async () => {
-    setConsoleChain(fake, { nextIndex: 2, open: [0] });
-    setOpenTable(fake, tableAt(1));
-    fake.setGetMethod(tableAt(1).toRawString(), 'get_table_wallet', [{ type: 'null' }]);
-    const { first } = await connectConsole();
-
-    expect(first.tables).toEqual([tableAt(0).toRawString()]);
-  });
-
-  test('architecture#4 the open results of a channel hold each refusal, each accepted open and each bounced deploy of its wallets, in the order of the lobby transactions', async () => {
+  test('architecture#4 an open console channel with no hello yet gets a console message 5 s after it opened', async () => {
     setConsoleChain(fake, { nextIndex: 1, open: [0] });
-    const [w1, w2, w3] = WALLETS;
-    if (w1 === undefined || w2 === undefined || w3 === undefined) {
-      throw new Error('The test needs 3 wallets');
-    }
-
-    const { socket } = await connectConsole([w1, w2, w3]);
-    const bouncedTable = tableAt(4);
-    const openedAt = FAKE_START_MS - 3_000;
-    addLobbyTransaction(fake, 20n, {
-      inMessage: { from: w2, body: openTable(8n) },
-      outMessages: [{ to: w2, body: TableOpenRefused.toCell(TableOpenRefused.create({ queryId: 8n, exitCode: 1003n })) }]
-    });
-    addLobbyTransaction(fake, 21n, { nowMs: openedAt, inMessage: { from: w3, body: openTable(9n) } });
-    addLobbyTransaction(fake, 22n, {
-      inMessageHash: 'bounce-1',
-      // A bounced message: the bounce opcode 0xffffffff, then the start of the deploy body.
-      inMessage: { from: bouncedTable, body: beginCell().storeUint(0xffffffff, 32).endCell() },
-      outMessages: [{ to: w1, body: TableDeployBounced.toCell(TableDeployBounced.create({ queryId: 10n })) }]
-    });
-    fake.transactions.push({ account: bouncedTable.toRawString(), hash: 'deploy', lt: 5n, nowMs: 0, inMessageHash: 'deploy-1', traceOf: 'bounce-1', exitCode: 9 });
-    addLobbyTransaction(fake, 23n, {
-      inMessage: { from: STRANGER, body: openTable(11n) },
-      outMessages: [{ to: STRANGER, body: TableOpenRefused.toCell(TableOpenRefused.create({ queryId: 11n, exitCode: 1003n })) }]
-    });
+    const socket = await openSocket('/console');
+    await socket.next();
+    const alarm = await consoleAlarm();
     const message = await nextRead(socket);
 
-    expect(message.openResults).toEqual([
-      { kind: 'refused', queryId: '8', exitCode: 1003 },
-      { kind: 'accepted', queryId: '9', openedAt },
-      { kind: 'bounced', queryId: '10', exitCode: 9 }
-    ]);
+    expect(alarm).toBe(FAKE_START_MS + READ_INTERVAL_MS);
+    expect({ tables: message.tables, wallets: message.wallets }).toEqual({ tables: [tableAt(0).toRawString()], wallets: [] });
+  });
+
+  test('architecture#4 a second hello inside 5 s after a read changes the wallets of the channel and adds no read', async () => {
+    setConsoleChain(fake, { nextIndex: 1, open: [0] });
+    const [wallet] = WALLETS;
+    if (wallet === undefined) {
+      throw new Error('The test needs a wallet');
+    }
+
+    const { socket } = await connectConsole();
+    const reads = countOf(fake, BLOCK_TIME_PATH);
+    socket.send({ kind: 'wallets', addresses: [wallet.toString()] });
+    // The console object handled the second hello when the channel holds its one wallet.
+    await until(async () => (await channelWallets()).length === 1);
+    const message = await nextRead(socket);
+
+    expect(message.wallets).toEqual([walletMessageOf(wallet, 1)]);
+    expect(countOf(fake, BLOCK_TIME_PATH) - reads).toBe(1);
+  });
+
+  test('architecture#4 the console object refuses a hello with more than 5 wallets: it closes the channel and reads nothing', async () => {
+    setConsoleChain(fake, { nextIndex: 1, open: [0] });
+    const socket = await openSocket('/console');
+    await socket.next();
+    socket.send({ kind: 'wallets', addresses: [...WALLETS, addressOf(0x5e)].map((wallet) => wallet.toString()) });
+
+    expect(await socket.closed).toEqual({ code: 1008, reason: 'expected at most 5 wallets' });
+    expect(countOf(fake, '/api/v3/walletInformation')).toBe(0);
   });
 
   test('architecture#4 after the console channel closes the console object makes no read and sets no alarm', async () => {
@@ -207,80 +185,43 @@ describe('console object', () => {
   });
 
   test('architecture#2 the Timeout count of the console message comes from the wallet object with no request for it', async () => {
-    const sentAt = FAKE_START_MS - 1_000;
-    const table = tableAt(0);
-    setConsoleChain(fake, { nextIndex: 1, open: [0] });
-    await runInDurableObject(exports.WalletObject.getByName(WALLET_OBJECT_NAME), (_, state) => {
-      state.storage.sql.exec(
-        'UPDATE wallet_state SET timeout_count = 3, last_table = ?, last_round_id = ?, last_sent_at = ? WHERE id = 1',
-        table.toRawString(),
-        '7',
-        sentAt
-      );
+    const [player] = WALLETS;
+    if (player === undefined) {
+      throw new Error('The test needs a wallet');
+    }
+
+    // Two tables whose turns end 10 s apart. Each table object sends one Timeout through the wallet object.
+    const deadlines = [FAKE_START_MS + 60_000, FAKE_START_MS + 70_000];
+    const tables = [tableAt(0), tableAt(1)];
+    const stubs = () => tables.map((table) => exports.TableObject.getByName(table.toRawString()));
+    const turnUntil = (deadlineMs: number): FakeTableState => ({
+      ...EMPTY_TABLE,
+      seats: [{ seatKey: 1, player, timeoutCount: 0 }],
+      roundId: 3n,
+      turn: { player, gate1: 4, gate2: 9, deadlineS: deadlineMs / 1000 }
     });
-    await runInDurableObject(exports.TableObject.getByName(table.toRawString()), (_, state) =>
-      state.storage.put('lastTimeout', { roundId: 7n, sentAt, state: 'confirmed' })
-    );
+    setConsoleChain(fake, { nextIndex: 0, open: [] });
+    tables.forEach((table, n) => setTableGetters(fake, table.toRawString(), turnUntil(deadlines[n] ?? 0)));
+    fake.seqnos.set(MAINTAINER, 0);
+    await Promise.all(stubs().map((stub) => stub.wake(null)));
+    fake.blockTimeMs = deadlines[1] ?? 0;
+    await advanceTo((deadlines[0] ?? 0) + DEFAULT_ALARM_MARGIN_MS, stubs());
+    // The first Timeout reached the chain, so the wallet object can send the next one.
+    fake.seqnos.set(MAINTAINER, 1);
+    const lastSentAt = (deadlines[1] ?? 0) + DEFAULT_ALARM_MARGIN_MS;
+    await advanceTo(lastSentAt, stubs());
+    const before = fake.requests.length;
     const { first } = await connectConsole();
 
+    expect(fake.sentBocs).toHaveLength(2);
     expect(first.maintainer).toEqual({
       address: MAINTAINER,
       ton: MAINTAINER_TON.toString(),
-      timeoutsSent: 3,
-      lastTimeout: { table: table.toRawString(), timeout: { roundId: '7', sentAt, state: 'confirmed' } },
+      timeoutsSent: 2,
+      lastTimeout: { table: tables[1]?.toRawString(), timeout: { roundId: '3', sentAt: lastSentAt, state: 'sent' } },
       state: 'ok'
     });
-    // The only request about the maintainer wallet is the read of its balance.
-    expect(fake.requests.filter(({ address }) => address === MAINTAINER).map(({ path }) => path)).toEqual([LOBBY_PATH]);
-  });
-
-  test('architecture#4 a folded TableOpened of a new table wakes its table object one time, and that object reads the chain one time', async () => {
-    setConsoleChain(fake, { nextIndex: 1, open: [0] });
-    setOpenTable(fake, tableAt(1));
-    const { socket } = await connectConsole();
-    addLobbyTransaction(fake, 20n, { events: [tableOpened(1n, WALLETS[0] ?? STRANGER, 1)] });
-    await nextRead(socket);
-    const afterWake = requestsTo(fake, tableAt(1).toRawString(), '/api/v3/runGetMethod');
-    await nextRead(socket);
-    await nextRead(socket);
-
-    // One read at the first start: get_version() and the 4 getters of the copy.
-    expect(afterWake).toBe(5);
-    expect(requestsTo(fake, tableAt(1).toRawString(), '/api/v3/runGetMethod')).toBe(5);
-    // A table of the getter list of the first start gets no wake.
-    expect(requestsTo(fake, tableAt(0).toRawString(), '/api/v3/runGetMethod')).toBe(1);
-  });
-
-  test('architecture#4 isKnownOpenTable is true for a table of the getter list and for a folded TableOpened, and false for a table that waits for its TableReady', async () => {
-    setConsoleChain(fake, { nextIndex: 3, open: [0, 2] });
-    setOpenTable(fake, tableAt(3));
-    fake.setGetMethod(tableAt(1).toRawString(), 'get_table_wallet', [{ type: 'null' }]);
-    const { socket } = await connectConsole();
-    addLobbyTransaction(fake, 20n, { events: [tableOpened(0n, null, 3)] });
-    await nextRead(socket);
-    const before = fake.requests.length;
-    const known = await Promise.all([0, 1, 2, 3].map((index) => consoleStub().isKnownOpenTable(tableAt(index).toRawString())));
-
-    expect(known).toEqual([true, false, true, true]);
-    expect(fake.requests.length).toBe(before);
-  });
-
-  test('architecture#4 a relayed message to a table whose TableOpened the console object folded wakes its table object', async () => {
-    setConsoleChain(fake, { nextIndex: 1, open: [0] });
-    setOpenTable(fake, tableAt(3));
-    setActiveWallet(fake, PLAYER.address, PLAYER.init);
-    const { socket } = await connectConsole();
-    addLobbyTransaction(fake, 20n, { events: [tableOpened(3n, PLAYER.address, 3)] });
-    await nextRead(socket);
-    const alarmBefore = await tableAlarm(tableAt(3));
-    const response = await exports.default.fetch('https://backend.test/relay', {
-      method: 'POST',
-      body: JSON.stringify({ boc: signedBocOf(PLAYER, [join(tableAt(3))]) })
-    });
-
-    expect(await response.json()).toEqual({ ok: true, hash: 'fake-hash-1' });
-    expect(alarmBefore).toBeNull();
-    // The table object searches for the relayed message (architecture.md, *Chain reads*, time 2).
-    expect(await tableAlarm(tableAt(3))).not.toBeNull();
+    // The only request of the console object about the maintainer wallet is the read of its balance.
+    expect(fake.requests.slice(before).filter(({ address }) => address === MAINTAINER).map(({ path }) => path)).toEqual([LOBBY_PATH]);
   });
 });

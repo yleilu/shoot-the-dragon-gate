@@ -380,7 +380,14 @@
               "pattern": "^(0|[1-9][0-9]*)$"
             },
             "exitCode": {
-              "type": "integer"
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [

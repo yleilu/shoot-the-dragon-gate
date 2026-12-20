@@ -146,4 +146,12 @@ describe('backend API schema', () => {
       });
     });
   });
+
+  test('architecture#4 a bounced open result has an exit code or null, and a refused open result has an exit code only', () => {
+    const bounced = (exitCode: number | null) => ({ kind: 'bounced', queryId: '7', exitCode }) satisfies OpenResultMessage;
+    const valid = validatorOf('OpenResultMessage');
+
+    expect([bounced(9), bounced(null)].map(valid)).toEqual([true, true]);
+    expect(valid({ kind: 'refused', queryId: '7', exitCode: null })).toBe(false);
+  });
 });

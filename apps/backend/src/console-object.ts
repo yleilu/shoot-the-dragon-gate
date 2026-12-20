@@ -3,22 +3,13 @@ import { JettonMinter } from '@stdg/contracts-ts/src/gen/JettonMinter.gen';
 import { DurableObject } from 'cloudflare:workers';
 import { nowMs } from './clock';
 import { FeePriceCache, feePricesOfMessage } from './fee-prices';
-import { lobbyEventsOf } from './lobby-events';
-import { readLobbyTableList } from './lobby-tables';
+import { ConsoleLobby } from './console-lobby';
 import { maintainerState, timeoutReserve } from './maintainer-state';
 import { getterProvider } from './reads';
 import { tonApiOf } from './ton-api';
 import { BACKEND_VERSION } from './version';
 import { maintainerWalletOf, WALLET_OBJECT_NAME } from './wallet-object';
-import type {
-  ConsoleMessage,
-  FeePricesMessage,
-  HelloMessage,
-  MaintainerStatusMessage,
-  OpenResultMessage,
-  WalletMessage
-} from '@stdg/backend-api';
-import type { LobbyEvent } from './lobby-events';
+import type { ConsoleMessage, FeePricesMessage, HelloMessage, MaintainerStatusMessage, WalletMessage } from '@stdg/backend-api';
 import type { MaintainerState } from './maintainer-state';
 import type { TableObject } from './table-object';
 import type { TonApi } from './ton-api';
@@ -37,20 +28,15 @@ const STATE_TEXT: Readonly<Record<MaintainerState, MaintainerStatusMessage['stat
   lostContact: 'lost contact'
 };
 
-interface StateRow extends Record<string, SqlStorageValue> {
-  lobby_lt: string | null;
-  maintainer_ton: string | null;
-}
+// The most test player wallets of one console channel (architecture.md, *Console object*, step 2).
+const MAX_WALLETS = 5;
+// The close code and reason of a channel whose hello holds more than 5 wallets.
+const TOO_MANY_WALLETS_CLOSE = { code: 1008, reason: 'expected at most 5 wallets' } as const;
+const READ_AT_KEY = 'readAt';
 
 /** The test player wallets of one console channel, from its hello: raw addresses. */
 interface ChannelAttachment {
   readonly wallets: readonly string[];
-}
-
-/** One open result with the raw address of its opener. */
-interface StoredResult {
-  readonly opener: string;
-  readonly result: OpenResultMessage;
 }
 
 const rawOrNull = (text: unknown): string | null => {
@@ -75,8 +61,8 @@ const walletsOf = (socket: WebSocket): readonly string[] => {
   return attachment.wallets.filter((wallet): wallet is string => typeof wallet === 'string');
 };
 
-// The wallets of a console hello (`ConsoleHello`), as raw addresses, or null for another message.
-const helloWalletsOf = (message: string | ArrayBuffer): string[] | null => {
+// The addresses of a console hello (`ConsoleHello`), or null for another message.
+const helloAddressesOf = (message: string | ArrayBuffer): unknown[] | null => {
   if (typeof message !== 'string') {
     return null;
   }
@@ -91,7 +77,7 @@ const helloWalletsOf = (message: string | ArrayBuffer): string[] | null => {
     return null;
   }
 
-  return Array.isArray(hello.addresses) ? hello.addresses.map(rawOrNull).filter((wallet) => wallet !== null) : null;
+  return Array.isArray(hello.addresses) ? hello.addresses : null;
 };
 
 /**
@@ -103,26 +89,38 @@ const helloWalletsOf = (message: string | ArrayBuffer): string[] | null => {
 export class ConsoleObject extends DurableObject<Env> {
   private readonly api: TonApi;
   private readonly feePrices: FeePriceCache;
+  private readonly lobby: ConsoleLobby;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.api = tonApiOf(env);
     this.feePrices = new FeePriceCache(ctx.storage, this.api);
     ctx.storage.sql.exec(`
-      CREATE TABLE IF NOT EXISTS lobby_tables (position INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT NOT NULL UNIQUE);
-      CREATE TABLE IF NOT EXISTS open_results (position INTEGER PRIMARY KEY AUTOINCREMENT, opener TEXT NOT NULL, result TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS jetton_wallets (owner TEXT PRIMARY KEY, wallet TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS console_state (id INTEGER PRIMARY KEY CHECK (id = 1), lobby_lt TEXT, maintainer_ton TEXT);
+      CREATE TABLE IF NOT EXISTS console_state (id INTEGER PRIMARY KEY CHECK (id = 1), maintainer_ton TEXT);
       INSERT OR IGNORE INTO console_state (id) VALUES (1);
     `);
+    this.lobby = new ConsoleLobby({
+      sql: ctx.storage.sql,
+      api: this.api,
+      lobby: Address.parse(env.LOBBY_ADDRESS),
+      wake: (table) =>
+        this.tables()
+          .getByName(table)
+          .wake(null)
+          .catch((error: unknown) => console.error('The wake of table %s failed: %o', table, error))
+    });
   }
 
-  /** Accepts the console channel of a browser and sends the hello message. The reads start at the console hello. */
+  /** Accepts the console channel of a browser, sends the hello message and starts the reads of each 5 s. */
   override async fetch(): Promise<Response> {
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
     const hello: HelloMessage = { kind: 'hello', version: BACKEND_VERSION };
     server.send(JSON.stringify(hello));
+    if ((await this.ctx.storage.getAlarm()) === null) {
+      await this.ctx.storage.setAlarm(nowMs() + READ_INTERVAL_MS);
+    }
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -134,20 +132,29 @@ export class ConsoleObject extends DurableObject<Env> {
    * @param address - The raw table address.
    */
   async isKnownOpenTable(address: string): Promise<boolean> {
-    return this.ctx.storage.sql.exec('SELECT 1 FROM lobby_tables WHERE address = ?', rawOrNull(address) ?? address).toArray().length > 0;
+    return this.lobby.has(rawOrNull(address) ?? address);
   }
 
-  /** Keeps the wallets of a console hello, reads the chain and sends a console message to each channel. */
+  /**
+   * Keeps the wallets of a console hello. A hello with more than 5 wallets closes the channel. When the
+   * last read is 5 s old or older, it reads the chain now, so the new wallets get their data at once.
+   */
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
-    const wallets = helloWalletsOf(message);
-    if (wallets === null) {
+    const addresses = helloAddressesOf(message);
+    if (addresses === null) {
+      return;
+    }
+    if (addresses.length > MAX_WALLETS) {
+      socket.close(TOO_MANY_WALLETS_CLOSE.code, TOO_MANY_WALLETS_CLOSE.reason);
+
       return;
     }
 
+    const wallets = addresses.map(rawOrNull).filter((wallet) => wallet !== null);
     socket.serializeAttachment({ wallets } satisfies ChannelAttachment);
-    await this.readAndSend();
-    if ((await this.ctx.storage.getAlarm()) === null) {
-      await this.ctx.storage.setAlarm(nowMs() + READ_INTERVAL_MS);
+    const readAt = await this.ctx.storage.get<number>(READ_AT_KEY);
+    if (readAt === undefined || nowMs() - readAt >= READ_INTERVAL_MS) {
+      await this.readAndSend();
     }
   }
 
@@ -168,22 +175,27 @@ export class ConsoleObject extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(nowMs() + READ_INTERVAL_MS);
   }
 
-  // One read, then one console message to each channel. A failed read sends nothing. A failed read of
-  // the maintainer wallet alone gives the state lost contact.
+  // One read, then one console message to each channel. A failed read of the maintainer wallet gives
+  // the state lost contact. A failed lobby read keeps the stored list and results. Each other failed
+  // read sends nothing.
   private async readAndSend(): Promise<void> {
+    await this.ctx.storage.put(READ_AT_KEY, nowMs());
     const sockets = this.ctx.getWebSockets();
     try {
       const wallets = [...new Set(sockets.flatMap(walletsOf))];
       const [status, blockTime, feePrices, walletData] = await Promise.all([
         this.maintainerStatus(),
-        this.api.getBlockTime(),
+        this.api.getBlockTime().then(async (time) => {
+          await this.lobby.read(time).catch((error: unknown) => console.error('The lobby read of the console object failed: %o', error));
+
+          return time;
+        }),
         this.feePrices.get(),
-        Promise.all(wallets.map((wallet) => this.readWallet(wallet))),
-        this.readLobby()
+        Promise.all(wallets.map((wallet) => this.readWallet(wallet)))
       ]);
       const maintainer = status(feePrices);
-      const tables = this.ctx.storage.sql.exec<{ address: string }>('SELECT address FROM lobby_tables ORDER BY position').toArray();
-      const results = this.storedResults();
+      const tables = this.lobby.tables();
+      const results = this.lobby.results();
       sockets.forEach((socket) => {
         const own = new Set(walletsOf(socket));
         const message: ConsoleMessage = {
@@ -191,7 +203,7 @@ export class ConsoleObject extends DurableObject<Env> {
           blockTime,
           feePrices,
           maintainer,
-          tables: tables.map(({ address }) => address),
+          tables,
           openResults: results.filter(({ opener }) => own.has(opener)).map(({ result }) => result),
           wallets: walletData.filter(({ address }) => own.has(address))
         };
@@ -205,17 +217,6 @@ export class ConsoleObject extends DurableObject<Env> {
     } catch (error) {
       console.error('The read of the console object failed: %o', error);
     }
-  }
-
-  private storedResults(): StoredResult[] {
-    return this.ctx.storage.sql
-      .exec<{ opener: string; result: string }>('SELECT opener, result FROM open_results ORDER BY position')
-      .toArray()
-      .map(({ opener, result }) => ({ opener, result: JSON.parse(result) as OpenResultMessage }));
-  }
-
-  private state(): StateRow {
-    return this.ctx.storage.sql.exec<StateRow>('SELECT lobby_lt, maintainer_ton FROM console_state WHERE id = 1').one();
   }
 
   // Reads the balance of the maintainer wallet and the Timeout values of the wallet object. The state
@@ -237,7 +238,10 @@ export class ConsoleObject extends DurableObject<Env> {
       this.ctx.storage.sql.exec('UPDATE console_state SET maintainer_ton = ? WHERE id = 1', balance.toString());
     }
 
-    const ton = balance === null ? (this.state().maintainer_ton ?? '0') : balance.toString();
+    const stored = this.ctx.storage.sql
+      .exec<{ maintainer_ton: string | null }>('SELECT maintainer_ton FROM console_state WHERE id = 1')
+      .one().maintainer_ton;
+    const ton = balance === null ? (stored ?? '0') : balance.toString();
 
     return (prices) => ({
       address,
@@ -289,94 +293,5 @@ export class ConsoleObject extends DurableObject<Env> {
     this.ctx.storage.sql.exec('INSERT OR IGNORE INTO jetton_wallets (owner, wallet) VALUES (?, ?)', owner, wallet.toRawString());
 
     return wallet.toRawString();
-  }
-
-  // At the first start, the list from the getters, from the lt that the object read first. Then the
-  // fold of the transactions of GameLobby after the stored lt (architecture.md, *Console object*).
-  private async readLobby(): Promise<void> {
-    const lobby = Address.parse(this.env.LOBBY_ADDRESS);
-    if (this.state().lobby_lt === null) {
-      const { lastLt } = await this.api.getAccountState(lobby.toRawString());
-      const list = await readLobbyTableList(this.api, lobby);
-      // Another read can build the list during the waits. The first list stays.
-      if (this.state().lobby_lt === null) {
-        list.forEach((table) => this.ctx.storage.sql.exec('INSERT OR IGNORE INTO lobby_tables (address) VALUES (?)', table));
-        this.ctx.storage.sql.exec('UPDATE console_state SET lobby_lt = ? WHERE id = 1', lastLt.toString());
-      }
-    }
-
-    const fromLt = BigInt(this.state().lobby_lt ?? '0');
-    const { lastLt } = await this.api.getAccountState(lobby.toRawString());
-    if (lastLt <= fromLt) {
-      return;
-    }
-
-    const transactions = await this.api.getTransactions(lobby.toRawString(), fromLt);
-    const folds = await Promise.all(
-      transactions.map(async ({ lt, ...transaction }) => ({ lt, results: await this.resultsOf(lobbyEventsOf({ lt, ...transaction })) }))
-    );
-    const added = this.fold(folds);
-    await Promise.all(
-      added.map((table) =>
-        this.tables()
-          .getByName(table)
-          .wake(null)
-          .catch((error: unknown) => console.error('The wake of table %s failed: %o', table, error))
-      )
-    );
-  }
-
-  // The open result of each event, and the table of each TableOpened. The exit code of a bounced
-  // deploy comes from the failed transaction of the table in the trace of the bounce.
-  private async resultsOf(events: readonly LobbyEvent[]): Promise<{ readonly table: string | null; readonly stored: StoredResult | null }[]> {
-    return Promise.all(
-      events.map(async (event) => {
-        const queryId = event.queryId.toString();
-        switch (event.kind) {
-          case 'opened':
-            return {
-              table: event.table,
-              stored: event.opener === null ? null : { opener: event.opener, result: { kind: 'opened', queryId, table: event.table } }
-            };
-          case 'refused':
-            return { table: null, stored: { opener: event.opener, result: { kind: 'refused', queryId, exitCode: event.exitCode } } };
-          case 'accepted':
-            return { table: null, stored: { opener: event.opener, result: { kind: 'accepted', queryId, openedAt: event.openedAt } } };
-          case 'bounced': {
-            const failed = await this.api.findTraceTransaction(event.bounceHash, event.table);
-            if (failed === null || failed.exitCode === null) {
-              throw new Error(`The trace of the bounce ${event.bounceHash} has no failed transaction of table ${event.table} yet`);
-            }
-
-            return { table: null, stored: { opener: event.opener, result: { kind: 'bounced', queryId, exitCode: failed.exitCode } } };
-          }
-        }
-      })
-    );
-  }
-
-  // Applies the transactions after the stored lt, and stores the lt of the last one. The object runs
-  // no other call between the read of the lt and the writes, so a fact counts one time only.
-  // Returns each table that the fold added to the list.
-  private fold(folds: readonly { readonly lt: bigint; readonly results: readonly { readonly table: string | null; readonly stored: StoredResult | null }[] }[]): string[] {
-    const fromLt = BigInt(this.state().lobby_lt ?? '0');
-    const added: string[] = [];
-    let lastLt = fromLt;
-    folds
-      .filter(({ lt }) => lt > fromLt)
-      .forEach(({ lt, results }) => {
-        results.forEach(({ table, stored }) => {
-          if (table !== null && this.ctx.storage.sql.exec('INSERT OR IGNORE INTO lobby_tables (address) VALUES (?)', table).rowsWritten > 0) {
-            added.push(table);
-          }
-          if (stored !== null) {
-            this.ctx.storage.sql.exec('INSERT INTO open_results (opener, result) VALUES (?, ?)', stored.opener, JSON.stringify(stored.result));
-          }
-        });
-        lastLt = lt > lastLt ? lt : lastLt;
-      });
-    this.ctx.storage.sql.exec('UPDATE console_state SET lobby_lt = ? WHERE id = 1', lastLt.toString());
-
-    return added;
   }
 }

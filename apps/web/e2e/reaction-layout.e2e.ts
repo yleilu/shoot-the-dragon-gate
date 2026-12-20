@@ -142,5 +142,10 @@ test('demo#8 an amount longer than the amount slot shows shortened, and the hint
     clientWidth: element.clientWidth,
   }));
   expect(scrollWidth).toBeGreaterThan(clientWidth);
+  // The slot clips the amount and ends it with an ellipsis, so no text spills past the slot.
+  expect(await slot.evaluate((element) => [getComputedStyle(element).overflowX, getComputedStyle(element).textOverflow])).toEqual([
+    'hidden',
+    'ellipsis',
+  ]);
   expect((await boxOf(trigger)).width).toBe((await boxOf(page.getByTestId('wallet-balance-Dave'))).width);
 });

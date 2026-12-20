@@ -438,7 +438,12 @@ The codes start at 1000, so they never collide with a TVM exit code or a code of
 
 Serves intent 3, `architecture.md` intent 2 and principle 6.
 
-- `fees.tolk` holds one minimum TON constant for each message. The constant covers the gas of the worst path of that message, also a turn advance with skips, removals and 5 rounds with adjacent gates. A gas test measures each worst path.
+- Each message has a minimum TON. GameTable computes it at run time from the fee config of the chain, so the minimum follows a change of the fee prices:
+  1. `fees.tolk` holds one gas constant for each message: the gas units of the worst path of that message, also a turn advance with skips, removals and 5 rounds with adjacent gates. A gas test measures each worst path.
+  2. The fee of the message is the gas fee of these gas units at the current gas prices of the basechain (config parameter 21, `calculateGasFee` of Tolk).
+  3. When the minimum also covers later steps, the fee also includes the forward fee of each message of those steps (config parameter 25, `calculateForwardFee` of Tolk) and the gas fee of each later step. `fees.tolk` holds the bits and the cells of each such message, and the gas units of each later step, as constants. This applies to InitTable (*Wallet discovery*) and Withdraw (*Withdraw TON*) in `contracts/jetton.md`.
+  4. The minimum TON is the fee times the safety factor 1.5. The factor 1.5 is a design value. It covers a path that the gas test does not measure and a change of the fee prices between the read of a client and the transaction.
+- A client computes the same minimum TON with the same constants and the same fee prices before it sends a message (`demo.md`, *Chain connection*).
 - A **turn message** is a message that can run the turn advance: Join, Leave, Shoot, Pass and Timeout. No game rule limits a chain of rounds with adjacent gates in one turn message. The minimum TON of a turn message covers 5 rounds with adjacent gates in a row.
 - A longer chain can run out of gas. Then the transaction fails and changes nothing (principle 6). A retry of the message draws new cards.
 - A message with less TON than its minimum fails with `NotEnoughTon` and changes nothing.
@@ -448,8 +453,18 @@ Serves intent 3, `architecture.md` intent 2 and principle 6.
 - Each accepted InitTable writes `initPayer` again. When two InitTable messages wait for a reply, the first reply returns its excess to the payer of the later InitTable, and the second reply fails with `WalletKnown` when the first reply set the table wallet.
 - A Timeout returns its excess to the maintainer. A Withdraw sends its TON with the jetton transfer, and the player wallet returns the excess (see `contracts/jetton.md`).
 - The minimum TON of a Withdraw also covers both steps of its jetton transfer: the table wallet step and the receiver wallet step (see `contracts/jetton.md`, *Withdraw TON*).
-- A message with an empty body adds its TON to the table balance. This TON pays the storage fee of the table.
+- A message with an empty body adds its TON to the table balance. This TON pays the storage fee of the table (see *Storage fee*).
 - GameTable pays no gas of a message from its own TON balance.
+
+### Storage fee
+
+Serves principles 2 and 7.
+
+A table starts with almost no TON. Each transaction of the table takes the storage fee of the table from its TON balance. When the table gets few messages for a long time, the storage fee can use all its TON, and then the chain can freeze the table. A frozen table runs no message, so no player can withdraw a balance.
+
+The contracts accept this risk. No rule sends TON for the storage fee. Each sender can add TON with a message with an empty body (*Gas and fees*), and the TON that a bounce brings stays in the table (`contracts/jetton.md`, *Failed withdraw*).
+
+The README has a heading `## Known risks`. The text under that heading states this risk and the fix for a production version (principle 7). The fix: a TON reserve that the opener sends with the open of the table. The table keeps it with `raw_reserve` (`reserveToncoinsOnBalance` in Tolk), so the reserve pays the storage fee.
 
 ## Acceptance criteria
 
@@ -468,7 +483,9 @@ Serves intent 3, `architecture.md` intent 2 and principle 6.
 - [ ] For each accepted message other than Withdraw, InitTable and a transfer notification, the TON balance of the table after the message is not less than before it, less the storage fee of that transaction. The payer gets a `ReturnExcessesBack` message. (intent 3)
 - [ ] An accepted `InitTable` sends one `RequestWalletAddress` message to the jetton master. This message carries the TON of the `InitTable` that is left after the reserve, and the payer gets no `ReturnExcessesBack` message. (intent 3)
 - [ ] The lobby opens a table. The `ResponseWalletAddress` of the jetton master sends one `ReturnExcessesBack` message to the opener, and the table sends no message to the jetton master. A direct `InitTable` with `sendExcessesTo` set to an address A gives the same result for A. (intent 3)
-- [ ] A gas test runs the worst path of each message and checks that the minimum TON constant of that message covers it. (intent 3)
+- [ ] A gas test runs the worst path of each message and checks that the computed minimum TON of that message covers it. (intent 3)
+- [ ] A test doubles the gas prices of the fee config of the emulator. The computed minimum TON of each message rises, and a message with the old minimum TON fails with `NotEnoughTon` and changes nothing. (intent 3)
+- [ ] The README has a heading `## Known risks`. The text under that heading holds the words `storage fee` and `production`. A test checks this with a text search, with no human step (principles 7 and 8).
 - [ ] A CI test checks that `GameTable.tolk` holds only the contract declaration, the imports, the entry points and the getters. (intent 1)
 - [ ] `get_version()` returns the version that the lobby wrote in the deploy data. (`versioning.md` intent 3)
 
@@ -476,4 +493,4 @@ Serves intent 3, `architecture.md` intent 2 and principle 6.
 
 - When the gate ranks differ, must a Shoot with a choice fail, or does the table ignore the choice? This spec ignores it. `gameplay/round.md` does not set it.
 - Can Tolk 1.5 load one reference of the root cell with `lazy` and save it with no rewrite of the other two? The storage layout assumes it.
-- Who sends TON for the storage fee of a table over time? A message with an empty body adds TON, but no rule sends one.
+- Can an Acton test change the gas prices of the fee config of the emulator? The acceptance criterion of the fee prices needs it.

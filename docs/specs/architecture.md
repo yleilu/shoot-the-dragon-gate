@@ -46,6 +46,13 @@ This spec sets how the system splits the work between the contracts, the backend
 - **Wallet object:** the Durable Object of the backend for the maintainer wallet.
 - **Upkeep interface:** the Timeout message, the getter and the event of GameTable that give the player on turn, the turn deadline and the round id, and the version getter `get_version` (see `versioning.md`).
 - **In-flight marker:** a record in the storage of a table object for a Timeout that the backend sent and did not see on-chain yet.
+- **TON HTTP API:** the toncenter API (v2 or v3) for TON testnet. The backend reads the chain and sends each message through it.
+- **Expiry time:** the `valid_until` time of a message of the maintainer wallet. After this time, the maintainer wallet rejects the message.
+- **Re-check time:** the expiry time of a Timeout in flight. After it, the table object decides whether to send the Timeout again (see *In-flight marker*).
+- **Block lag:** the clock of the table object minus the block time that it reads when its alarm fires.
+- **Relay:** the part of the backend that sends a signed message of a test player wallet of the console to the chain (see *Player message relay*).
+- **State message:** a message that a table object sends to each browser of the table through a WebSocket (see *State message*).
+- **Maintainer field:** the part of a state message that gives the status of the maintainer (see *State message*).
 
 ### Components
 
@@ -56,7 +63,7 @@ Serves intents 1, 2 and 4.
 | GameLobby | Deploys GameTable contracts (see `contracts/lobby.md`). | Holds a player jetton. |
 | GameTable | Keeps the seats, the balances, the pot and the turn. Runs every check of every message. Decides every game result and every balance change. Checks the time and keeps the timeout count of each Timeout. | Trusts a value that a message gives for a result, a balance or a seat list. |
 | Table jetton | Moves jettons between wallets for a deposit and a withdraw (see `contracts/jetton.md`). | Moves money inside a table. |
-| Backend | Reads the state of each table. Sends a Timeout from the maintainer address when the turn time of a table expires, also for an out-of-date table (see `versioning.md`). Pays the gas of each Timeout. Sends the state of a table to the browsers. For an out-of-date table, it stops each service other than the Timeout. | Decides a game result or a balance. Sends a message for a player. |
+| Backend | Reads the state of each table. Sends a Timeout from the maintainer address when the turn time of a table expires, also for an out-of-date table (see `versioning.md`). Pays the gas of each Timeout. Sends the state of a table to the browsers. Relays each signed message of a test player wallet of the console to the chain (see *Player message relay*). For an out-of-date table, it stops each service other than the Timeout. | Decides a game result or a balance. Holds the key of a player. Signs or changes a message of a player. |
 | Later web page | Reads the state of each table. Lets a player sign and send the messages of that player. | Decides a game result or a balance. |
 
 The contracts own each rule. The backend and the web page own no rule.
@@ -106,7 +113,11 @@ When the backend stops, no Timeout arrives. The backend stops, for example, when
 - Each player can still send each message that needs no maintainer. A seated player who is not on turn can send Leave. A player with no seat can send Withdraw (see `gameplay/money.md`).
 - When the backend starts again, it reads the state, and step 2 of the Timeout flow continues.
 
-The README has a heading `## Known risks`. The text under that heading states this risk and the fix for a production version (principle 7).
+The testnet console sends each player message through the relay (see *Player message relay*). So while the backend stops, the testnet console cannot send a player message. A player can still send each message from a different TON client.
+
+The backend also sends no Timeout for a table whose pending turn deadline it does not know (see *Chain reads*). The game of that table pauses in the same way.
+
+The README has a heading `## Known risks`. The text under that heading states this risk and the fix for a production version (principle 7). The fix: run the maintainer on a plan with no daily limit. Add a second backend instance as a standby, and an alert for a missed Timeout.
 
 ### Client reads
 
@@ -126,6 +137,8 @@ The backend runs on Cloudflare Workers, on the free plan. The free plan has thes
 - When the free plan reaches a daily limit, the backend stops until 00:00 UTC. The game pauses (see *Backend stop*).
 - The free plan documents no CPU limit for a Durable Object.
 
+**Capacity.** The Durable Object duration limit of the free plan binds first. It is 13,000 GB-s each day, and the free plan bills 128 MB for each active Durable Object. A table object that reads the chain about every 2 s never sleeps. In a full day, it uses about 10,800 GB-s. So the free plan serves about 1 table with a connected browser for a full day, or about 29 table-hours each day. The demo needs 1 or 2 tables. A table object with no connected browser uses duration only for its reads at the times of *Chain reads*.
+
 The backend has these parts:
 
 - One Worker. It sends each browser request for a table to the table object of that table.
@@ -133,6 +146,15 @@ The backend has these parts:
 - One wallet object for the maintainer wallet. It is a Durable Object.
 
 The backend uses no Postgres or Supabase database, no global block watcher and no lock between processes. A Durable Object runs one request at a time, so one table object needs no lock. The seats and the deadlines are on-chain, so the backend keeps no other source of them.
+
+### TON HTTP API
+
+Serves intents 2 and 4.
+
+- The backend uses toncenter for TON testnet. It uses API v2 or API v3 for each call, as the call needs.
+- The backend sends an API key with each call. With a key of the free toncenter plan, toncenter allows 10 requests each second for each network. With no key, it allows 1 request each second.
+- The backend stores the API key as a Workers secret. The command `cf workers secrets update <name>` sets the secret. The key is never in the repo.
+- A read every 2 s is 0.5 requests each second for one table.
 
 ### Table object
 
@@ -151,17 +173,28 @@ The copy is not the source of the state (see *Client reads*).
 
 ### Chain reads
 
-Serves intent 4.
+Serves intent 4 and principle 9.
 
-The table object reads the chain only while the table is active:
+A read of the chain has two steps:
 
-1. About every 2 s, the table object reads the account of the table through a TON HTTP API, for example its last `lt` and hash.
+1. The table object reads the account of the table through the TON HTTP API, for example its last `lt` and hash.
 2. When the last `lt` changed, the table object reads the new transactions and folds their events.
-3. When the table is idle, the table object stops the reads.
 
-A table is active when a turn deadline is pending or a browser of the table is connected. Else the table is idle.
+The table object reads the chain at these times only:
 
-The backend keeps no stream open and has no global block watcher. The table object uses one alarm for the reads and for the Timeout. It sets the alarm to the earlier of the next read and the Timeout time.
+1. **Connected browser:** while at least one browser of the table is connected, about every 2 s. After each read, it sends a state message to each browser of the table.
+2. **Relay:** each time the relay sends a message for the table, the relay wakes the table object. The table object then reads the chain one time.
+3. **Turn deadline:** when the alarm of a pending turn deadline fires (see *Timeout scheduling*).
+4. **Timeout in flight:** every 3 s while an in-flight marker exists (see *In-flight marker*). After the Timeout, the table object reads the new turn deadline.
+
+While no browser of the table is connected, the table object does no periodic read. After each read, the table object sets its alarm:
+
+- When a turn deadline is pending, it sets the alarm to the turn deadline plus the alarm margin.
+- When no turn deadline is pending and no browser is connected, it sets no alarm.
+
+The table object uses one alarm for the reads, the in-flight checks and the Timeout. It sets the alarm to the earliest of these times.
+
+The backend keeps no stream open and has no global block watcher. So the table object knows only the turn deadlines that a read found. When the copy of the table object has no pending turn deadline, a message that reaches the chain without the relay is found only at the next relay for the table or the next browser connection. Until then, the backend sends no Timeout for that table (see *Backend stop*).
 
 ### Timeout scheduling
 
@@ -183,16 +216,19 @@ The table object writes one in-flight marker for each Timeout that it sends. The
 
 - The hash or the BOC of the message.
 - The round id.
+- The seqno of the message.
 - The send time.
-- The re-check time.
+- The re-check time: the expiry time of the message.
 
 The table object uses the marker as follows:
 
 1. Before a send, the table object reads the marker. When a marker for the current round id exists and its re-check time is in the future, the table object sends nothing.
-2. Until the re-check time, the table object looks for the transaction of the message by its hash.
-3. After the re-check time, the table object reads the round from the chain. When the round changed, it removes the marker. When the round did not change, it asks the wallet object to send the Timeout again. It writes a new marker.
+2. Until the re-check time, the table object looks for the transaction of the message by its hash every 3 s. When it finds the transaction, it removes the marker and reads the chain.
+3. After the re-check time, the table object reads the round from the chain. When the round changed, it removes the marker.
+4. When the round did not change, the table object reads the seqno of the maintainer wallet. When the seqno advanced past the seqno of the message, the message reached the chain. The table object removes the marker and runs *Timeout scheduling* again.
+5. When the round did not change and the seqno did not advance, the message is lost. The table object asks the wallet object to sign the Timeout again, with the current seqno and a new expiry time. It writes a new marker.
 
-The search for the message stops at the re-check time. So a lost message never blocks a new send. A Timeout that the table object sends two times is safe. The second Timeout fails the round id check and changes nothing.
+The search for the message stops at the re-check time. So a lost message never blocks a new send. The table object signs a Timeout again only after the expiry time passed. So the first message can never arrive after the second one is signed. A Timeout that the table object sends two times is still safe. The second Timeout fails the round id check and changes nothing.
 
 ### Wallet object
 
@@ -201,7 +237,7 @@ Serves intent 2.
 The wallet object sends each message of the maintainer wallet, one at a time. So two tables never use the same seqno.
 
 1. The wallet object reads the seqno of the maintainer wallet from the chain.
-2. It signs one message with that seqno and a short expiry time, and sends it.
+2. It signs one message with that seqno and an expiry time 60 s after the signing, and sends it.
 3. It sends the next message only after the chain seqno increases or the expiry time passes.
 
 After the expiry time, a lost message can never arrive. So the wallet object can use that seqno again with no risk.
@@ -225,13 +261,70 @@ The table object measures these values:
 - The send delay: the time from a send to the time that the table object sees the transaction.
 - The clock offset: the block time minus the clock of the table object.
 
-The table object sets the alarm margin and the re-check time from these values. Before the first sample exists, it uses a fixed default margin and a fixed default re-check time. So each computed time is a finite number.
+The table object sets the alarm margin from the block lag of these samples:
+
+- Until 20 samples exist, the alarm margin is the default margin of 1.5 s.
+- After 20 samples exist, the alarm margin is the 95th percentile of the block lag of the samples plus 0.5 s.
+
+The re-check time does not follow the samples. It is always the expiry time of the message: 60 s after the signing. So each computed time is a finite number, also before the first sample exists.
+
+Reasons for the values:
+
+- On TON testnet, a block comes about every 0.45 s, and a block becomes final after about 1 to 2 s. GameTable checks the turn deadline against the block time. The default margin of 1.5 s covers this delay.
+- Durable Object alarms have no documented precision. So the margin is measured, not fixed.
+- The TON wallet documentation names an expiry of 60 s for most uses. It is wide enough for a clock difference and a delay of the TON HTTP API.
+- With fewer than 20 samples, a 95th percentile is not useful.
 
 ### Browser countdown
 
 Serves intent 4.
 
-The browser shows the countdown from the on-chain turn deadline. With each state message, the backend sends the turn deadline and its current block time. The browser computes the offset of its own clock from that block time. The browser does not count down from its own clock alone.
+The browser shows the countdown from the on-chain turn deadline. With each state message, the backend sends the turn deadline and its current block time (see *State message*). The browser computes the offset of its own clock from that block time. The browser does not count down from its own clock alone.
+
+### State message
+
+Serves intents 2 and 4, and `demo.md` intents 3 and 6.
+
+Each state message holds these values:
+
+- The copy of the table state: the seats, the balances, the pot, the round id, the player on turn and the turn deadline.
+- The block time of the last read.
+- The fee prices of the basechain: config parameters 21 and 25 of the chain. The console computes the minimum TON of each message from them (`contracts/table.md`, *Gas and fees*).
+- The maintainer field.
+
+The maintainer field holds these values:
+
+- The address of the maintainer wallet.
+- The TON balance of the maintainer wallet.
+- The state of the maintainer: ok, low, too low or lost contact. The states ok, low and too low follow the rule of `demo.md`, *Maintainer status*. The state is lost contact when the last read of the maintainer wallet through the TON HTTP API failed.
+- The number of Timeouts that the maintainer sent.
+- The last Timeout: its round id, its send time, and its state, sent or confirmed.
+
+The maintainer field has the same shape as the maintainer status that the chain connection of simulated mode gives (`demo.md`, *Maintainer status*). So the status bar of the console works in the same way in both modes.
+
+### Player message relay
+
+Serves intents 1 and 4, `demo.md` intent 3, and principle 1.
+
+The testnet console sends each player message through the relay:
+
+1. The browser signs the external message of a test player wallet with the key of that player (`demo.md`, *Wallets*).
+2. The browser sends the signed BOC to the Worker.
+3. The relay checks the BOC. When a check fails, the relay sends nothing and returns an error to the browser.
+4. The relay sends the BOC with no change through the TON HTTP API, with the API key of the backend.
+5. The relay wakes the table object of the table of the message (see *Chain reads*).
+
+The relay accepts a BOC only when each of these checks passes:
+
+1. The BOC is one external message to a wallet whose code is the code of the test player wallets of the console.
+2. Each internal message in it goes to a contract of this game. A contract of this game is one of these:
+   - GameLobby.
+   - A table that GameLobby deployed.
+   - The jetton wallet of the table jetton of that player wallet, with an `AskToTransfer` whose `transferRecipient` is a table that GameLobby deployed (a deposit, `contracts/jetton.md`).
+
+So the relay is not an open relay. The table of a message is its destination table, or the `transferRecipient` of its deposit.
+
+The relay never holds the key of a player. It cannot sign a message, and it never changes a message. Each contract checks each message (intent 1). The relay decides only when it sends a message.
 
 ### Known failure modes avoided
 
@@ -251,7 +344,7 @@ Serves principle 8.
 
 These checks need a live Cloudflare deploy and testnet TON. The operator must log in, set the secret and send TON to the maintainer wallet, so the checks cannot run with no human step:
 
-- The alarm delay and the send delay on a live deploy.
+- The alarm delay, the send delay and the block lag on a live deploy.
 - A full Timeout on testnet from a deployed backend.
 
 The automated tests run the backend in workerd with a fake TON HTTP API and a fake block time. They use no network (principle 5).
@@ -271,15 +364,16 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test sets the fake block time before the turn deadline when the alarm fires. The table object sends no Timeout and sets the alarm again. (intent 1)
 - [ ] A backend test sets the clock of the table object 30 s later than the fake block time. The table object sends no Timeout before the fake block time reaches the turn deadline. (intent 1)
 - [ ] A backend test makes two table objects request a Timeout at the same time through one wallet object. The two messages carry different seqnos. (intent 2)
-- [ ] A backend test makes the fake TON HTTP API drop a sent Timeout. After the re-check time, the round did not change, and the table object sends the Timeout again. (intent 2)
+- [ ] A backend test makes the fake TON HTTP API drop a sent Timeout. Until the re-check time, the table object looks for the transaction every 3 s and sends no second Timeout. After the re-check time, the round did not change and the seqno of the maintainer wallet did not advance, and the table object sends the Timeout again with a new expiry time. (intent 2)
+- [ ] A backend test makes the fake TON HTTP API accept a sent Timeout and advance the seqno of the maintainer wallet, but the round does not change. After the re-check time, the table object asks the wallet object for no second Timeout from the marker. It removes the marker and runs *Timeout scheduling* again. (intent 2)
+- [ ] A backend test reads the expiry time of each message that the wallet object signs. It is 60 s after the signing. (intent 2)
 - [ ] A backend test makes the round change before the re-check time. After the re-check time, the table object removes the in-flight marker and sends no Timeout. (intent 2)
-- [ ] A backend test starts a table object with no latency sample. The alarm time is a finite number: the turn deadline plus the default margin. (intent 3)
+- [ ] A backend test starts a table object with no latency sample. The alarm time is a finite number: the turn deadline plus 1.5 s. (intent 3)
+- [ ] A backend test gives a table object 19 samples of block lag. The alarm margin is 1.5 s. After the 20th sample, the alarm margin is the 95th percentile of the block lag of the samples plus 0.5 s. (intent 3)
+- [ ] A backend test connects one browser to a table object. The table object reads the fake TON HTTP API about every 2 s and sends a state message after each read. After the browser disconnects, with no pending turn deadline, the table object sets no alarm and makes no read. (intent 4)
+- [ ] A backend test with no connected browser and a pending turn deadline makes no read until the alarm of the turn deadline fires. (intent 4)
+- [ ] A backend test relays a message for a table with no connected browser. The table object reads the chain one time. When the read finds a pending turn deadline, the table object sets its alarm to that turn deadline plus the alarm margin. (intent 4)
+- [ ] A backend test sends to the relay a BOC whose internal message goes to an address that is not a contract of this game. The relay sends nothing to the fake TON HTTP API and returns an error. A BOC to a wallet with a different code gets the same result. (intent 1)
+- [ ] A backend test sends to the relay a valid BOC of a test player wallet. The fake TON HTTP API receives the same BOC, byte for byte. (intent 1)
+- [ ] A backend test reads a state message. It holds the block time, the fee prices and the maintainer field with the address, the TON balance, the state, the Timeout count and the last Timeout. When the read of the maintainer wallet fails, the state is lost contact. (intent 4, `demo.md` intent 6)
 - [ ] A backend test gives the table object one transaction two times. The table object applies it one time, and the last applied `lt` does not decrease. (intent 4)
-
-## Open questions
-
-- Which fix for a production version does the README name for the pause risk (principle 7)?
-- What are the default alarm margin and the default re-check time? How many samples does the table object need before it uses the latency stats?
-- Which TON HTTP API provider does the backend use? Where does the backend store the API key of that provider?
-- How does a table object learn that its table is active when no browser of the table is connected?
-- How many active tables fit in the daily limits of the free plan, with a read about every 2 s?

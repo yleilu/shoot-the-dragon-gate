@@ -27,7 +27,7 @@ This spec sets how the GameLobby contract opens GameTable contracts.
 - **Opener:** the sender of the message that asks the lobby to open a table.
 - **Funds:** the TON value of the message of the opener, less the fees that the lobby and the deploy spent.
 - **Table index:** a whole number that the lobby gives to each table that it opens. The lobby keeps a counter `nextTableIndex` in its storage. The counter starts at 0.
-- **Open minimum:** the least TON that an open message must carry. A constant of the lobby sets it. The constant covers the deploy of a table and its first messages.
+- **Open minimum:** the least TON that an open message must carry. The lobby computes it at run time with the method of `contracts/table.md`, *Gas and fees*: the gas fee of the lobby step and the forward fee of the deploy message, at the current fee prices, plus the minimum TON of an `InitTable`, times the safety factor 1.5. The lobby step removes up to 4 expired pending opens and sends the deploy message. So the open minimum covers the deploy of a table and its first messages.
 - **Pending open:** a record that the lobby keeps from the open of a table until a bounce uses it or it expires. It holds the opener, the `queryId` of the open message, the table index and the time of the open. The lobby stores it in the map `pendingOpens`, under the table address.
 - **Open order:** a map `openOrder: map<uint64, address>` in the lobby storage. Its key is the table index. Its value is the table address of a pending open. A pending open has one entry in `pendingOpens` and one entry in `openOrder`.
 - **Open bounce window:** 86400 seconds. A pending open that is older than this window expires.
@@ -88,6 +88,7 @@ The lobby holds no jetton of a player. Player jettons go only to the table walle
 
 - [ ] An open message with valid parameters deploys one GameTable with those parameters. (intent 1)
 - [ ] An open message with a parameter that fails one of the items 1 to 6 of the start check deploys no table. The lobby sends `TableOpenRefused` with the code of the check (1000, 1001, 1002, 1003, 1005 or 1006) and the `queryId`, and the opener gets the funds back. (intent 1)
+- [ ] A gas test runs the worst path of the lobby step and checks that the computed open minimum covers it and the minimum TON of an `InitTable`. (intent 1)
 - [ ] An open message with less TON than the open minimum deploys no table. The lobby sends `TableOpenRefused` with code 1800 and the `queryId`, and the opener gets the funds back. (intent 1)
 - [ ] A non-bounceable open message that fails a check also gets the `TableOpenRefused` message with the funds. (intent 1)
 - [ ] When the deploy message bounces, the lobby sends `TableDeployBounced` with the `queryId` of the open message to the opener, with the bounced TON. (intent 1)

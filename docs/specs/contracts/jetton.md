@@ -109,7 +109,7 @@ A jetton transfer of a Withdraw has two steps:
 1. **Table wallet step:** the table wallet handles `AskToTransfer` and sends the jettons to the jetton wallet of the player.
 2. **Receiver wallet step:** the jetton wallet of the player receives the jettons and adds them to its balance.
 
-The minimum TON of a Withdraw in `fees.tolk` covers these parts:
+The minimum TON of a Withdraw covers these parts. GameTable computes it at run time from the constants in `fees.tolk` and the fee prices of the chain (`contracts/table.md`, *Gas and fees*):
 
 - The gas of the Withdraw handler of the table.
 - The forward fee of `AskToTransfer` to the table wallet.
@@ -121,7 +121,7 @@ So the receiver wallet step almost never fails for too little TON. This minimum 
 
 GameTable rejects a Withdraw with less TON than this minimum with `NotEnoughTon`. The rejected Withdraw changes nothing (principle 6). GameTable runs this check before step 1 of *Withdraw transfer*, so no balance and no total changes.
 
-A gas test measures the gas of each part with the jetton wallet of `contracts/jetton/`. The constant in `fees.tolk` is not less than the sum of the measured parts.
+A gas test measures the gas of each part with the jetton wallet of `contracts/jetton/`. Each gas constant in `fees.tolk` is not less than the measured gas of its part.
 
 ### Failed withdraw
 
@@ -135,6 +135,10 @@ When the table wallet rejects `AskToTransfer`, the message bounces to the table.
 2. It ignores a bounce whose opcode is not `AskToTransfer`.
 3. It reads the withdraw in flight for `queryId`. When none exists, it changes nothing.
 4. Else it adds the amount back to the balance of the player and removes it from `withdrawnTotal`. It removes the withdraw in flight. It sends the events `WithdrawReturned` and `BalanceChanged`.
+
+`onBouncedMessage` sends no excess. The TON that a bounce brings stays in the table balance, and it pays the storage fee of the table (`contracts/table.md`, *Storage fee*).
+
+The tests deliver each bounce of this section from a chosen sender: from the table wallet, and from a different jetton wallet for the check of step 1.
 
 The table removes a withdraw in flight when it is older than the bounce window. Each Withdraw removes up to 4 such records, the oldest first. The query ids increase, so the oldest record has the smallest key. The design assumes that each bounce arrives within the bounce window (see *Open questions*).
 
@@ -174,5 +178,4 @@ Stray jettons stay in the table wallet. The table never adds them to a balance o
 
 - What is the bounce window, and can a bounce of `AskToTransfer` arrive after it? Tolk has `BounceMode.RichBounce`, which returns the whole body with the player address. When the network supports it, the table needs no withdraw in flight. Does TON testnet support it?
 - Which minimum forward TON amount must a deposit carry, so that the notification handler never runs out of gas? Where does the console or the README state it?
-- Can an Acton test deliver a bounced message from a chosen sender to the table? The acceptance criterion of the failed withdraw needs it.
 - Must a deposit that arrives before the table knows its table wallet stay stray? The table cannot check its sender.

@@ -13,7 +13,7 @@ import { addressOf, closeSockets, openTableSocket } from './sockets';
 import { until } from './until';
 import type { Cell } from '@ton/core';
 import type { StateMessage } from '@stdg/backend-api';
-import type { FailedTimeouts, InFlightMarker } from '../src/timeout-schedule';
+import type { DeadlineRetry, FailedTimeouts, InFlightMarker, LastTimeout } from '../src/timeout-schedule';
 import type { FakeTableState } from './fake-table';
 import type { FakeTonApi } from './fake-ton-api';
 
@@ -35,6 +35,7 @@ const SEARCH_PATH = '/api/v3/transactionsByMessage';
 const BLOCK_TIME_PATH = '/api/v3/masterchainInfo';
 const SEQNO_PATH = '/api/v3/walletInformation';
 const SEND_PATH = '/api/v3/message';
+const TRANSACTIONS_PATH = '/api/v3/transactions';
 
 // `exports` gives a typed namespace of the own Durable Object class. `env.TABLES` has no class type.
 const tableStub = () => exports.TableObject.getByName(TABLE_RAW);
@@ -44,6 +45,12 @@ const alarmOf = (): Promise<number | null> => runInDurableObject(tableStub(), (_
 
 const markerOf = (): Promise<InFlightMarker | undefined> =>
   runInDurableObject(tableStub(), (_, state) => state.storage.get<InFlightMarker>('marker'));
+
+const lastTimeoutOf = (): Promise<LastTimeout | undefined> =>
+  runInDurableObject(tableStub(), (_, state) => state.storage.get<LastTimeout>('lastTimeout'));
+
+const retryOf = (): Promise<DeadlineRetry | undefined> =>
+  runInDurableObject(tableStub(), (_, state) => state.storage.get<DeadlineRetry>('retry'));
 
 const failedOf = (): Promise<FailedTimeouts | undefined> =>
   runInDurableObject(tableStub(), (_, state) => state.storage.get<FailedTimeouts>('failed'));
@@ -74,8 +81,24 @@ describe('Timeout scheduling', () => {
     return lastLt;
   };
 
+  // Adds a table transaction for a Timeout of the maintainer that fails with an exit code or starts a new round.
+  const addTableTimeout = (roundId: bigint, outcome: { readonly exitCode: number } | { readonly nextRound: bigint }): void => {
+    const lt = takeLt();
+    fake.transactions.push({
+      account: TABLE_RAW,
+      hash: `table-${lt}`,
+      lt,
+      nowMs: 0,
+      inMessageHash: `timeout-${lt}`,
+      inMessage: { source: MAINTAINER, body: Timeout.toCell(Timeout.create({ roundId })).toBoc().toString('base64') },
+      ...('exitCode' in outcome
+        ? { exitCode: outcome.exitCode }
+        : { events: [upkeepEvent(outcome.nextRound, NEXT_DEADLINE_MS).toBoc().toString('base64')] })
+    });
+  };
+
   // The fake chain applies the sent Timeout of position `index`: a wallet transaction for its message
-  // hash, the next seqno, and a table transaction that fails with an exit code or starts a new round.
+  // hash, the next seqno, and the table transaction.
   const applyTimeout = (index: number, outcome: { readonly exitCode: number } | { readonly nextRound: bigint }): void => {
     const boc = fake.sentBocs.at(index);
     if (boc === undefined) {
@@ -85,16 +108,16 @@ describe('Timeout scheduling', () => {
     const { seqno, roundId } = sentMessageOf(boc);
     fake.seqnos.set(MAINTAINER, seqno + 1);
     fake.transactions.push({ account: MAINTAINER, hash: `wallet-${index}`, lt: takeLt(), nowMs: 0, inMessageHash: `fake-hash-${index + 1}` });
-    const lt = takeLt();
-    fake.transactions.push({
-      account: TABLE_RAW,
-      hash: `table-${lt}`,
-      lt,
-      nowMs: 0,
-      inMessageHash: `timeout-${lt}`,
-      inMessage: { source: MAINTAINER, body: Timeout.toCell(Timeout.create({ roundId })).toBoc().toString('base64') },
-      ...('exitCode' in outcome ? { exitCode: outcome.exitCode } : { events: [upkeepEvent(outcome.nextRound, NEXT_DEADLINE_MS).toBoc().toString('base64')] })
-    });
+    addTableTimeout(roundId, outcome);
+  };
+
+  // Sends three Timeouts and lets each one fail with the exit code 1100.
+  const failThreeTimeouts = async (): Promise<void> => {
+    await fireDeadline();
+    for (const index of [0, 1, 2]) {
+      applyTimeout(index, { exitCode: FAILED_EXIT_CODE });
+      await advanceBy(SEARCH_INTERVAL_MS, stubs());
+    }
   };
 
   // Wakes the table object for its first read. The read finds the turn deadline of round 3.
@@ -184,7 +207,12 @@ describe('Timeout scheduling', () => {
     fake.seqnos.set(MAINTAINER, 1);
     await advanceTo(RECHECK_MS - 1, stubs());
     const from = fake.requests.length;
-    await advanceTo(RECHECK_MS, stubs());
+    const release = fake.holdNextRequest(SEND_PATH);
+    const recheck = advanceTo(RECHECK_MS, stubs());
+    await until(() => fake.requests.slice(from).some(({ path }) => path === SEND_PATH));
+    const atNextSend = { marker: await markerOf(), lastTimeout: await lastTimeoutOf() };
+    release();
+    await recheck;
     const paths = fake.requests.slice(from).map(({ path }) => path);
     const recheckSeqnoRead = paths.indexOf(SEQNO_PATH);
     const send = paths.indexOf(SEND_PATH);
@@ -194,6 +222,7 @@ describe('Timeout scheduling', () => {
     expect(recheckSeqnoRead).toBeGreaterThanOrEqual(0);
     expect(paths.slice(recheckSeqnoRead, send)).toContain(BLOCK_TIME_PATH);
     expect(sentMessages(fake).map(({ seqno }) => seqno)).toEqual([0, 1]);
+    expect(atNextSend).toEqual({ marker: undefined, lastTimeout: { roundId: 3n, sentAt: DEADLINE_ALARM_MS, state: 'confirmed' } });
   });
 
   test('architecture#2 a round change before the re-check time removes the marker and sends no Timeout', async () => {
@@ -210,11 +239,7 @@ describe('Timeout scheduling', () => {
 
   test('architecture#2 three failed Timeouts with exit code 1100 stop the Timeouts of that round id and show Timeout failing with 1100, and a new round id sends a Timeout again', async () => {
     await start();
-    await fireDeadline();
-    for (const index of [0, 1, 2]) {
-      applyTimeout(index, { exitCode: FAILED_EXIT_CODE });
-      await advanceBy(SEARCH_INTERVAL_MS, stubs());
-    }
+    await failThreeTimeouts();
 
     expect(sentMessages(fake).map(({ roundId }) => roundId)).toEqual([3n, 3n, 3n]);
     expect(await advanceBy(10 * SEARCH_INTERVAL_MS, stubs())).toBe(0);
@@ -274,6 +299,59 @@ describe('Timeout scheduling', () => {
     await until(async () => (await alarmOf()) !== readAlarm);
 
     expect(await alarmOf()).toBe(DEADLINE_MS + blockLagMs + 500);
+  });
+
+  test('architecture#1 a deadline retry is removed when the turn deadline changes', async () => {
+    await start();
+    fake.blockTimeMs = DEADLINE_MS - 5_000;
+    await advanceTo(DEADLINE_ALARM_MS, stubs());
+
+    expect(await retryOf()).toMatchObject({ deadlineMs: DEADLINE_MS });
+
+    addTableTransaction(fake, TABLE_RAW, takeLt(), [upkeepEvent(4n, NEXT_DEADLINE_MS)]);
+    await start();
+
+    expect(await retryOf()).toBeUndefined();
+  });
+
+  test('architecture#1 a deadline retry is removed when the Timeout of that deadline is confirmed', async () => {
+    await start();
+    fake.blockTimeMs = DEADLINE_MS - 5_000;
+    await advanceTo(DEADLINE_ALARM_MS, stubs());
+    fake.blockTimeMs = DEADLINE_MS;
+    await advanceTo((await alarmOf()) ?? 0, stubs());
+
+    expect(await retryOf()).toMatchObject({ deadlineMs: DEADLINE_MS });
+
+    applyTimeout(0, { exitCode: FAILED_EXIT_CODE });
+    await advanceBy(SEARCH_INTERVAL_MS, stubs());
+
+    expect(await retryOf()).toBeUndefined();
+  });
+
+  test('versioning#3 an out-of-date table counts a failed Timeout of the maintainer that lands between its upkeep read and its transaction read', async () => {
+    setTableGetters(fake, TABLE_RAW, turnState(3n, DEADLINE_MS), [0, 0, 5]);
+    await start();
+    addTableTransaction(fake, TABLE_RAW, takeLt());
+    const release = fake.holdNextRequest(TRANSACTIONS_PATH);
+    const read = start();
+    await until(() => countOf(fake, TRANSACTIONS_PATH) > 0);
+    addTableTimeout(3n, { exitCode: FAILED_EXIT_CODE });
+    release();
+    await read;
+    await start();
+
+    expect(await failedOf()).toEqual({ roundId: 3n, count: 1, lastExitCode: FAILED_EXIT_CODE });
+  });
+
+  test('versioning#3 three failed Timeouts stop the Timeouts of an out-of-date table', async () => {
+    setTableGetters(fake, TABLE_RAW, turnState(3n, DEADLINE_MS), [0, 0, 5]);
+    await start();
+    await failThreeTimeouts();
+
+    expect(sentMessages(fake).map(({ roundId }) => roundId)).toEqual([3n, 3n, 3n]);
+    expect(await advanceBy(10 * SEARCH_INTERVAL_MS, stubs())).toBe(0);
+    expect(fake.sentBocs).toHaveLength(3);
   });
 
   test('versioning#3 an out-of-date table gets a Timeout after its turn deadline', async () => {

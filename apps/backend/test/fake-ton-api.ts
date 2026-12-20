@@ -299,6 +299,7 @@ export class FakeTonApi {
           return refused;
         }
 
+        await this.heldAnswer('/api/v3/message');
         if (this.failSends) {
           return HttpResponse.json({ ok: false, error: 'the fake refuses each send' }, { status: 500 });
         }

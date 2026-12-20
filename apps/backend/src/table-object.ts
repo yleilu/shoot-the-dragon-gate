@@ -249,10 +249,11 @@ export class TableObject extends DurableObject<Env> {
     }
   }
 
-  // Removes the marker of a Timeout that reached the chain, and shows its last Timeout as confirmed.
+  // Removes the marker and the deadline retry of a Timeout that reached the chain, and shows its last
+  // Timeout as confirmed.
   private async confirm(marker: StoredMarker): Promise<void> {
     const lastTimeout = await this.ctx.storage.get<LastTimeout>(LAST_TIMEOUT_KEY);
-    await this.ctx.storage.delete(MARKER_KEY);
+    await this.ctx.storage.delete([MARKER_KEY, RETRY_KEY]);
     if (lastTimeout !== undefined && lastTimeout.sentAt === marker.sentAt) {
       await this.ctx.storage.put<LastTimeout>(LAST_TIMEOUT_KEY, { ...lastTimeout, state: 'confirmed' });
     }
@@ -369,11 +370,26 @@ export class TableObject extends DurableObject<Env> {
     if (lastLt <= stored.lastLt) {
       return;
     }
+    if (status === 'outOfDate') {
+      await this.readUpkeep(stored);
+
+      return;
+    }
 
     const transactions = await this.api.getTransactions(this.address, stored.lastLt);
-    const copy =
-      status === 'ready' ? foldTransactions(stored, transactions.map(tableTransactionOf)) : await readUpkeepCopy(this.api, this.address);
-    await this.storeNewer(copy, failedTimeoutsOf(transactions, this.maintainer));
+    await this.storeNewer(foldTransactions(stored, transactions.map(tableTransactionOf)), failedTimeoutsOf(transactions, this.maintainer));
+  }
+
+  // Reads the upkeep values first, then the transactions after the stored lt. The copy gets the lower
+  // of the upkeep lt and the lt of the last transaction read. So a transaction after the upkeep read,
+  // or after a full page, stays for the next read, and each failed Timeout counts one time.
+  private async readUpkeep(stored: TableCopy): Promise<void> {
+    const upkeep = await readUpkeepCopy(this.api, this.address);
+    const transactions = await this.api.getTransactions(this.address, stored.lastLt);
+    const lastReadLt = transactions.reduce((last, { lt }) => (lt > last ? lt : last), stored.lastLt);
+    const lastLt = upkeep.lastLt < lastReadLt ? upkeep.lastLt : lastReadLt;
+    const failures = failedTimeoutsOf(transactions, this.maintainer).filter(({ lt }) => lt <= lastLt);
+    await this.storeNewer({ ...upkeep, lastLt }, failures);
   }
 
   // Two reads can run at the same time: the object accepts a new call while a read waits for the TON
@@ -382,9 +398,10 @@ export class TableObject extends DurableObject<Env> {
   // Timeout after the stored lt, so a failed Timeout counts one time only. The object runs no other
   // call between the gets and the put, so the check and the put are one step.
   private async storeNewer(copy: TableCopy, failures: readonly FailedTimeout[]): Promise<void> {
-    const [stored, failed] = await Promise.all([
+    const [stored, failed, retry] = await Promise.all([
       this.ctx.storage.get<TableCopy>(COPY_KEY),
-      this.ctx.storage.get<FailedTimeouts>(FAILED_KEY)
+      this.ctx.storage.get<FailedTimeouts>(FAILED_KEY),
+      this.ctx.storage.get<DeadlineRetry>(RETRY_KEY)
     ]);
     if (stored !== undefined && copy.lastLt <= stored.lastLt) {
       return;
@@ -395,6 +412,10 @@ export class TableObject extends DurableObject<Env> {
       [COPY_KEY]: copy,
       [FAILED_KEY]: countFailedTimeouts(failed, copy.roundId, found)
     });
+    // A retry time belongs to one turn deadline.
+    if (retry !== undefined && retry.deadlineMs !== copy.turnDeadlineMs) {
+      await this.ctx.storage.delete(RETRY_KEY);
+    }
   }
 
   // The deadline check time of the stored copy (*Timeout scheduling* step 1), or null.

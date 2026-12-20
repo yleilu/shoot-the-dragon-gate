@@ -42,11 +42,19 @@ const columnsOf = async (page: Page, name: string): Promise<Readonly<Record<stri
 
 test.use({ viewport: VIEWPORT });
 
-test('demo#8 a long refusal in one player row moves no part of the rows, and its text stays inside the row', async ({ page }) => {
+test('demo#8 a long refusal and balances of different lengths move no part of the rows, and the refusal stays inside its row', async ({ page }) => {
   await openTestTable(page);
   await deposit(page, 'Alice', '5');
   await rowAction(page, 'Alice', 'Join');
   await expect(page.getByTestId('seated-row-Alice')).toBeVisible();
+  // Balances of different digit counts, up to 9 decimals, through the popovers of the rows.
+  await deposit(page, 'Carol', '0.999999999');
+  await deposit(page, 'Erin', '200');
+  await expect(page.getByTestId('wallet-balance-Carol')).toHaveText('wallet 199.000000001');
+  await expect(page.getByTestId('table-balance-Carol')).toHaveText('balance 0.999999999');
+  await expect(page.getByTestId('wallet-balance-Carol')).toHaveAttribute('title', '199.000000001');
+  await expect(page.getByTestId('wallet-balance-Erin')).toHaveText('wallet 0.00');
+  await expect(page.getByTestId('table-balance-Erin')).toHaveText('balance 200.00');
   const before = await columnsOf(page, 'Dave');
 
   await rowAction(page, 'Dave', 'Join');
@@ -58,9 +66,11 @@ test('demo#8 a long refusal in one player row moves no part of the rows, and its
   });
   const dave = await columnsOf(page, 'Dave');
   expect(dave).toEqual(before);
-  // Bob has no reaction. Alice is seated, with the short reaction "ok".
-  expect(await columnsOf(page, 'Bob')).toEqual(dave);
-  expect(await columnsOf(page, 'Alice')).toEqual(dave);
+  // Bob has no reaction. Alice is seated, with the short reaction "ok". Carol and Erin have
+  // balances with other digit counts.
+  for (const other of ['Bob', 'Alice', 'Carol', 'Erin']) {
+    expect(await columnsOf(page, other), other).toEqual(dave);
+  }
 
   const row = await boxOf(playerRow(page, 'Dave'));
   const lines = await Promise.all(['row-result-Dave', 'row-result-Dave-why', 'row-result-Dave-fix'].map((id) => boxOf(page.getByTestId(id))));

@@ -23,6 +23,11 @@ interface BalancePopoverProps {
   readonly onRefuse: (reaction: Reaction) => void;
 }
 
+// demo.md *Reaction layout*: the amount has a fixed width, so the popovers of all player rows line
+// up in columns. The width holds 4 digits, the point and 9 decimals. A longer amount shortens, and
+// the hint of the trigger shows the full amount.
+const AMOUNT_SLOT = 'inline-block w-[14ch] truncate text-right tabular-nums';
+
 /**
  * A balance of a player row with a popover that sends one action with a DGS amount. A text that no
  * message can carry gets a console refusal and sends nothing (demo.md *Console refusals*, kind 1).
@@ -30,6 +35,7 @@ interface BalancePopoverProps {
  */
 export const BalancePopover = ({ testId, label, balance, action, reaction, onSend, onRefuse }: BalancePopoverProps): React.JSX.Element => {
   const inputId = useId();
+  const amount = formatDgs(balance);
   const [text, setText] = useState('');
   const send = (): void => {
     const checked = checkAmountText(text, { zeroCheck: true });
@@ -43,8 +49,9 @@ export const BalancePopover = ({ testId, label, balance, action, reaction, onSen
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button data-testid={testId} variant="ghost" size="sm" className="font-mono text-[13px] font-normal">
-          <span className="text-muted-foreground">{label}</span> {formatDgs(balance)}
+        <Button data-testid={testId} variant="ghost" size="sm" className="font-mono text-[13px] font-normal" title={amount}>
+          <span className="text-muted-foreground">{label}</span>{' '}
+          <span className={AMOUNT_SLOT}>{amount}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="flex w-64 flex-col gap-2.5 rounded-lg">

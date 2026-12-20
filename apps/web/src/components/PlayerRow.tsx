@@ -29,8 +29,8 @@ interface PlayerRowProps {
 }
 
 // demo.md *Reaction layout*: the result area has the same place and the same width in each row, so
-// a reaction of any length moves no other part of the row. At a page width of 1280 px, a seated row
-// with this width keeps its name and its blind tag on one line.
+// a reaction of any length moves no other part of the row. The left part of the row wraps when it
+// has no room, and the right part keeps its place.
 const RESULT_AREA = 'w-[220px]';
 
 const POPOVER_ACTIONS: ReadonlySet<string> = new Set(['Deposit', 'Withdraw']);

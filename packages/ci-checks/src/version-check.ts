@@ -260,7 +260,7 @@ const hasReleaseTag = (): boolean => {
 if (import.meta.main) {
   const { values, positionals } = parseArgs({
     args: process.argv.slice(2),
-    options: { base: { type: 'string', default: 'HEAD^' } },
+    options: { base: { type: 'string', default: 'HEAD^' }, print: { type: 'boolean', default: false } },
     allowPositionals: true
   });
   const dir = positionals[0] ?? 'contracts/build/abi';
@@ -282,6 +282,11 @@ if (import.meta.main) {
     GameTable: readJson<VersionAbi>(join(dir, 'GameTable.json'))
   });
   // WIP end: docs/specs/versioning.md CI check
+
+  if (values.print) {
+    console.log(JSON.stringify(computed));
+    process.exit(0);
+  }
 
   const previous = readBase(base);
   if (previous === 'unreadable') {

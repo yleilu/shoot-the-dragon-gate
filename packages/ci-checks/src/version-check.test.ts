@@ -45,6 +45,20 @@ describe('version check', () => {
     expect(statSync(path).mtimeMs).toBe(mtime);
   });
 
+  test('versioning#4 version-check --print prints each computed hash as JSON, exits 0 and leaves version.json unchanged', () => {
+    const path = `${root}/version.json`;
+    const bytes = readFileSync(path);
+    const result = Bun.spawnSync(['bun', 'run', 'packages/ci-checks/src/version-check.ts', '--print', `${fixtures}/changed`], { cwd: root });
+    const expected = computeHashes({
+      GameLobby: JSON.parse(readFileSync(`${fixtures}/changed/GameLobby.json`, 'utf8')),
+      GameTable: JSON.parse(readFileSync(`${fixtures}/changed/GameTable.json`, 'utf8'))
+    });
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout.toString())).toEqual(expected);
+    expect(Object.keys(expected).sort()).toEqual(['GameLobby', 'GameTable', 'upkeep']);
+    expect(readFileSync(path).equals(bytes)).toBe(true);
+  });
+
   test('versioning#2 versioning#4 with the release tag v0.1.0 a changed ABI hash of GameTable with no MAJOR or MINOR increase fails', () => {
     const changed = hashesWith('GameTable-extra-getter.json');
     expect(changed.GameTable).not.toBe(base.GameTable);

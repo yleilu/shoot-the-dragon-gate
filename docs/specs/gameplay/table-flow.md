@@ -26,6 +26,7 @@ This spec sets how players take and leave seats, how the turn moves, and how a p
 5. When the last player leaves, the pot must stay in the table for the next players.
 6. When the turn of a player starts and the balance is less than one blind, the table must skip that turn. The player keeps the seat and can deposit. When the balance is still less than one blind at the next turn of that player, the player must leave the seat automatically.
 7. The opener of a table must set the minimum number of players and the maximum number of seats. The contract must accept only a minimum of 2 or more and a maximum of 10 or fewer.
+8. The table must reject a Join when the balance of the sender is less than one blind. The rejected Join changes nothing. Intent 6 still applies to a seated player whose balance becomes less than one blind.
 
 ## Design
 
@@ -47,7 +48,7 @@ This spec sets how players take and leave seats, how the turn moves, and how a p
 
 ### Seats
 
-Serves intents 1, 6 and 7, and `gameplay/round.md` intent 6.
+Serves intents 1, 6, 7 and 8, and `gameplay/round.md` intent 6.
 
 The table keeps the seat order in its storage. The table changes the seat order only for these events:
 
@@ -57,6 +58,8 @@ The table keeps the seat order in its storage. The table changes the seat order 
 4. A second Timeout in a row for a player removes the seat of that player (`gameplay/round.md` intent 6).
 
 The table identifies a player only by the sender address of a message. A Timeout acts on the player on turn. No message of the table holds a seat list or the address of a different player. The table rejects a Join from a seated player and a Leave from a player with no seat. The table rejects a Join when the number of seated players equals the maximum seats (intent 7).
+
+The table rejects a Join when the player balance of the sender is less than one blind (intent 8). A player deposits before the Join (see `gameplay/money.md`). So each new seat can pay the pot blind at the first turn of that player. No turn start skips a player who joined with no money. A seated player whose balance becomes less than one blind later keeps the seat until the rules of *Turn start* remove it.
 
 ### Table parameters
 
@@ -168,4 +171,6 @@ When the last player leaves, the pot amount stays in the table. The players who 
 - [ ] A request to open a table with a minimum of 1 player, with a maximum of 11 seats, or with a minimum above the maximum deploys no table. A request with a minimum of 2 and a maximum of 10 deploys a table. (intent 7)
 - [ ] A direct deploy of GameTable with a minimum of 1 player or a maximum of 11 seats, with no lobby, does not start a table. The deploy fails and changes nothing. (intent 7)
 - [ ] A Join when the number of seated players equals the maximum seats fails and changes nothing. (intent 7)
+- [ ] A Join from a player with a balance of one blind less 1 smallest unit of DGS fails and changes nothing. A Join from a player with a balance of exactly one blind seats the player. (intent 8)
+- [ ] A Join from a player with a balance of 0 fails and changes nothing. After a deposit of one blind, a Join from the same player seats the player. (intent 8)
 - [ ] When the number of seated players is less than the minimum players, no turn starts. A Join that makes the number equal to the minimum starts the turn of the next player. (intent 7)

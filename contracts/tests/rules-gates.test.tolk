@@ -1,0 +1,424 @@
+// Table rule tests. Each test sets the cards of its table with `SetNextCards` and sends messages.
+
+import "@acton/emulation/network"
+import "@acton/emulation/testing"
+import "@acton/testing/expect"
+import "@contracts/fees"
+import "@contracts/rules"
+import "@contracts/table-messages"
+import "@wrappers/TestGameTable.gen"
+import "@tests/helpers/rules-setup"
+import "@tests/helpers/table-setup"
+
+get fun `test round#1 each adjacent gate pair ends the round with no move`() {
+    val p1 = player(1).address;
+    val p2 = player(2).address;
+    var rank = 0;
+    while (rank <= 11) {
+        // A different turn time for each rank gives each table its own address.
+        val table = deployTestTable({ minPlayers: 2, turnTime: 60 + rank });
+        // p1 gets the ranks `rank` and `rank + 1`. p2 gets the ranks 2 and 9 of suit 2.
+        queueCards(table, [rank, rank + 1, 28, 35]);
+        table.sendJoin(p1, { value: MIN_TON_JOIN, bounce: true });
+        val result = table.sendJoin(p2, { value: MIN_TON_JOIN, bounce: true });
+        expect(result).toHaveSuccessfulTx({ to: table.address });
+        // Only the two blinds moved.
+        expect(table.getBalance(p1)).toEqual(10 * TEST_BLIND - TEST_BLIND);
+        expect(table.getBalance(p2)).toEqual(10 * TEST_BLIND - TEST_BLIND);
+        expect(table.getLedger().pot).toEqual(2 * TEST_BLIND);
+        val ended = expectEvent<RoundEnded>(result, table.address);
+        expect(ended.roundId).toEqual(1);
+        expect(ended.player == p1).toBeTrue();
+        expect(ended.outcome == Outcome.Adjacent).toBeTrue();
+        expect(ended.hitCard == null).toBeTrue();
+        expect(ended.choice == null).toBeTrue();
+        expect(ended.bet).toEqual(0);
+        expect(ended.amount).toEqual(0);
+        val round = table.getRound();
+        expect(round.roundId).toEqual(2);
+        expect(round.turn!.player == p2).toBeTrue();
+        expect(round.turn!.gate1).toEqual(28);
+        expect(round.turn!.gate2).toEqual(35);
+        rank += 1;
+    }
+}
+
+get fun `test round#1 gates of rank 0 and 12 do not end the round`() {
+    val table = deployTestTable({ minPlayers: 2 });
+    queueCards(table, [0, 12]);
+    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    val result = table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    expect(eventsOf<RoundEnded>(result, table.address).size()).toEqual(0);
+    val round = table.getRound();
+    expect(round.roundId).toEqual(1);
+    expect(round.turn!.player == player(1).address).toBeTrue();
+    expect(round.turn!.gate1).toEqual(0);
+    expect(round.turn!.gate2).toEqual(12);
+}
+
+// A Shoot on the table. p1 is on turn with the gates `gate1` and `gate2`. The queue then holds
+// `hit` and the gates 28 and 35 (ranks 2 and 9) of p2. The bet is one blind, which is the pot.
+// The options set the address: two tables with the same options are the same table.
+fun shootOnGates(
+    opts: TableOptions,
+    gate1: int,
+    gate2: int,
+    hit: int,
+    choice: Choice? = null,
+): (TestGameTable, SendResultList) {
+    val table = deployTestTable(opts);
+    queueCards(
+        table,
+        [gate1, gate2, hit, 28, 35],
+    );
+    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    val result = table.sendShoot(
+        player(1).address,
+        TEST_BLIND,
+        choice,
+        { value: MIN_TON_SHOOT, bounce: true },
+    );
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    return (table, result);
+}
+
+// Expects the result of the Shoot of p1 in round 1: the balance of p1, the pot after the blind
+// of p2, the RoundEnded event, and p2 on turn in round 2.
+fun expectShotEnded(
+    table: TestGameTable,
+    result: SendResultList,
+    hit: int,
+    outcome: Outcome,
+    amount: int,
+    p1Balance: int,
+    pot: int,
+) {
+    val p1 = player(1).address;
+    expect(table.getBalance(p1)).toEqual(p1Balance);
+    expect(table.getLedger().pot).toEqual(pot);
+    val ended = expectEvent<RoundEnded>(result, table.address);
+    expect(ended.roundId).toEqual(1);
+    expect(ended.player == p1).toBeTrue();
+    expect(ended.outcome == outcome).toBeTrue();
+    expect(ended.hitCard!).toEqual(hit);
+    expect(ended.bet).toEqual(TEST_BLIND);
+    expect(ended.amount).toEqual(amount);
+    val round = table.getRound();
+    expect(round.roundId).toEqual(2);
+    expect(round.turn!.player == player(2).address).toBeTrue();
+    expect(round.turn!.gate1).toEqual(28);
+    expect(round.turn!.gate2).toEqual(35);
+}
+
+// p1 pays the blind (pot 100), shoots one blind, then p2 pays the blind.
+get fun `test round#2 gates 3 and 9 and a hit card of rank 5 win one bet`() {
+    val (table, result) = shootOnGates({}, 3, 9, 18);
+    expectShotEnded(
+        table,
+        result,
+        18,
+        Outcome.Win,
+        TEST_BLIND,
+        10 * TEST_BLIND,
+        TEST_BLIND,
+    );
+    // One UpkeepState when the Shoot clears the turn, one when the round of p2 starts.
+    val upkeeps = eventsOf<UpkeepState>(result, table.address);
+    expect(upkeeps.size()).toEqual(2);
+    expect(upkeeps.get(0).roundId).toEqual(1);
+    expect(upkeeps.get(0).playerOnTurn == null).toBeTrue();
+    expect(upkeeps.get(0).turnDeadline).toEqual(0);
+    expect(upkeeps.get(1)).toEqual(table.getUpkeepState());
+}
+
+get fun `test round#2 gates 3 and 9 and a hit card of rank 1 or 11 lose one bet`() {
+    var hitCards: array<int> = [1, 11];
+    var index = 0;
+    while (index < hitCards.size()) {
+        val hit = hitCards.get(index);
+        val (table, result) = shootOnGates({ turnTime: 60 + index }, 3, 9, hit);
+        expectShotEnded(
+            table,
+            result,
+            hit,
+            Outcome.Lose,
+            TEST_BLIND,
+            8 * TEST_BLIND,
+            3 * TEST_BLIND,
+        );
+        index += 1;
+    }
+}
+
+get fun `test round#2 gates 3 and 9 and a hit card of rank 3 or 9 lose two bets`() {
+    // Rank 3 of suit 1 and rank 9 of suit 1.
+    var hitCards: array<int> = [16, 22];
+    var index = 0;
+    while (index < hitCards.size()) {
+        val hit = hitCards.get(index);
+        val (table, result) = shootOnGates({ turnTime: 70 + index }, 3, 9, hit);
+        expectShotEnded(
+            table,
+            result,
+            hit,
+            Outcome.Post,
+            2 * TEST_BLIND,
+            7 * TEST_BLIND,
+            4 * TEST_BLIND,
+        );
+        index += 1;
+    }
+}
+
+get fun `test round#2 a loss that makes the balance 0 removes the map entry`() {
+    // Each balance is blind + 2 × bet. A post loss takes 2 × bet after the blind.
+    val (table, result) = shootOnGates({ balance: 3 * TEST_BLIND }, 3, 9, 16);
+    expectShotEnded(
+        table,
+        result,
+        16,
+        Outcome.Post,
+        2 * TEST_BLIND,
+        0,
+        4 * TEST_BLIND,
+    );
+    val balances = table.getBalances();
+    expect(balances.exists(player(1).address)).toBeFalse();
+    // Positive: p2 keeps a balance above 0, so p2 keeps its entry.
+    expect(balances.exists(player(2).address)).toBeTrue();
+    expect(table.getBalance(player(2).address)).toEqual(2 * TEST_BLIND);
+}
+
+get fun `test round#1 on gates of rank 0 and 12 the player on turn can shoot`() {
+    val (table, result) = shootOnGates({}, 0, 12, 18);
+    expectShotEnded(
+        table,
+        result,
+        18,
+        Outcome.Win,
+        TEST_BLIND,
+        10 * TEST_BLIND,
+        TEST_BLIND,
+    );
+}
+
+get fun `test round#2 with gate ranks that differ the RoundEnded choice is null`() {
+    // The Shoot holds the choice High. The table ignores it, so the event holds no choice.
+    val (table, result) = shootOnGates({ turnTime: 80 }, 3, 9, 18, Choice.High);
+    expectShotEnded(
+        table,
+        result,
+        18,
+        Outcome.Win,
+        TEST_BLIND,
+        10 * TEST_BLIND,
+        TEST_BLIND,
+    );
+    expect(expectEvent<RoundEnded>(result, table.address).choice == null).toBeTrue();
+}
+
+// Shoots on the equal gates of rank 6 with `choice` and the hit card `hit`. `salt` makes a
+// different table address for each call in one test. Expects the outcome of the result table.
+fun expectEqualGateShot(
+    salt: int,
+    choice: Choice,
+    hit: int,
+    outcome: Outcome,
+    amount: int,
+    p1Balance: int,
+    pot: int,
+) {
+    val (table, result) = shootOnGates({ turnTime: 100 + salt }, 6, 19, hit, choice);
+    expectShotEnded(
+        table,
+        result,
+        hit,
+        outcome,
+        amount,
+        p1Balance,
+        pot,
+    );
+    expect(expectEvent<RoundEnded>(result, table.address).choice! == choice).toBeTrue();
+}
+
+get fun `test round#3 equal gates 6 with high and a hit card of rank 8 win one bet`() {
+    expectEqualGateShot(
+        0,
+        Choice.High,
+        8,
+        Outcome.Win,
+        TEST_BLIND,
+        10 * TEST_BLIND,
+        TEST_BLIND,
+    );
+    expectEqualGateShot(
+        1,
+        Choice.High,
+        2,
+        Outcome.Lose,
+        TEST_BLIND,
+        8 * TEST_BLIND,
+        3 * TEST_BLIND,
+    );
+    expectEqualGateShot(
+        2,
+        Choice.Low,
+        2,
+        Outcome.Win,
+        TEST_BLIND,
+        10 * TEST_BLIND,
+        TEST_BLIND,
+    );
+    expectEqualGateShot(
+        3,
+        Choice.Low,
+        8,
+        Outcome.Lose,
+        TEST_BLIND,
+        8 * TEST_BLIND,
+        3 * TEST_BLIND,
+    );
+}
+
+get fun `test round#3 equal gates 6 and a hit card of rank 6 lose three bets for each choice`() {
+    // Rank 6 of suit 2 is the card 32.
+    expectEqualGateShot(
+        4,
+        Choice.High,
+        32,
+        Outcome.SameRank,
+        3 * TEST_BLIND,
+        6 * TEST_BLIND,
+        5 * TEST_BLIND,
+    );
+    expectEqualGateShot(
+        5,
+        Choice.Low,
+        32,
+        Outcome.SameRank,
+        3 * TEST_BLIND,
+        6 * TEST_BLIND,
+        5 * TEST_BLIND,
+    );
+}
+
+get fun `test round#3 a Shoot on equal gates with no choice fails with 1403 and changes nothing`() {
+    val table = deployTestTable({ turnTime: 110 });
+    queueCards(table, [6, 19, 8, 28, 35]);
+    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    val before = table.snapshot();
+    val result = table.sendShoot(
+        player(1).address,
+        TEST_BLIND,
+        null,
+        { value: MIN_TON_SHOOT, bounce: true },
+    );
+    expect(result).toHaveFailedTx({ to: table.address, exitCode: 1403 });
+    expect(table.snapshot()).toEqual(before);
+    // Positive: the same Shoot with a choice succeeds.
+    val ok = table.sendShoot(
+        player(1).address,
+        TEST_BLIND,
+        Choice.High,
+        { value: MIN_TON_SHOOT, bounce: true },
+    );
+    expect(ok).toHaveSuccessfulTx({ to: table.address });
+}
+
+get fun `test round#7 equal aces with low succeed`() {
+    // The aces 0 and 13. Low cannot win: a hit card of rank 5 loses 1×, rank 0 loses 3×.
+    val (table, result) = shootOnGates({ turnTime: 120 }, 0, 13, 5, Choice.Low);
+    expectShotEnded(
+        table,
+        result,
+        5,
+        Outcome.Lose,
+        TEST_BLIND,
+        8 * TEST_BLIND,
+        3 * TEST_BLIND,
+    );
+    val (table2, result2) = shootOnGates({ turnTime: 121 }, 0, 13, 26, Choice.Low);
+    expectShotEnded(
+        table2,
+        result2,
+        26,
+        Outcome.SameRank,
+        3 * TEST_BLIND,
+        6 * TEST_BLIND,
+        5 * TEST_BLIND,
+    );
+}
+
+get fun `test round#7 equal kings with high succeed`() {
+    // The kings 12 and 25. High cannot win: a hit card of rank 5 loses 1×.
+    val (table, result) = shootOnGates({ turnTime: 130 }, 12, 25, 5, Choice.High);
+    expectShotEnded(
+        table,
+        result,
+        5,
+        Outcome.Lose,
+        TEST_BLIND,
+        8 * TEST_BLIND,
+        3 * TEST_BLIND,
+    );
+}
+
+// Pass. p1 has the gates 3 and 9 (ranks differ) and p2 has the gates 28 and 35. The options set
+// the address: two tables with the same options are the same table.
+const PASS_CARDS = [3, 9, 28, 35]
+
+fun expectPassRejected(table: TestGameTable, from: address, exitCode: int) {
+    val before = table.snapshot();
+    val result = table.sendPass(from, { value: MIN_TON_PASS, bounce: true });
+    expect(result).toHaveFailedTx({ to: table.address, exitCode: exitCode });
+    expect(table.snapshot()).toEqual(before);
+}
+
+get fun `test round#5 a Pass moves no money and passes the turn`() {
+    val table = joinedTable({ turnTime: 150 }, PASS_CARDS);
+    val p1 = player(1).address;
+    val p1Balance = table.getBalance(p1);
+    val p2Balance = table.getBalance(player(2).address);
+    val pot = table.getLedger().pot;
+    val result = table.sendPass(p1, { value: MIN_TON_PASS, bounce: true });
+    expect(result).toHaveSuccessfulTx({ to: table.address });
+    // The blind that p1 paid at the turn start stays in the pot: it is the only cost.
+    expect(pot).toEqual(TEST_BLIND);
+    expect(table.getBalance(p1)).toEqual(p1Balance);
+    expect(table.getBalance(player(2).address)).toEqual(p2Balance - TEST_BLIND);
+    expect(table.getLedger().pot).toEqual(pot + TEST_BLIND);
+    val ended = expectEvent<RoundEnded>(result, table.address);
+    expect(ended.roundId).toEqual(1);
+    expect(ended.player == p1).toBeTrue();
+    expect(ended.outcome == Outcome.Pass).toBeTrue();
+    expect(ended.hitCard == null).toBeTrue();
+    expect(ended.choice == null).toBeTrue();
+    expect(ended.bet).toEqual(0);
+    expect(ended.amount).toEqual(0);
+    val round = table.getRound();
+    expect(round.roundId).toEqual(2);
+    expect(round.turn!.player == player(2).address).toBeTrue();
+}
+
+get fun `test round#5 a Pass from a player who is not on turn fails with 1301 and changes nothing`() {
+    val table = joinedTable({ turnTime: 151 }, PASS_CARDS);
+    expectPassRejected(table, player(2).address, 1301);
+    // A player with no seat is not on turn either.
+    expectPassRejected(table, player(3).address, 1301);
+    // Positive: the player on turn passes the same check.
+    expect(
+        table.sendPass(player(1).address, { value: MIN_TON_PASS, bounce: true }),
+    ).toHaveSuccessfulTx({ to: table.address });
+}
+
+get fun `test round#5 a Pass from the maintainer fails and changes nothing`() {
+    val table = joinedTable({ turnTime: 152 }, PASS_CARDS);
+    expectPassRejected(table, maintainer().address, 1301);
+    // Positive: the player on turn can pass.
+    expect(
+        table.sendPass(player(1).address, { value: MIN_TON_PASS, bounce: true }),
+    ).toHaveSuccessfulTx({ to: table.address });
+}

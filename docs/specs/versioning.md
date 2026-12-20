@@ -21,9 +21,9 @@ This spec sets how the contracts, the backend and the web client carry a version
 
 ### Intent
 1. Each version must use the form MAJOR.MINOR.PATCH. Only a manual decision changes MAJOR.
-2. Each change of a contract interface or a backend API must increase MINOR, also when the change is compatible. Each other change increases PATCH.
+2. Each change of a contract interface or a backend API must increase MINOR, also when the change is compatible, from the first release tag (`v0.1.0`) on. Before that tag, such a change keeps the version. Each other change increases PATCH.
 3. The contracts, the backend and the web client are compatible only when their MAJOR.MINOR values are equal. The backend and the web client must check this before they act, and must report a mismatch.
-4. CI must fail when a contract interface or a backend API changes and neither MAJOR nor MINOR increases.
+4. CI must fail when a contract interface or a backend API changes and neither MAJOR nor MINOR increases. When the repo has no release tag, the CI version check checks only the form of the version and that each hash in `version.json` equals the computed hash.
 
 ## Design
 
@@ -69,7 +69,7 @@ Serves intent 3.
 
 1. The deploy of GameLobby sets the version in the data of the lobby. The deploy script reads the version from `version.json`.
 2. When GameLobby deploys a GameTable, it writes its own version into the data of the new table.
-3. GameLobby and GameTable each have a getter that returns MAJOR, MINOR and PATCH as three integers. The getter of GameTable, `get_version`, is part of the upkeep interface, so its layout never changes (see *Timeout across versions*).
+3. GameLobby and GameTable each have a getter `get_version` that returns MAJOR, MINOR and PATCH as three integers. The getter of GameTable is part of the upkeep interface, so its layout never changes (see *Timeout across versions*).
 
 So a table always carries the version of the lobby that deployed it. A client reads the version of each table through its getter.
 
@@ -117,27 +117,62 @@ Serves intents 2, 3 and 4.
 - CI computes one hash of the layout of the upkeep interface, from the ABI of GameTable. The hash covers the Timeout message, the upkeep getter, the upkeep event and the version getter.
 - `version.json` stores each hash together with the version.
 
+The file `version.json` is at the root of the repo. It has two fields. The field `version` holds MAJOR.MINOR.PATCH. The field `hashes` holds one hash for each of the keys `GameLobby`, `GameTable` and `upkeep`. The key `upkeep` is the hash of the layout of the upkeep interface.
+
+The ABI of GameTable holds each part of the upkeep layout. The ABI lists the emitted events, and it gives the return type of each getter as a type index. So CI builds the layout from the ABI of GameTable alone. The layout holds these parts:
+
+- The Timeout message: its opcode and its fields.
+- The UpkeepState struct: its fields, and its entry in the list of emitted events.
+- The name, the parameters and the return type of `get_upkeep_state`.
+- The name, the parameters and the return type of `get_version`.
+
+CI writes each type in full, not as a type index. So a type index that moves because an unrelated type enters the ABI does not change the hash.
+
+CI compares `version.json` at HEAD with `version.json` at the base commit of the change. A push can hold several commits, and GitHub runs CI one time on the last commit. A comparison with the parent commit can miss an interface change in an earlier commit of the push.
+
+CI finds the base commit in this way:
+
+- On a push, the base commit is the commit before the push (`github.event.before`). For a new branch, this value is the all-zero SHA. Then the base commit is the merge base of HEAD with `origin/dev`, or with `origin/main` when `origin/dev` does not exist. After a force push, the commit before the push can be absent from the clone. Then the base commit is the merge base of HEAD with `origin/main`. CI prints the base commit and the reason.
+- On a pull request, the base commit is the base commit of the pull request.
+- On a local run with no base commit given, the check uses the parent commit of HEAD.
+
+CI fetches the full history, so that it can read the base commit. CI reads the file with `git show <base>:version.json`. When the base commit has no `version.json`, only case 1 below applies. When CI cannot read the base commit, the check fails with exit code 2. It never passes with no comparison.
+
 CI fails in each of these cases:
 
 1. A computed hash is not equal to the hash that `version.json` stores.
-2. A hash in `version.json` is not equal to the same hash in the previous commit, and neither MAJOR nor MINOR in `version.json` is greater than in the previous commit.
-3. The hash of the layout of the upkeep interface in `version.json` is not equal to the same hash in the previous commit.
+2. A hash in `version.json` is not equal to the same hash in the base commit, and neither MAJOR nor MINOR in `version.json` is greater than in the base commit.
+3. The hash of the layout of the upkeep interface in `version.json` is not equal to the same hash in the base commit.
 
-So a developer who changes an interface must increase MAJOR or MINOR and store the new hash in the same commit.
+So after the first release, a developer who changes an interface must increase MAJOR or MINOR and store the new hash in the same commit.
+
+**Before the first release.** CI first checks whether the repo has a release tag, with `git tag --list 'v*'`. CI fetches the tags for this check. When no release tag exists, these rules apply (intents 2 and 4):
+
+- CI checks the form of the version (`^[0-9]+\.[0-9]+\.[0-9]+$`) and runs case 1.
+- CI does not run case 2 and case 3. So an interface change keeps the version, and the developer stores only the new hash.
+- CI prints that no release tag exists and that it skips case 2 and case 3.
+
+No table of an earlier release exists before the first release. So a change of the upkeep layout breaks no Timeout across versions.
 
 TestGameTable is not a production contract. CI computes no hash for it.
 
 ## Acceptance criteria
 
+- [ ] A test runs the CI check on a fixture with no release tag, in which the ABI hash of GameTable changes, `version.json` stores the new hash and the version stays the same. The check passes. (intents 2 and 4)
+- [ ] A test runs the CI check on a fixture with no release tag, in which the layout of the upkeep interface changes, `version.json` stores the new hashes and the version stays the same. The check passes. (intents 2 and 4)
+- [ ] A test runs the CI check on a fixture with no release tag, in which a computed hash is not equal to the hash that `version.json` stores. The check fails. (intent 4)
+- [ ] A test runs the CI check on a fixture with no release tag, in which the version is `0.1`. The check fails. (intents 1 and 4)
+
 - [ ] The version in `version.json` matches the pattern `^[0-9]+\.[0-9]+\.[0-9]+$`. A CI test checks this. (intent 1)
 - [ ] The CI check never writes to `version.json`. (intent 1)
-- [ ] A test runs the CI check on a fixture in which the ABI hash of GameTable changes and neither MAJOR nor MINOR increases. The check fails. (intents 2 and 4)
-- [ ] A test runs the CI check on a fixture in which the backend API hash changes and neither MAJOR nor MINOR increases. The check fails. (intents 2 and 4)
-- [ ] A test runs the CI check on a fixture in which an ABI hash changes and MINOR increases. The check passes. (intent 4)
-- [ ] A test runs the CI check on a fixture in which an ABI hash changes, MAJOR increases and MINOR goes back to 0. The check passes. (intent 4)
-- [ ] A test runs the CI check on a fixture in which the layout of the Timeout message changes and MINOR increases. The check fails. (intent 3)
-- [ ] A test runs the CI check on a fixture in which the layout of the upkeep getter changes and MINOR increases. The check fails. A fixture in which the layout of the upkeep event changes gives the same result. (intent 3)
-- [ ] A test runs the CI check on a fixture in which the name or the return type of `get_version` of GameTable changes and MINOR increases. The check fails. (intent 3)
+- [ ] A test runs the CI check on a fixture with the release tag `v0.1.0`, in which the ABI hash of GameTable changes and neither MAJOR nor MINOR increases. The check fails. (intents 2 and 4)
+- [ ] A test runs the CI check on a fixture with the release tag `v0.1.0`, in which the backend API hash changes and neither MAJOR nor MINOR increases. The check fails. (intents 2 and 4)
+- [ ] A test runs the CI check on a fixture with the release tag `v0.1.0`, in which an ABI hash changes and MINOR increases. The check passes. (intent 4)
+- [ ] A test runs the CI check on a fixture with the release tag `v0.1.0`, in which an ABI hash changes, MAJOR increases and MINOR goes back to 0. The check passes. (intent 4)
+- [ ] A test runs the CI check on a fixture with the release tag `v0.1.0`, in which a force push removes the commit before the push from the clone. The check compares `version.json` at HEAD with `version.json` at the merge base of HEAD with `origin/main`. The absent commit alone does not make the check fail. (intent 4)
+- [ ] A test runs the CI check on a fixture with the release tag `v0.1.0`, in which the layout of the Timeout message changes and MINOR increases. The check fails. (intent 3)
+- [ ] A test runs the CI check on a fixture with the release tag `v0.1.0`, in which the layout of the upkeep getter changes and MINOR increases. The check fails. A fixture in which the layout of the upkeep event changes gives the same result. (intent 3)
+- [ ] A test runs the CI check on a fixture with the release tag `v0.1.0`, in which the name or the return type of `get_version` of GameTable changes and MINOR increases. The check fails. (intent 3)
 - [ ] A CI test on a release tag checks that the tag name is `v` followed by the version in `version.json`. (intent 1)
 - [ ] A CI test on a release tag checks that the PATCH of the new tag is greater than the PATCH of the previous tag when MAJOR.MINOR is equal. (intent 2)
 - [ ] A CI test on a release tag checks that the PATCH of the new tag is 0 when its MAJOR or its MINOR is greater than in the previous tag. (intent 2)
@@ -148,5 +183,3 @@ TestGameTable is not a production contract. CI computes no hash for it.
 ## Open questions
 
 - What is the file of the backend API schema, and which format does it use?
-- What is the getter name for the version of GameLobby? `contracts/table.md` names the version getter of GameTable `get_version`.
-- Does the ABI that the Acton build writes describe the upkeep event and the return type of the upkeep getter? When it does not, from which source does CI compute the hash of the upkeep interface?

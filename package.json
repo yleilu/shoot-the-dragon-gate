@@ -1,0 +1,24 @@
+{
+  "name": "shoot-the-dragon-gate",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "packageManager": "bun@1.4.5",
+  "scripts": {
+    "intent-check": "bun run packages/ci-checks/src/intent-check.ts",
+    "source-check": "bun run packages/ci-checks/src/source-search.ts",
+    "console-check": "bun run packages/ci-checks/src/console-search.ts",
+    "jetton-check": "bun run packages/ci-checks/src/jetton-hash.ts",
+    "abi-check": "bun run packages/ci-checks/src/abi-diff.ts",
+    "version-check": "bun run packages/ci-checks/src/version-check.ts",
+    "version-base": "bun run packages/ci-checks/src/version-base.ts",
+    "coverage-runs": "bun run packages/ci-checks/src/coverage-runs.ts",
+    "coverage-check": "bun run packages/ci-checks/src/coverage.ts",
+    "mutation-report": "bun run packages/ci-checks/src/mutation.ts",
+    "web:test": "bun test apps/web packages/contracts-ts",
+    "checks:test": "bun test packages/ci-checks",
+    "typecheck": "tsc --noEmit -p packages/ci-checks && tsc --noEmit -p packages/contracts-ts && tsc --noEmit -p apps/web"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

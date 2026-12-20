@@ -1,0 +1,159 @@
+name: CI
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      # actions/checkout v6.1.0
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          # The version check reads version.json at the base commit of the push or the pull request.
+          fetch-depth: 0
+          # The version check runs case 2 and case 3 only when a release tag exists.
+          fetch-tags: true
+      # ton-blockchain/setup-acton v1.2.0
+      - uses: ton-blockchain/setup-acton@0f9f436843d740466cae2d7411ff59072dde942e
+        with:
+          version: 1.2.1
+          working-directory: contracts
+      - name: Check the Acton version
+        run: |
+          version="$(acton --version)"
+          echo "$version"
+          case "$version" in
+            "acton 1.2.1"|"acton 1.2.1 "*) ;;
+            *) echo "Expected acton 1.2.1, got: $version" >&2; exit 1 ;;
+          esac
+      - run: acton build
+      - run: acton test
+      # oven-sh/setup-bun v2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: bun run typecheck
+        working-directory: .
+      - run: bun test packages/ci-checks
+        working-directory: .
+      - run: bun run intent-check
+        working-directory: .
+      - run: bun run source-check
+        working-directory: .
+      - run: bun run console-check
+        working-directory: .
+      - run: bun run jetton-check contracts
+        working-directory: .
+      - run: bun run abi-check contracts/build/abi
+        working-directory: .
+      - name: Find the base commit of the version check
+        id: version-base
+        working-directory: .
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: bun run version-base >> "$GITHUB_OUTPUT"
+      - run: bun run version-check --base "$VERSION_BASE"
+        working-directory: .
+        env:
+          VERSION_BASE: ${{ steps.version-base.outputs.base }}
+      # One coverage run for each test file, with no invariant fuzz test, so that the memory of
+      # Acton stays below the 16 GB of the runner. Each run writes a report to build/coverage/.
+      - run: bun run coverage-runs
+        working-directory: .
+      - run: bun run coverage-check contracts/build/coverage
+        working-directory: .
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      # actions/checkout v6.1.0
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      # ton-blockchain/setup-acton v1.2.0
+      - uses: ton-blockchain/setup-acton@0f9f436843d740466cae2d7411ff59072dde942e
+        with:
+          version: 1.2.1
+          working-directory: contracts
+      - name: Check the Acton version
+        run: |
+          version="$(acton --version)"
+          echo "$version"
+          case "$version" in
+            "acton 1.2.1"|"acton 1.2.1 "*) ;;
+            *) echo "Expected acton 1.2.1, got: $version" >&2; exit 1 ;;
+          esac
+      # The web app loads the contract code from contracts/build, which git ignores.
+      - run: acton build
+      # oven-sh/setup-bun v2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: bun run typecheck
+        working-directory: .
+      - run: bun run web:test
+        working-directory: .
+      - run: bun run --cwd apps/web build
+        working-directory: .
+      - run: bunx playwright install --with-deps chromium
+        working-directory: apps/web
+      # One browser test is marked test.fail(): it passes when the network fixture blocks the external URL.
+      - run: bun run --cwd apps/web e2e
+        working-directory: .
+
+  mutation:
+    needs: contracts
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        contract: [GameTable, TestGameTable, GameLobby]
+        include:
+          - contract: GameTable
+            session: ci-gametable
+          - contract: TestGameTable
+            session: ci-testgametable
+          - contract: GameLobby
+            session: ci-gamelobby
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      # actions/checkout v6.1.0
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      # ton-blockchain/setup-acton v1.2.0
+      - uses: ton-blockchain/setup-acton@0f9f436843d740466cae2d7411ff59072dde942e
+        with:
+          version: 1.2.1
+          working-directory: contracts
+      - name: Check the Acton version
+        run: |
+          version="$(acton --version)"
+          echo "$version"
+          case "$version" in
+            "acton 1.2.1"|"acton 1.2.1 "*) ;;
+            *) echo "Expected acton 1.2.1, got: $version" >&2; exit 1 ;;
+          esac
+      - run: acton build
+      # oven-sh/setup-bun v2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: acton test --mutate --mutate-contract ${{ matrix.contract }} --mutation-levels critical,major --mutation-workers 3 --mutation-timeout 300 --mutation-session-id ${{ matrix.session }}
+      - run: bun run mutation-report --gate --contract-file contracts/contracts/${{ matrix.contract }}.tolk contracts/build/mutation-sessions/${{ matrix.session }}.jsonl
+        working-directory: .

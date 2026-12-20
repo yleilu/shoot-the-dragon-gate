@@ -1,3 +1,8 @@
 docs/audit/
 .cloudflare/
 docs/scratch/
+node_modules/
+.impeccable.md
+apps/web/dist/
+apps/web/test-results/
+apps/web/playwright-report/

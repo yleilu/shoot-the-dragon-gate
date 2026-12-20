@@ -1,0 +1,145 @@
+import { atom, createStore } from 'jotai';
+import type { Atom, PrimitiveAtom, Store, WritableAtom } from 'jotai';
+import type { ChainConnection, ChainSnapshot, Choice, TableView } from '@/chain/types';
+import { defaultSide } from '@/game/bet';
+import { rankOf } from '@/game/cards';
+import type { Reaction } from '@/game/reactions';
+import { parseRoute, routeHash } from './route';
+import type { Route } from './route';
+
+const chainSlotAtom = atom<ChainConnection | null>(null);
+
+/** The chain connection of the page. `createAppStore` sets it one time at the start. */
+export const chainAtom: Atom<ChainConnection> = atom((get) => {
+  const chain = get(chainSlotAtom);
+  if (chain === null) {
+    throw new Error('The app store has no chain connection');
+  }
+
+  return chain;
+});
+
+const latestSnapshotAtom = atom<ChainSnapshot | null>(null);
+
+// While a component reads the snapshot, this atom follows `subscribe` of the chain connection.
+const followedSnapshotAtom = atom(
+  (get) => get(latestSnapshotAtom) ?? get(chainAtom).snapshot(),
+  (get, set) => {
+    const chain = get(chainAtom);
+    const unsubscribe = chain.subscribe((snapshot) => set(latestSnapshotAtom, snapshot));
+    set(latestSnapshotAtom, chain.snapshot());
+
+    return unsubscribe;
+  },
+);
+followedSnapshotAtom.onMount = (follow) => follow();
+
+/** The newest snapshot of the chain connection. */
+export const snapshotAtom: Atom<ChainSnapshot> = atom((get) => get(followedSnapshotAtom));
+
+const currentRouteAtom = atom<Route>({ page: 'lobby' });
+currentRouteAtom.onMount = (setRoute) => {
+  const follow = (): void => setRoute(parseRoute(window.location.hash));
+  follow();
+  window.addEventListener('hashchange', follow);
+
+  return () => window.removeEventListener('hashchange', follow);
+};
+
+/** The page that `location.hash` names. A write sets `location.hash`. */
+export const routeAtom: WritableAtom<Route, [Route], void> = atom(
+  (get) => get(currentRouteAtom),
+  (_get, set, route: Route) => {
+    window.location.hash = routeHash(route);
+    set(currentRouteAtom, route);
+  },
+);
+
+/**
+ * The `seq` of the last history entry that the tester acknowledged on the on-turn card, for each
+ * table address. On the first view of a table, the table page sets it to the newest entry, so that
+ * the waiting screens of older entries do not show (`pendingNotice`).
+ */
+export const ackAtom: PrimitiveAtom<ReadonlyMap<string, number>> = atom<ReadonlyMap<string, number>>(new Map());
+
+/** The result line of the Open a table form: the reaction to the last open, and the query id of a sent open. */
+export interface OpenResult {
+  readonly reaction: Reaction;
+  /** The query id of the sent open, or `null` for a console refusal and while it waits. */
+  readonly queryId: bigint | null;
+}
+
+/**
+ * The result of the last open of the Open a table form, or `null` before the first open. It lives
+ * in the store, so that it stays when the tester visits a table page (demo.md *Reactions*).
+ */
+export const openResultAtom: PrimitiveAtom<OpenResult | null> = atom<OpenResult | null>(null);
+
+/** The bet and the High or Low choice of the on-turn card of a table. */
+export interface TurnInput {
+  readonly bet: bigint;
+  readonly choice: Choice;
+}
+
+const turnInputAtoms = new Map<string, WritableAtom<TurnInput, [TurnInput], void>>();
+
+interface WrittenInput {
+  readonly roundId: bigint;
+  readonly input: TurnInput;
+}
+
+// The input at the start of a round: one blind, and the side with more cards in the shoe copy.
+const startInput = (view: TableView): TurnInput => {
+  const { config, turn, shoeCopy } = view;
+
+  return { bet: config.blind, choice: turn === null ? 'high' : defaultSide(rankOf(turn.gate1), shoeCopy) };
+};
+
+const createTurnInputAtom = (table: string): WritableAtom<TurnInput, [TurnInput], void> => {
+  // The last write, with the round id of that write. A new round id makes it stale.
+  const writtenAtom = atom<WrittenInput | null>(null);
+  const viewAtom = atom((get) => get(snapshotAtom).tables.find(({ address }) => address === table));
+
+  return atom(
+    (get) => {
+      const view = get(viewAtom);
+      if (view === undefined) {
+        return { bet: 0n, choice: 'high' };
+      }
+      const written = get(writtenAtom);
+
+      return written !== null && written.roundId === view.roundId ? written.input : startInput(view);
+    },
+    (get, set, input: TurnInput) => {
+      const view = get(viewAtom);
+      set(writtenAtom, view === undefined ? null : { roundId: view.roundId, input });
+    },
+  );
+};
+
+/**
+ * The turn input of a table, one atom for each table address. At each new round id, it starts at
+ * the blind of the table and at the default side of the shoe copy (demo.md *On-turn card*). The
+ * on-turn card writes it, and the Shoot of the card and of a player row sends it.
+ *
+ * @param table - The raw address of the table.
+ * @returns The same atom for each call with the same address.
+ */
+export const turnInputAtom = (table: string): WritableAtom<TurnInput, [TurnInput], void> => {
+  const known = turnInputAtoms.get(table);
+  if (known !== undefined) {
+    return known;
+  }
+  const created = createTurnInputAtom(table);
+  turnInputAtoms.set(table, created);
+
+  return created;
+};
+
+/** Creates the Jotai store of the page with its chain connection. */
+export const createAppStore = (chain: ChainConnection): Store => {
+  const store = createStore();
+  store.set(chainSlotAtom, chain);
+
+  return store;
+};

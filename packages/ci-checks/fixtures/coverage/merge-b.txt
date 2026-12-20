@@ -1,0 +1,7 @@
+Coverage Summary:
+
+File: /repo/contracts/contracts/Game.tolk
+Annotated Code:
+  1 ✗ |     hit();    | hits:0
+  2 ✓ |     miss();   | hits:1
+  3 ✓ |     if (a) {    | hits:1 branches:site0 true=0 false=1; site1 true=0 false=0

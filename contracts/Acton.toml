@@ -1,0 +1,49 @@
+[package]
+name = "stdg-contracts"
+description = "A TON blockchain project"
+version = "0.1.0"
+license = "MIT"
+
+[toolchain]
+acton = "1.2.1"
+
+[contracts.GameTable]
+src = "contracts/GameTable.tolk"
+depends = []
+
+[contracts.TestGameTable]
+src = "contracts/TestGameTable.tolk"
+depends = []
+
+[contracts.GameLobby]
+src = "contracts/GameLobby.tolk"
+depends = ["GameTable"]
+
+[contracts.JettonMinter]
+src = "jetton/contracts/JettonMinter.tolk"
+depends = ["JettonWallet"]
+
+[contracts.JettonWallet]
+src = "jetton/contracts/JettonWallet.tolk"
+depends = []
+
+[test]
+exclude = ["jetton/**"]
+
+[test.fuzz]
+seed = 20261218
+
+[fmt]
+width = 100
+ignore = []
+
+[import-mappings]
+acton = ".acton"
+contracts = "contracts"
+gen = "gen"
+jetton = "jetton"
+tests = "tests"
+wrappers = "wrappers"
+
+# Check full Acton.toml reference and all available keys:
+# https://ton-blockchain.github.io/acton/docs/acton-toml

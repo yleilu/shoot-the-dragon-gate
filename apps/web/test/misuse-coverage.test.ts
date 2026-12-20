@@ -1,0 +1,72 @@
+import { describe, expect, test } from 'bun:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { specTableRows } from './spec-tables';
+
+// demo.md *Acceptance criteria*: each row of *Error texts* is shown by at least one browser test,
+// and each row of *Misuse cases* has a browser test. The misuse tests name each shown reaction as
+// a `code: '<code> <Name>'` literal, and each case number in the test name: "case 5", "cases 8 to
+// 10" or "cases 15 and 18".
+
+const E2E = join(import.meta.dir, '../e2e');
+
+const misuseSources = (): readonly string[] =>
+  readdirSync(E2E)
+    .filter((name) => name.startsWith('misuse-') && name.endsWith('.e2e.ts'))
+    .map((name) => readFileSync(join(E2E, name), 'utf8'));
+
+/** The code and name of each `code: '<code> <Name>'` literal in the sources. */
+const shownReactions = (sources: readonly string[]): ReadonlySet<string> =>
+  new Set(sources.flatMap((source) => [...source.matchAll(/code: '([^']+)'/g)].map(([, head]) => head ?? '')));
+
+/** The case numbers that the test names of the sources cover. */
+const coveredCases = (sources: readonly string[]): ReadonlySet<number> =>
+  new Set(
+    sources.flatMap((source) =>
+      [...source.matchAll(/demo#8 cases? (\d+)(?: (to|and) (\d+))?/g)].flatMap(([, first = '', joiner, last]) => {
+        const from = Number(first);
+        if (last === undefined) {
+          return [from];
+        }
+        const to = Number(last);
+
+        return joiner === 'and' ? [from, to] : Array.from({ length: to - from + 1 }, (_, index) => from + index);
+      }),
+    ),
+  );
+
+const errorHeads = (): readonly string[] => specTableRows('Error texts').map(([code = '', name = '']) => `${code} ${name.replaceAll('`', '')}`);
+
+const misuseCases = (): readonly number[] => specTableRows('Misuse cases').map(([number = '']) => Number(number));
+
+describe('demo#8 misuse coverage helpers', () => {
+  test('a code literal counts as a shown reaction, and a code in other text does not', () => {
+    const shown = shownReactions(["await expectReaction(page, 'x', { code: '1400 BetBelowBlind' });", "// 1401 BetAbovePot"]);
+
+    expect([...shown]).toEqual(['1400 BetBelowBlind']);
+  });
+
+  test('a case range, a case pair and a single case count, and a test name with no case does not', () => {
+    const sources = ["test('demo#8 cases 8 to 10: a', ...); test('demo#8 cases 15 and 18: b', ...);", "test('demo#8 case 29: c'); test('demo#8 an ok')"];
+
+    expect([...coveredCases(sources)].sort((a, b) => a - b)).toEqual([8, 9, 10, 15, 18, 29]);
+  });
+});
+
+describe('demo#8 the misuse browser tests cover the spec tables', () => {
+  test('each row of *Error texts* is shown by at least one misuse test', () => {
+    const shown = shownReactions(misuseSources());
+    const heads = errorHeads();
+
+    expect(heads).toHaveLength(27);
+    expect(heads.filter((head) => !shown.has(head))).toEqual([]);
+  });
+
+  test('each row of *Misuse cases* has a misuse test', () => {
+    const covered = coveredCases(misuseSources());
+    const cases = misuseCases();
+
+    expect(cases).toHaveLength(41);
+    expect(cases.filter((number) => !covered.has(number))).toEqual([]);
+  });
+});

@@ -1,0 +1,135 @@
+import "@acton/emulation/network"
+import "@acton/emulation/testing"
+import "@acton/testing/expect"
+import "@acton/types/message"
+import "@acton/types/transaction"
+import "@contracts/fees"
+import "@contracts/getters"
+import "@contracts/ledger"
+import "@contracts/table-messages"
+import "@contracts/table-storage"
+import "@wrappers/GameTable.gen"
+import "@wrappers/JettonMinter.gen"
+import "@wrappers/TestGameTable.gen"
+import "@jetton/contracts/fees-management"
+import "@jetton/contracts/messages"
+import "@tests/helpers/fee-setup"
+import "@tests/helpers/money-setup"
+import "@tests/helpers/table-setup"
+
+get fun `test jetton#1 after the deploy get_table_wallet returns the wallet that the jetton master gives for the table`() {
+    val test = deployTestTable({});
+    expect(test.getTableWallet()! == walletOf(test.address)).toBeTrue();
+    val game = deployGameTable({}, TEST_SEED);
+    expect(game.getTableWallet()! == walletOf(game.address)).toBeTrue();
+}
+
+get fun `test jetton#1 a ResponseWalletAddress from a sender that is not the jetton master fails with 1601 and changes nothing`() {
+    val table = deployTableWithNoWallet();
+    val body = walletReplyBody(walletOf(table.address));
+    val before = table.snapshot();
+    val result = table.sendAny(player(1).address, body, { value: grams("1"), bounce: true });
+    expect(result).toHaveFailedTx({ from: player(1).address, to: table.address, exitCode: 1601 });
+    expect(table.snapshot()).toEqual(before);
+    // The same reply from the jetton master sets the table wallet.
+    val reply = table.sendAny(jettonMinter().address, body, { value: grams("1"), bounce: true });
+    expect(reply).toHaveSuccessfulTx({ to: table.address });
+    expect(table.getTableWallet()! == walletOf(table.address)).toBeTrue();
+}
+
+get fun `test jetton#1 a second ResponseWalletAddress from the jetton master fails with 1602 and changes nothing`() {
+    val table = deployTestTable({});
+    val before = table.snapshot();
+    val body = walletReplyBody(player(1).address);
+    val result = table.sendAny(jettonMinter().address, body, { value: grams("1"), bounce: true });
+    expect(result).toHaveFailedTx({ to: table.address, exitCode: 1602 });
+    expect(table.snapshot()).toEqual(before);
+}
+
+get fun `test jetton#1 an InitTable after the table wallet is set fails with 1602 and changes nothing`() {
+    val table = deployTestTable({});
+    val before = table.snapshot();
+    val body = InitTable { sendExcessesTo: player(1).address }.toCell();
+    val result = table.sendAny(player(1).address, body, { value: grams("1"), bounce: true });
+    expect(result).toHaveFailedTx({ from: player(1).address, to: table.address, exitCode: 1602 });
+    expect(result).toNotHaveTx<RequestWalletAddress>({ from: table.address });
+    expect(table.snapshot()).toEqual(before);
+}
+
+get fun `test jetton#1 a ResponseWalletAddress with no wallet address sets nothing`() {
+    val table = deployTableWithNoWallet();
+    val before = table.snapshot();
+    val reply = table.sendAny(
+        jettonMinter().address,
+        walletReplyBody(null),
+        { value: grams("1"), bounce: true },
+    );
+    expect(reply).toHaveSuccessfulTx({ to: table.address });
+    expect(eventsOf<TableWalletSet>(reply, table.address)).toBeEmpty();
+    expect(table.snapshot()).toEqual(before);
+    // A new InitTable asks again, and the reply sets the table wallet.
+    val retry = table.sendAny(
+        player(1).address,
+        InitTable { sendExcessesTo: player(1).address }.toCell(),
+        { value: grams("1"), bounce: true },
+    );
+    expect(retry).toHaveSuccessfulTx<ResponseWalletAddress>({ to: table.address });
+    expect(table.getTableWallet()! == walletOf(table.address)).toBeTrue();
+}
+
+get fun `test table#2 the table sends TableWalletSet when it stores the table wallet`() {
+    deployJetton();
+    val table = newTestTable({});
+    val result = sendDeployWithInit(table.stateInit!);
+    val event = expectEvent<TableWalletSet>(result, table.address);
+    expect(event.wallet == walletOf(table.address)).toBeTrue();
+    expect(event.wallet == table.getTableWallet()!).toBeTrue();
+}
+
+// The worst path of a deposit: the notification adds a new entry to a balance map with 10 entries.
+get fun `test jetton#1 DEPOSIT_FORWARD_TON covers the notification handler of a deposit that adds a new balance`() {
+    val table = deployTestTable({});
+    val minter = jettonMinter();
+    val newcomer = player(11);
+    expect(table.getBalance(newcomer.address)).toEqual(0);
+    mintTo(minter, newcomer.address, TEST_BLIND);
+    val result = deposit(table, minter, newcomer, TEST_BLIND);
+    val handler = result.findTransaction<TransferNotificationForRecipient>({ to: table.address })!;
+    expect(result).toHaveSuccessfulTx<TransferNotificationForRecipient>({ to: table.address });
+    expect(table.getBalance(newcomer.address)).toEqual(TEST_BLIND);
+    expect(DEPOSIT_FORWARD_TON >= stepFeesOf(handler)).toBeTrue();
+}
+
+// The worst path of a Withdraw: it also removes 4 withdraws in flight older than the bounce window.
+get fun `test jetton#2 the minimum TON of a Withdraw covers the handler, both jetton steps and both forward fees`() {
+    val table = deployTestTable({});
+    val start = testing.getNow();
+    repeat (4) {
+        val old = sendWithdraw(table, player(1).address, TEST_BLIND);
+        expect(old).toHaveSuccessfulTx({ to: table.address });
+    }
+    testing.setNow(start + WITHDRAW_BOUNCE_WINDOW + 1);
+    val walletBefore = jettonBalanceOf(player(1).address);
+    val result = sendWithdraw(table, player(1).address, TEST_BLIND, MIN_TON_WITHDRAW);
+    val handler = result.findTransaction<Withdraw>({ to: table.address })!;
+    val tableWalletStep = result.findTransaction<AskToTransfer>({ to: walletOf(table.address) })!;
+    val receiverStep = result.findTransaction<InternalTransferStep>({
+        to: walletOf(player(1).address),
+    })!;
+    expect(result).toHaveSuccessfulTx<InternalTransferStep>({ to: walletOf(player(1).address) });
+    // The Withdraw removed the 4 old records, and both jetton steps completed.
+    expect(table.getWithdrawsInFlight().exists(3)).toBeFalse();
+    expect(table.getWithdrawsInFlight().exists(4)).toBeTrue();
+    expect(jettonBalanceOf(player(1).address)).toEqual(walletBefore + TEST_BLIND);
+    // The table wallet throws NotEnoughGas at or below calcMinimalTransferAmount (contracts/jetton.md,
+    // Withdraw TON). The forward fees of the handler include the forward fee of AskToTransfer.
+    val info = tableWalletStep.loadInMsg<AskToTransfer>().info;
+    if (info is TlbInternalMessage) {
+        val floor = calcMinimalTransferAmount(0, forwardFeesOf(handler));
+        expect(info.value.grams > floor).toBeTrue();
+    } else {
+        expect(info is TlbInternalMessage).toBeTrue();
+    }
+    val bound = stepFeesOf(handler) + stepFeesOf(tableWalletStep) + gasFeeOf(receiverStep);
+    expect(MIN_TON_WITHDRAW >= bound).toBeTrue();
+}

@@ -26,9 +26,14 @@ This spec sets the web test console. With the console, one person plays a whole 
 2. The console must first run the contracts on a simulated chain inside the browser (`@ton/sandbox`), with no network and no backend.
 3. The same console must later run against TON testnet and the backend, with only the chain connection changed.
 4. In the simulated-chain mode, the console can set the next cards (through TestGameTable) and move the chain time forward, so that each rule can be shown on demand.
+5. In simulated mode, the console must fund each player wallet with TON and DGS when the simulated chain starts. The tester can add more TON and DGS to each player wallet by hand with a faucet.
+6. The lobby page and each table page must show the status of the maintainer: its TON balance and whether it can pay for a Timeout. In simulated mode, the tester can add TON to the maintainer wallet with a faucet.
+7. Each table event that changes a seat or a turn (a skip, a seat removal, a Timeout and a round with adjacent gates) must leave a trace in the console that the tester can see.
+8. Each unexpected result of an action of the tester should show a reaction on the page, so that the tester understands that the action is wrong. Preferably, the reaction also tells the tester why. Automated tests must check the unpredicted uses of the console and their behavior.
 
 ### Mandated mechanism
 - **MM1.** The console uses Vite, React, TypeScript, Tailwind CSS 4, shadcn/ui and Jotai, and the Bun workspace — serves intent 1.
+- **MM2.** The tests of intent 8 use a list of misuse cases, with one test for each case. They are not random tests (monkey tests) — serves intent 8.
 
 ## Design
 
@@ -44,6 +49,35 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **Chain time:** the time of the `@ton/sandbox` chain in simulated mode. Each transaction on that chain uses the chain time as its block time.
 - **Tick:** one update of the chain time from the browser clock.
 - **Time offset:** the total amount by which the chain time control moved the chain time ahead of the browser clock.
+- **DGS:** the table jetton that the console uses (see `gameplay/money.md`).
+- **Start funding:** the TON and the DGS that the chain connection of simulated mode gives each player wallet, and the TON that it gives the maintainer wallet, when the simulated chain starts.
+- **Timeout reserve:** the TON that the maintainer wallet needs to send one Timeout. It is the minimum TON of a Timeout (`MIN_TON_TIMEOUT` in `contracts/contracts/fees.tolk`, 0.06 TON) plus 0.01 TON for the fees of the maintainer wallet. The 0.01 TON is a design value of the console.
+- **Maintainer status:** the address of the maintainer wallet, its TON balance, the number of Timeouts that it sent, and its state: ok, low or too low (see *Maintainer status*).
+- **Player name:** the label that the console gives each player wallet. The page shows a player by this label.
+- **Wallet balance:** the DGS balance of the jetton wallet of a player wallet.
+- **On-turn card:** the card on a table page that follows the player on turn. It shows the readouts of that player and holds the bet controls, Pass and Shoot (see *On-turn card*).
+- **Max bet:** the largest bet that the bet limits of `gameplay/round.md` allow for the player on turn (see *On-turn card*).
+- **Shoe copy:** the copy of the shoe of a table that the console keeps from the events of the table (see *Shoe copy*).
+- **Next cards control:** the test control that sets the cards of the next round (see *Next cards control*).
+- **Queue copy:** the copy of the next-card queue of the test table that the console keeps (see *Next cards control*).
+- **Waiting turn:** a turn of a table whose gate cards are drawn and whose hit card is not drawn. It waits for a Shoot, a Pass, a Timeout or a Leave of the player on turn.
+- **Filler:** the one extra card that the console puts first in a `SetNextCards` list during a waiting turn, so that the waiting turn draws it as its hit card (see *Next cards control*).
+- **Screen:** one view of the on-turn card (see *On-turn card*). It is the turn of the player on turn, an adjacent-gates card, a Timeout overlay or a removal screen.
+- **Waiting screen:** an adjacent-gates card, a "Timed out" overlay or a removal screen. Each one waits for a click of the tester (see *On-turn card*).
+- **Removal screen:** the screen of the on-turn card that shows a seat removal at a turn start (see *On-turn card*).
+- **Skip mark:** the mark on the row of a seated player who has a pending skip (`gameplay/table-flow.md`, *Turn start*). See *Page layout*.
+- **Test handle:** the object that the chain connection of simulated mode gives the browser tests. A test reads the state through it. A test can also send `SetNextCards` through it, with no control of the page.
+- **Lag line:** the line at the top of the on-turn card that tells the tester that the card is behind the chain (see *On-turn card*).
+- **Test table:** the one TestGameTable that the chain connection of simulated mode deploys directly, with no lobby, when the simulated chain starts (see *Chain connection*).
+- **Lobby table:** a GameTable that GameLobby opened.
+- **Reaction:** the text that the console shows next to a control after an action of that control (see *Reactions*).
+- **Refusal:** an action that a contract or the console does not accept. A refused action changes nothing.
+- **Console refusal:** a refusal that the console makes before the send. The console sends no message for it (see *Reactions*).
+- **Why line:** the line of a reaction that tells the tester why the action is refused or changes nothing, with the current values.
+- **Fix line:** the line of a reaction that tells the tester the action that fixes the refusal.
+- **Value slot:** a name in angle brackets in a text of *Error texts*, for example `<balance>`. The console puts the current value in its place.
+- **Wallet fee reserve:** 0.01 TON. The TON that a player wallet keeps for its own fees when it sends a message. It is a design value of the console.
+- **Misuse case:** one wrong or unusual use of a control of the console, with the reaction that the console must show (see *Misuse cases*).
 
 ### Code location
 
@@ -55,13 +89,31 @@ Serves intent 1.
 
 ### Chain connection
 
-Serves intents 2 and 3.
+Serves intents 2, 3, 5 and 6.
 
 - Each part of the console sends messages and reads state only through the chain connection.
 - The chain connection has two versions: one for simulated mode and one for testnet mode. A change of mode changes only the chain connection.
-- The simulated mode version creates a `@ton/sandbox` chain in the browser. It deploys the jetton, GameLobby and TestGameTable on that chain. It uses no network and no backend.
+- The simulated mode version creates a `@ton/sandbox` chain in the browser. It deploys the jetton and GameLobby on that chain. It uses no network and no backend.
+- The simulated mode version also deploys the test table directly, with the deploy data of a table: the initial state of `contracts/table.md` and an empty next-card queue (`contracts/test-table.md`, *Deploys*). So the start check of the test table passes (`contracts/table.md`, *Start check*, check 7).
+- The config of the test table names the maintainer wallet of the simulated chain as its maintainer. So the simulated maintainer can send a Timeout to the test table.
+- The test table has 1 deck. A test can set other table parameters.
+- GameLobby deploys only GameTable code. So each lobby table has no `SetNextCards`, and only the test table has a next-card queue.
 - The simulated mode version holds the simulated maintainer (see *Simulated maintainer*).
+- After the deploy, the simulated mode version gives each player wallet its start funding. It adds 10 TON to the player wallet. It mints 200 DGS through the jetton master to the jetton wallet of that player. It also adds 1 TON to the maintainer wallet. A test can set a smaller TON amount for the maintainer wallet and for a player wallet. These amounts are design values of the console, not rules of the contracts.
 - The testnet mode version sends messages to TON testnet and reads the state as `architecture.md` sets for a client. It uses production GameTable contracts only (principle 3).
+- The testnet mode version reads the address of the maintainer wallet and the number of Timeouts that it sent from the backend. It reads the TON balance of that wallet from TON testnet.
+
+### Contract code
+
+Serves intent 2.
+
+The console in simulated mode runs the same contract code that the Acton tests pass:
+
+1. The console loads the code of each contract only from the output of the Acton build in `contracts/build`. The console compiles no contract.
+2. For each contract that the console loads, CI compares its code hash with the code hash in the output of the Acton build.
+3. A bun test loads the same code and plays a full game on `@ton/sandbox`.
+
+When a difference in behavior between `@ton/sandbox` and the Acton emulator affects a step of that game, the bun test fails.
 
 ### Chain time
 
@@ -92,22 +144,220 @@ The chain connection reads the browser clock through one clock function. It runs
 
 ### Page layout
 
-Serves intent 1.
+Serves intents 1, 5 and 6.
 
-The console has one page for each table. The page shows these areas:
+The console has one lobby page and one page for each table.
 
-1. **Round area:** the gate cards, the third card and the result of the current round.
-2. **Seated players:** one row for each seated player, in the seat order.
-3. **Bench players:** one row for each bench player.
-4. **Status bar:** a bar that stays at the bottom of the page while the page scrolls. See *Timeout status*.
+The lobby page shows these areas:
+
+1. **Tables:** a list of the tables. Each entry opens the page of that table. In simulated mode, the first entry is the test table, with the label "Test table". The lobby tables follow it. In testnet mode, the list holds only the lobby tables.
+2. **Open a table:** a form that sends `OpenTable` to GameLobby (see `contracts/lobby.md`). When the lobby refuses the open, the form shows the `TableOpenRefused` code. See *Open a table form*.
+3. **Open log:** a list of each `OpenTable` request that the console sent, with its result.
+4. **Player wallets:** one row for each player wallet, with its TON balance and its DGS balance. In simulated mode, each row also has the faucet buttons (see *Test controls*).
+5. **Status bar:** a bar that stays at the bottom of the page while the page scrolls. It shows the maintainer status (see *Maintainer status* and *Status bar*).
+
+The lobby checks each open (principle 1). The console decides no result.
+
+The page of a table shows these areas:
+
+1. **Round area:** the current round, the pot, the seat ring and the round history. See *Round area*.
+2. **On-turn card:** the readouts and the actions of the player on turn. See *On-turn card*.
+3. **Seated players:** one row for each seated player, in the seat order.
+4. **Bench players:** one row for each bench player.
+5. **Status bar:** a bar that stays at the bottom of the page while the page scrolls. It shows the two Timeout values (the current turn and the last Timeout) and the maintainer status. See *Timeout status*, *Maintainer status* and *Status bar*.
 
 Each player row has these parts:
 
 - A balance popover for the jetton balance of the wallet. It holds the action Deposit: a jetton transfer from the wallet to the table (see `contracts/jetton.md`).
 - A balance popover for the player balance in the table. It holds the action Withdraw.
 - The actions Join, Leave, Shoot and Pass.
+- The reaction to the last action of the row (see *Reactions*). For example, a Join from a player whose player balance is less than one blind shows `1203 JoinBelowBlind` with its why line and its fix line, and the seated players stay unchanged.
+- The skip mark, on the row of a seated player with a pending skip.
 
 The table checks each action, also Deposit and Withdraw (principle 1). The console decides no result.
+
+**Skip mark.** The console reads the pending skips from the events of the table:
+
+1. A `TurnSkipped` event of a player sets the skip mark on the row of that player.
+2. A `RoundStarted` event of that player removes the mark. The table started the turn, so it removed the pending skip.
+3. A `SeatRemoved` event of that player removes the mark with the row.
+
+The mark has the mark ⚠ (*Visual style*). Its text tells the tester that the table skipped the turn of the player. It also tells the tester that the player must deposit to one blind or more before the next turn of that player. Else the table removes the seat at that turn. The hint of the mark shows the amount that the player needs: one blind less the player balance.
+
+### Status bar
+
+Serves intents 1 and 6.
+
+The status bar of the lobby page and of each table page is one line high: each item of the bar is in the same row. These rules keep it one line high:
+
+1. At a page width of 1280 px or more, the bar never wraps, also with the longest values that it can show.
+2. The bar has room for each value up to these bounds:
+   - A round id of 4 digits, in the last-Timeout value.
+   - A Timeout count of 3 digits, in the maintainer status.
+   - A TON balance of 4 digits and 3 decimals, in the maintainer status.
+   - The time of "Timeout due at <time>", in a fixed format with hours, minutes and seconds.
+3. The bar shows the address of the maintainer wallet shortened. Its hint shows the full address.
+4. A value above its bound shortens to fit, and its hint shows the full value. The bar stays one line high.
+
+The bar stays at the bottom of the page, so it covers the part of the page below it. The page keeps each control reachable:
+
+1. The page keeps an empty space at its end. The space is at least as high as the bar.
+2. The page sets a scroll padding at its bottom, equal to the height of the bar.
+3. So each control of the page can scroll to a place above the bar, and a scroll of a control into view stops above the bar.
+
+### Round area
+
+Serves intents 1 and 7.
+
+The round area of a table page has these parts:
+
+1. **Next step line:** a line at the top of the area. It tells the tester the next action, from the state of the table. Examples:
+   - The seated players are fewer than the minimum players: join more players.
+   - A turn waits: Shoot or Pass for the player on turn.
+   - The turn is expired: wait for the Timeout.
+   - The maintainer state is too low: press "Faucet +10 TON".
+2. **Cards:** the two gate cards and the slot of the hit card of the current round.
+3. **Pot:** to the right of the cards, the pot shows these values:
+   - The pot number. The first pot of the table has the number 1. Each `PotEnded` event adds 1.
+   - The pot size.
+   - The last change of the pot, from the last `PotChanged` event.
+   - The blind of the table.
+   - The number of paid players and the number of seated players.
+4. **Seat ring:** to the right of the pot, in a column with a fixed width:
+   - The seat ring is a ring in the shape of a pill.
+   - The ring shows only the seated players, in the seat order. It shows no empty seat and no join slot.
+   - The player on turn is at the top of the ring. The other seated players follow clockwise, in the seat order.
+   - When the pointer is on a player of the ring, the ring shows these values of the player:
+     - The player name and the place in the seat order.
+     - The player balance and the wallet balance.
+     - The pot blind, paid or due.
+     - The Timeout count.
+5. **Round history:** below the other parts, in an area that scrolls. It shows one entry for each ended round, each skip and each seat removal. The newest entry is first, by the `lt` of its events:
+   - **Round:** the console reads the entry from the events `RoundStarted` and `RoundEnded`. The entry shows the round id, the player name, the cards, the choice, the bet, the outcome and the money change.
+   - **Skip:** the console reads the entry from a `TurnSkipped` event. The entry shows the player name and tells the tester that the table skipped the turn, because the player balance was less than one blind. A skip has no round id, no cards and no money change (`gameplay/table-flow.md`, *Turn start*).
+   - **Seat removal:** the console reads the entry from a `SeatRemoved` event with the reason ShortTurn or Timeout. The entry shows the player name and the reason. A Leave gets no entry of this kind, because the tester sent it.
+
+The round area shows no turn deadline. The on-turn card and the status bar show it.
+
+### On-turn card
+
+Serves intents 1 and 7, `gameplay/round.md` intents 3, 4 and 6, and `gameplay/table-flow.md` intent 6.
+
+The on-turn card follows the player on turn. After a Shoot or a Pass, the card shows the next player on turn by itself. After a round with adjacent gates, after a Timeout and after a seat removal at a turn start, the card waits for a click of the tester. See **Adjacent gates**, **Timeout overlay** and **Removal screen** below. When more screens wait, the lag line lets the tester skip them (see **Lag line** below).
+
+The table charges the pot blind when the first turn of a player in a pot starts (`gameplay/table-flow.md` intent 2). So the readouts already show the values after the pot blind of the current turn.
+
+**Readouts.** The card shows these values of the player on turn:
+
+- **Balance:** the player balance.
+- **Pot:** the pot size.
+- **Wallet:** the wallet balance.
+- The time to the turn deadline.
+
+**Bet amount.** The card holds these bet controls:
+
+- A quick strip with 5 steps:
+  - **Min:** one blind.
+  - **25%**, **50%** and **75%:** that part of the pot, rounded down to the smallest unit of DGS.
+  - **Max:** the max bet.
+- The buttons − and +. Each press changes the bet amount by one blind. The buttons do not stop at the max bet.
+- A slider from Min to Max.
+
+A quick step whose amount is above the max bet is disabled (see *Disabled controls*). A quick step whose amount is less than one blind stays enabled, because the table checks each bet.
+
+The max bet comes from the bet limits of `gameplay/round.md` (*Bet limits*, checks 4 to 6):
+
+- When the gate ranks differ, the max bet is the smaller of the pot and half the player balance.
+- When the gate ranks are equal, the max bet is the smaller of the pot and one third of the player balance.
+
+Each value is rounded down to the smallest unit of DGS.
+
+**High or Low.** When the gate ranks are equal, the card shows the choice High or Low. The choice always has a value, so Shoot never waits for a choice. At the start of the turn, the console selects one side:
+
+1. The console counts the cards in the shoe copy above the gate rank and below the gate rank.
+2. It selects High when more cards are above. It selects Low when more cards are below.
+3. When the two counts are equal, it selects High.
+
+The tester can change the choice before Shoot.
+
+**Outcome tiles.** The card shows one tile for each outcome of the hit card. Each tile shows the money change for the current bet amount and the chance of the outcome:
+
+- When the gate ranks differ, the card shows 3 tiles:
+  - A rank between the gates: win 1× the bet.
+  - A rank outside the gates: lose 1× the bet.
+  - A rank on a post: lose 2× the bet.
+- When the gate ranks are equal, the card shows 3 tiles:
+  - A rank above the gates.
+  - A rank below the gates.
+  - The same rank: lose 3× the bet.
+
+  The money change of the first two tiles follows the High or Low choice: win or lose 1× the bet.
+
+The chance of a tile is a fraction of the shoe copy: the cards that give the outcome, divided by all cards. The tiles do not read the queue copy.
+
+**Pass and Shoot.** The card holds the buttons Pass and Shoot, in a width ratio of 2:3. Shoot is on the right. Shoot sends the bet amount and, with equal gate ranks, the choice.
+
+**Deadline lock.** When the chain time is 2 s or less before the turn deadline, the bet controls and the High or Low choice are disabled. Pass and Shoot stay enabled, because the table checks the turn deadline (*Visual style*). Each disabled control has its hint (see *Disabled controls*). In testnet mode, the card uses the current time that the chain connection gives.
+
+**Adjacent gates.** When the gate ranks are adjacent, the round has no move (`gameplay/round.md` intent 1). The card then shows only the gate cards and one button, "No move, next round". It shows no bet controls, no Pass and no Shoot.
+
+- The card stays until the tester clicks the button. Then the card shows the next player on turn.
+- The button sends no message. The table already moved the turn in the same message that drew the gate cards.
+- While the card waits, the turn of the next player already runs on the chain. The status bar shows its turn deadline.
+- The console does not pause the chain time while the card waits, also in simulated mode.
+
+**Timeout overlay.** When the turn is expired, a dim overlay covers the card. The tester must see what happened before the card moves on. The overlay has these states:
+
+1. **Waiting:** the simulated maintainer or the backend did not send the Timeout yet, or sent it and the table did not confirm it yet. The overlay tells the tester that the turn is expired and that the console waits for the Timeout. It shows no button.
+2. **Stuck:** the maintainer state is too low, so the maintainer sends no Timeout (see *Simulated maintainer*). The overlay tells the tester that the maintainer TON is too low. It shows no button.
+3. **Timed out:** the table confirmed the Timeout. The overlay shows these lines and one button, "Timed out, next round":
+   - The text "<name> has timed out", with the player name in place of `<name>`.
+   - At the second Timeout in a row for the player, a line that tells the tester that the player leaves the seat.
+   - The player name of the next player on turn.
+
+The next player on turn in the overlay is the player of the screen that the click shows next. When a different waiting screen waits for a click, it is the player of the next one. Else it is the player on turn on the chain.
+
+The card moves to the next player on turn only when the tester clicks "Timed out, next round". The button sends no message. The table already moved the turn in the Timeout message. The console does not pause the chain time while the card waits.
+
+**Removal screen.** A turn start removes the seat of a player when the player balance is less than one blind at the second turn in a row (`gameplay/table-flow.md` intent 6). Then the card shows the removal screen. The console reads it from a `SeatRemoved` event with the reason ShortTurn. The screen shows these lines and one button, "Seat removed, next round":
+
+- The text "<name> lost the seat", with the player name in place of `<name>`.
+- A line that tells the tester the reason. The player balance was less than one blind at two turns in a row of that player.
+- The player name of the next player on turn. The rule of the Timeout overlay applies: it is the player of the next waiting screen, else the player on turn on the chain.
+
+The card moves to the next player on turn only when the tester clicks "Seat removed, next round". The button sends no message. The table already removed the seat and moved the turn in the same message. The console does not pause the chain time while the card waits.
+
+A seat removal after the second Timeout in a row gets no removal screen. The Timeout overlay already tells the tester that the player leaves the seat. A Leave gets no removal screen, because the tester sent it.
+
+**Lag line.** The card shows its screens in the `lt` order of their events. Each waiting screen waits for a click, and the chain time does not pause. So the chain can move several rounds ahead of the card, and a turn can start and time out before the card shows it.
+
+- When at least one waiting screen waits after the shown screen, the card shows the lag line at its top.
+- The lag line shows the text "Chain is at round <N>, <K> screens left", with "screen" in place of "screens" when `<K>` is 1. `<N>` is the round id of the current round on the chain. `<K>` is the number of waiting screens after the shown screen.
+- The lag line has the button "Skip to now". A click drops the shown screen and each waiting screen at once. The card then shows the current state on the chain: the turn of the player on turn now, or no turn. When that turn is expired, the card shows the Timeout overlay of that turn.
+- The click sends no message. The console does not pause the chain time, also while the lag line shows.
+- After the click, no screen waits. So the next Timeout overlay names the player on turn on the chain as the next player on turn (see **Timeout overlay** above).
+
+### Shoe copy
+
+Serves intent 4 and `gameplay/round.md` intent 2.
+
+The console keeps a shoe copy for each table. The copy uses only the events and the getters (*Code location*):
+
+1. At the deploy, the shoe copy is a full shoe for the deck count of the table (`gameplay/cards.md`).
+2. Each card value in a `RoundStarted` event and in a `RoundEnded` event removes one card of that value from the shoe copy.
+3. Before the console removes the gate cards of a `RoundStarted` event, it applies the reshuffle rule of `gameplay/cards.md` to the shoe copy.
+
+The number of cards in the shoe copy equals `cardsLeft` of `get_shoe()`.
+
+### Open a table form
+
+Serves intent 1.
+
+- The form offers four turn times: 5 s, 15 s, 30 s and 60 s. These are design values of the console. The table accepts a turn time up to 3600 s (`contracts/table.md`, *Start check*). So the form cannot cause `1006 TurnTimeTooLong`.
+- The form has a blind field and one stepper for each of the deck count, the min players and the max seats. Each stepper goes one step past the values that the lobby accepts, so that the lobby can refuse a value: deck count 0 to 16, min players 1 to 11, max seats 1 to 11. A stepper button at the end of its range is disabled (see *Disabled controls*).
+- The blind field follows the amount rules of *Reactions*.
+- The open message carries the open minimum of the lobby (`MIN_TON_OPEN_TABLE` in `contracts/contracts/lobby-handlers.tolk`, 0.03 TON). The lobby uses this TON for the deploy (`contracts/lobby.md`, *Open a table*).
+- The console adds this TON to the open message by itself. The form shows no TON amount and no gas amount.
 
 ### Timeout status
 
@@ -118,21 +368,51 @@ The page never controls the maintainer. The page has no control that sends a Tim
 - **Simulated mode:** the simulated maintainer sends each Timeout (see *Simulated maintainer*).
 - **Testnet mode:** the backend holds the maintainer key and sends each Timeout (`architecture.md`).
 
-The status bar shows only the Timeout state of the current turn, for example "Timeout due at <time>", "sent" or "confirmed". It reads the turn deadline from the contracts. It reads the send state from the chain connection. In testnet mode, the chain connection reads the send state from the backend. In simulated mode, it reads the send state from the simulated maintainer.
+After the table confirms a Timeout, the turn already moved to the next player. So the status bar of a table page shows two Timeout values:
 
-The chain connection gives the status bar the Timeout state and no send, in each mode. So the status bar code is the same in both modes (intent 3).
+1. **Current turn:** "Timeout due at <time>" while a turn waits, or "no turn". The status bar reads the turn deadline from the contracts.
+2. **Last Timeout:** the state of the last Timeout of the table, "sent" or "confirmed", with its round id. Before the first Timeout of the table, the value is "none".
+   - "sent": the maintainer sent the Timeout, and the table did not confirm it yet. The status bar reads the send state from the chain connection. In testnet mode, the chain connection reads it from the backend. In simulated mode, it reads it from the simulated maintainer.
+   - "confirmed": the table accepted the Timeout. The status bar reads this from the contracts.
+
+The chain connection gives the status bar the two Timeout values and no send, in each mode. So the status bar code is the same in both modes (intent 3).
+
+### Maintainer status
+
+Serves intents 1, 3 and 6.
+
+The status bar of the lobby page and of each table page shows the maintainer status:
+
+- The address of the maintainer wallet.
+- The TON balance of the maintainer wallet.
+- The number of Timeouts that the maintainer sent.
+- The state of the maintainer:
+  - **ok:** the balance is at least 10 times the Timeout reserve.
+  - **low:** the balance is at least the Timeout reserve and less than 10 times the Timeout reserve.
+  - **too low:** the balance is less than the Timeout reserve. The maintainer cannot send a Timeout.
+
+The factor 10 is a design value of the console.
+
+Each Timeout costs the maintainer wallet TON. The Timeout carries the minimum TON of a Timeout. The table returns the unused part (`contracts/table.md`, *Gas and fees*). The gas and the fees stay spent.
+
+The chain connection gives the status bar the maintainer status, in each mode:
+
+- **Simulated mode:** the chain connection reads the maintainer status from the simulated maintainer and the simulated chain. The status bar shows the maintainer faucet (see *Test controls*).
+- **Testnet mode:** the chain connection reads the maintainer status of the maintainer wallet of the backend (see *Chain connection*). The status bar shows no faucet.
 
 ### Simulated maintainer
 
-Serves intents 1, 2 and 4, and principle 9.
+Serves intents 1, 2, 4 and 6, and principle 9.
 
 The simulated maintainer is in the chain connection of simulated mode. It acts as the backend does (`architecture.md`, *Timeout flow*):
 
 1. After each transaction on the simulated chain and after each tick, it reads the upkeep state of the table through the upkeep interface (`contracts/table.md`). A move of the chain time control also runs a tick (see *Chain time*).
-2. When a turn waits and the chain time is at or after the turn deadline, it sends a Timeout from the maintainer wallet of the simulated chain. The Timeout holds the current round id.
+2. When a turn waits and the chain time is at or after the turn deadline, it reads the TON balance of the maintainer wallet. When the balance is at least the Timeout reserve, it sends a Timeout from the maintainer wallet of the simulated chain. The Timeout holds the current round id and carries the minimum TON of a Timeout.
 3. The table checks this Timeout as it checks each Timeout (`gameplay/round.md` intent 6).
 
-The page has no control of the simulated maintainer. The chain connection gives the page no send of a Timeout and no access to the maintainer wallet.
+When the balance is less than the Timeout reserve, the simulated maintainer sends no Timeout. The turn stays expired, and the game waits. The tester can press the maintainer faucet (see *Test controls*). The faucet transfer is a transaction on the simulated chain. So after this transaction, or after the next tick, the simulated maintainer reads the upkeep state again and sends the Timeout.
+
+The page has no control of the simulated maintainer. The chain connection gives the page no send of a Timeout and no access to the maintainer wallet. The maintainer faucet only adds TON to the maintainer wallet. It does not decide when a Timeout goes.
 
 In simulated mode, a turn expires in one of two ways. In both ways, only the simulated maintainer sends the Timeout:
 
@@ -141,21 +421,97 @@ In simulated mode, a turn expires in one of two ways. In both ways, only the sim
 
 ### Test controls
 
+Serves intents 4, 5 and 6.
+
+In simulated mode only, the console shows three more controls:
+
+- **Next cards:** sets the cards of the next round through `SetNextCards` to the test table (see *Next cards control*).
+- **Chain time:** moves the chain time forward by an amount that the tester chooses, for example past the turn deadline (see *Chain time*). It sends no message.
+- **Faucet:** two buttons in each player wallet row of the lobby page, "+10 TON" and "+100 DGS". "+10 TON" adds 10 TON to that player wallet on the simulated chain. "+100 DGS" mints 100 DGS through the jetton master to the jetton wallet of that player. These amounts are design values of the console, not rules of the contracts. The faucet sends no message to a table.
+
+  The faucet also covers the maintainer wallet. The status bar of the lobby page and of each table page has the button "Faucet +10 TON". It adds 10 TON to the maintainer wallet on the simulated chain. This amount is a design value of the console. The maintainer faucet sends TON only. It gives the page no access to the maintainer key and no send of a Timeout.
+
+In testnet mode, the console shows none of these controls.
+
+### Next cards control
+
 Serves intent 4.
 
-In simulated mode only, the console shows two more controls:
+The next cards control exists only in simulated mode. It is the button "Next cards…" in the test controls of a table page. The button opens a small popover below the button. The popover is not a drawer and not a full modal.
 
-- **Next cards:** sends `SetNextCards` to TestGameTable (see `contracts/test-table.md`).
-- **Chain time:** moves the chain time forward by an amount that the tester chooses, for example past the turn deadline (see *Chain time*). It sends no message.
+The button is enabled only on the page of the test table. On the page of a lobby table, the button is disabled. Its hint tells the tester that the table runs the production build, which has no next-card queue, and that the page of the test table has the control (see *Disabled controls*).
 
-In testnet mode, the console shows neither control.
+The control sets the cards of the next round only. The popover has these parts:
+
+1. **Presets:** 4 buttons. Each button fills the 3 rank selects. The ranks are design values of the console. The table gives each rank by its name (A, 2 to 10, J, Q, K):
+
+   | Preset | Gate 1 | Gate 2 | Hit card |
+   |---|---|---|---|
+   | Inside | 3 | 9 | 5 |
+   | Post | 3 | 9 | 9 |
+   | Equal (equal gates) | 6 | 6 | 8 |
+   | Adjacent (adjacent gates) | 5 | 6 | none |
+
+2. **Rank selects:** 3 selects, Gate 1, Gate 2 and Hit card. Each select offers the ranks A to K. When the gate ranks are adjacent, the Hit card select is disabled (see *Disabled controls*).
+3. **Result line:** the 3 cards and the outcome that they cause, in the terms of `gameplay/round.md`:
+   - A hit card between the gates: win 1× the bet.
+   - A hit card outside the gates: lose 1× the bet.
+   - A hit card on a post: lose 2× the bet.
+   - Equal gate ranks: the result of High and the result of Low (win or lose 1× the bet).
+   - Equal gate ranks and a hit card of the same rank: lose 3× the bet.
+   - Adjacent gate ranks: no move and no hit card.
+
+   With a waiting turn, the line has two parts: the hit card of the waiting turn is random, and the next round gets the cards of the popover and their outcome. The line has the form "this turn: random; next round: <cards> · <outcome>". The line reads the state of the table each time that it shows.
+4. **Send:** sends `SetNextCards` with the cards in the order of the draws: Gate 1, Gate 2, Hit card. With adjacent gate ranks, the console sends only the 2 gate cards. With a waiting turn, the console puts the filler first in the list (see **Send during a waiting turn** below).
+5. **Clear:** sends `SetNextCards` with an empty list. The empty list clears the queue (`contracts/test-table.md`).
+6. **Queue status line:** the state of the queue on the chain, from the queue copy:
+   - **set:** the queue copy holds a card. The line shows the number of cards. When the first card of the queue copy is the filler, the line shows the filler apart from the other cards.
+   - **empty:** the queue copy holds no card. The line tells the tester that the draws use `random()`.
+7. **Message result:** after Send or Clear, the popover shows the result of the message: accepted, or the reaction to the refusal (see *Reactions* and `contracts/test-table.md`).
+
+When the queue copy holds a card, the button "Next cards…" shows a mark.
+
+**Send during a waiting turn.** The table draws the gate cards of the next round in the same message that ends a turn (`contracts/table.md`, *Turn advance*). So a turn almost always waits when the tester presses Send, and the first draw from the queue is the hit card of that turn. The console adds the filler, so that the cards of the popover deal the next round:
+
+1. At the moment of Send, the console reads the state of the table. It decides only from that state.
+2. When no turn waits, for example before the first round, the console sends no filler.
+3. With a waiting turn, the console first picks the card values of the cards of the popover with the suit rule (see **Suits** below).
+4. Then the console picks the filler at random from the cards that the shoe copy holds, less one card for each card value of step 3.
+5. The `SetNextCards` list is the filler, then the cards of step 3 in the order of the draws.
+
+The filler is never a card that step 3 needs. So with the filler first in the list, the suit rule gives the same card values as in step 3. The waiting turn draws the filler as its hit card, and the next round draws the cards of step 3. So the console decides the hit card of the waiting turn, at random. The tester does not choose it.
+
+**A waiting turn with no hit draw.** Only a Shoot draws a hit card. A Pass, a Timeout and a Leave of the player on turn end the turn with no hit draw (`contracts/table.md`, *Message checks*). Each of them runs the turn advance in the same message. So the next round would draw the filler as its first gate card. To keep the cards of the popover for the next round, the chain connection of simulated mode does these steps before each Pass, Timeout and Leave of the player on turn to the test table:
+
+1. The chain connection reads the queue copy.
+2. When the first card of the queue copy is the filler, the chain connection first sends `SetNextCards` with the queue copy less its first card. It sends this message from the same wallet as the Send of the popover.
+3. Then the chain connection sends the Pass, the Timeout or the Leave. No tick runs between the two messages.
+
+So the cards of the popover still deal the next round. The tester presses no control for this `SetNextCards`. The chain connection records it as it records each other message, and the message result of the popover shows its result.
+
+The table can refuse the Pass, the Timeout or the Leave of step 3. Then the turn still waits, and its hit draw takes the first card of the queue. So the chain connection sends `SetNextCards` again, with the list that the queue copy held before step 2. That list has the filler first, then the other cards. It sends this message from the same wallet. The queue copy then marks the filler again (**Queue copy**, step 1). So the queue copy and the queue match again, and the filler is again the hit card of the waiting turn.
+
+**Suits.** The tester picks only ranks. The console picks the suit of each card in the order of the draws:
+
+1. The card value of a card is `rank + 13 × s`, with the suit index `s` from 0 to 3.
+2. For each card, the console takes the lowest `s` that the shoe copy holds. The cards before it in the list count as removed.
+3. So each repeat of a rank in the list gets the next suit. In a table with 1 deck, no card value repeats.
+4. So `SetNextCards` from the console does not fail with `1702 NotInShoe` while the shoe copy holds the cards.
+
+When the shoe copy holds no card of a rank, the console sends the card value with `s` = 0. The table refuses it with `1702 NotInShoe`, and the popover shows the reaction (see *Reactions*).
+
+**Queue copy.** The console keeps the queue copy, because TestGameTable has no getter for the queue:
+
+1. When the table accepts `SetNextCards`, the queue copy becomes the list of the message. When the list starts with a filler, the console marks the first card of the queue copy as the filler. Else no card of the queue copy has the filler mark.
+2. When the shoe copy removes a card (*Shoe copy*, step 2), the console also removes the first card of the queue copy, with its filler mark. An empty queue copy stays empty.
 
 ### Wallets
 
 Serves intent 1.
 
 - Each player wallet of the console is a custodial test wallet.
-- In simulated mode, the maintainer wallet is a wallet of the simulated chain. Only the simulated maintainer uses it. The page has no access to it.
+- In simulated mode, the console keeps the keys of the custodial test wallets only in memory. It writes no key to the storage of the browser or to a file.
+- In simulated mode, the maintainer wallet is a wallet of the simulated chain. Only the simulated maintainer sends messages from it. The page has no access to it. A TON transfer into the wallet, for example from the maintainer faucet, is not access to it.
 - In testnet mode, the console holds no maintainer key.
 - A testnet key of the console never holds real funds.
 
@@ -165,11 +521,201 @@ Serves intent 1.
 
 The console is a static app on Cloudflare Workers Static Assets.
 
+### Visual style
+
+Serves intent 1.
+
+- The page has a dark theme.
+- The page has one accent color, orange. It marks only the primary action and the selected state. The page has no second accent color.
+- A win and a loss use neutral colors, not green and red.
+- The text font is Geist. Each number uses Geist Mono.
+- A button has a height of 32 px, 40 px or 48 px.
+- A corner radius is 8 px or 12 px.
+- Each number on the page shows one state only.
+- A warning has the mark ⚠ and a neutral color.
+- The page never blocks a bad value that a contract checks. The contract refuses the value, and the page shows the reaction: the error code, its name, the why line and the fix line (see *Reactions* and `contracts/table.md`, *Error codes*).
+
+### Reactions
+
+Serves intent 8.
+
+Each action that a control sends gets a visible result next to that control. No press is silent. A control that sends no message, for example the button of a waiting screen, shows its result as the change of the page that its section sets. For an action, the reaction shows these texts:
+
+1. While the message of the action waits for its result, the reaction shows "sending".
+2. When the contract accepts the action and the action changes the state of the table, the reaction shows "ok".
+3. When the contract accepts the action and the action changes no balance, no seat and no turn, the reaction shows "ok · no change" and a why line.
+4. When a contract or the console refuses the action, the reaction shows three lines:
+   - The code and its name, after the mark ⚠ (*Visual style*). For example: `⚠ 1203 JoinBelowBlind`.
+   - The why line: "Why: ", then the why text of the code in *Error texts*.
+   - The fix line: "Fix: ", then the fix text of the code in *Error texts*.
+
+The console puts the current value in place of each value slot. A refused message changes nothing, so the console reads the values from the state after the refusal. A DGS amount shows in the format of the page. A time shows with hours, minutes and seconds, as in the status bar.
+
+The reaction shows in the area of the control that caused it:
+
+| Control | Place of the reaction |
+|---|---|
+| Join, Leave, Shoot and Pass of a player row | The result area of that row |
+| Pass and Shoot of the on-turn card | Below Pass and Shoot |
+| Deposit and Withdraw of a balance popover | In the popover, below the amount field. The result area of the row shows the same code and name. |
+| The open button of the Open a table form | The result line of the form. The open log shows the same code and name. |
+| Send and Clear of the next cards control | The message result of the popover |
+
+The reaction stays until the next action of the same row, card, popover or form.
+
+**Reaction layout.** A reaction of any length never moves the other parts of its row or its form:
+
+- The result area of each player row has the same fixed place and the same fixed width in each row. Long text wraps inside the result area. So the parts of all player rows, for example the balance popovers and the actions, line up in columns.
+- On a refusal, the result line of the Open a table form shows `TableOpenRefused`, the separator "·", the mark ⚠, the code and its name on one line, for example `TableOpenRefused · ⚠ 1005 BlindZero`. These parts never wrap apart. The why line and the fix line show below that line.
+
+**Console refusals.** The console refuses an action before the send only for a value that no contract checks. So a console refusal never replaces a check of a contract (*Visual style*). The console has three kinds of console refusal:
+
+1. **Amount text.** The Deposit field, the Withdraw field and the blind field each hold a DGS amount as text. A text that no message can carry gets a console refusal. The console runs these checks in this order on the text with no space at its start or end:
+   1. A leading "-", then a number: `C2 NegativeAmount`.
+   2. A number with more than 9 decimals: `C3 TooManyDecimals`.
+   3. A text that is not a number: `C1 NotAnAmount`. A number is one or more digits, then optionally a point and one or more digits. So an empty text, "abc", "1,5", "1.2.3" and ".5" are not numbers.
+   4. In the Deposit field and the Withdraw field, an amount of 0: `C7 ZeroAmount`. No contract refuses an amount of 0, and the action would change no balance. The blind field skips this check, because the lobby refuses a blind of 0 with `1005 BlindZero`.
+   5. An amount above the largest `coins` value of a message, 2^120 − 1 smallest units (1329227995784915872903807060.280344575 DGS): `C4 AmountTooLarge`.
+2. **Wallet TON.** Before each send from a player wallet, the chain connection reads the TON balance of that wallet. It compares the balance with the TON of the message plus the wallet fee reserve. The TON of the message is the TON that the console adds to it: the minimum TON of the message (`contracts/contracts/fees.tolk`), the TON of a deposit, or the open minimum. When the balance is less, the chain connection sends nothing and returns `C5 WalletTonLow`. The wallet could not pay for the message, so no contract sees it.
+3. **Stale screen.** A Shoot message and a Pass message hold no round id, so the table cannot tell which screen the tester saw. The on-turn card gives the chain connection the round id of its turn screen with each Shoot and each Pass. In the same send slot (*Chain time*, step 4), the chain connection compares that round id with the current round id of the table. When they differ, it sends nothing and returns `C6 StaleScreen`. In testnet mode, the chain connection uses the round id of the last state that it read. The Shoot and the Pass of a player row carry no round id, and the table checks them.
+
+The chain connection records no message for a console refusal.
+
+**Version mismatch.** The version check applies to each action of a player wallet: Join, Leave, Shoot, Pass, Deposit and Withdraw. Before each such send, the chain connection compares the MAJOR.MINOR of the table with the MAJOR.MINOR of the console (`versioning.md`, *Checks of the web client*). When they differ, it sends nothing and returns `-1 VersionMismatch`. The chain connection records no message.
+
+Two sends have no version check:
+
+- The next cards control sends `SetNextCards` to the test table with no version check.
+- The simulated maintainer sends each Timeout with no version check, also to a table with a different MAJOR.MINOR (`versioning.md`, *Timeout across versions*).
+
+### Error texts
+
+Serves intent 8.
+
+This table holds one row for each code that an action of the console can cause. The value slots are:
+
+- `<player>`: the player name of the wallet that sent the action. `<onTurn>`: the player name of the player on turn.
+- `<balance>`: the player balance. `<wallet>`: the wallet balance. `<amount>`: the amount of the action. `<short>`: the amount that is missing, as the row sets it.
+- `<blind>`, `<pot>`, `<bet>` and `<maxBet>`: the blind, the pot, the bet amount and the max bet. `<k>`: 2 when the gate ranks differ, 3 when they are equal. `<loss>`: `<k>` × the bet.
+- `<seats>`: the number of seated players. `<place>`: the place of the seat of `<player>` in the seat order. `<missing>`: the min players less the seated players.
+- `<deckCount>`, `<minPlayers>` and `<maxSeats>`: the values of the table, or of the Open a table form for a lobby code.
+- `<deadline>`: the turn deadline. `<time>`: the chain time.
+- `<rank>`: the rank of the refused card.
+- `<text>`: the text of the amount field. `<decimals>`: the number of digits after the point.
+- `<ton>`: the TON balance of the player wallet. `<action>`: the name of the action. `<messageTon>`: the TON of the message. `<need>`: `<messageTon>` plus the wallet fee reserve.
+- `<shown>`: the round id of the turn screen. `<round>`: the current round id of the table.
+- `<tableVersion>`: the MAJOR.MINOR of the table, from its version getter. `<consoleVersion>`: the MAJOR.MINOR of the console build (`versioning.md`, *Checks of the web client*).
+
+| Code | Name | From | Why | Fix |
+|---|---|---|---|---|
+| -1 | `VersionMismatch` | console | The table has version `<tableVersion>`. The console has version `<consoleVersion>`. The console sends no action of a player wallet to a table with a different MAJOR.MINOR. | Use a table of version `<consoleVersion>`. Or use a console build of version `<tableVersion>` for this table. |
+| 47 | `BalanceError` | jetton wallet | The wallet of `<player>` holds `<wallet>` DGS. The Deposit asks for `<amount>` DGS. | Deposit `<wallet>` DGS or less. Or press "+100 DGS" for `<player>` on the lobby page. |
+| 1000 | `DeckCount` | lobby | The deck count is `<deckCount>`. The lobby accepts 1 to 15. | Set the deck count to a value from 1 to 15. |
+| 1001 | `MinPlayers` | lobby | Min players is `<minPlayers>`. The lobby accepts 2 or more. | Set min players to 2 or more. |
+| 1002 | `MaxSeats` | lobby | Max seats is `<maxSeats>`. The lobby accepts 10 or fewer. | Set max seats to 10 or fewer. |
+| 1003 | `MinAboveMax` | lobby | Min players `<minPlayers>` is more than max seats `<maxSeats>`. | Set min players to `<maxSeats>` or less, or set more max seats. |
+| 1005 | `BlindZero` | lobby | The blind is 0. A bet of 0 is never legal, so the blind must be more than 0. | Set a blind above 0. |
+| 1200 | `AlreadySeated` | table | `<player>` already has seat `<place>`. | Press Join on the row of a bench player. To leave the seat, press Leave. |
+| 1201 | `NotSeated` | table | `<player>` has no seat at this table. | Press Join first. |
+| 1202 | `TableFull` | table | All `<maxSeats>` seats are in use. | Wait for a Leave, or open a table with more seats. |
+| 1203 | `JoinBelowBlind` | table | The balance of `<player>` is `<balance>` DGS. A Join needs one blind: `<blind>` DGS. | Deposit `<short>` DGS or more, then press Join. `<short>` is `<blind>` less `<balance>`. |
+| 1300 | `NoTurn` | table | No turn waits. The table has `<seats>` seated players and needs `<minPlayers>`. | Join `<missing>` more players. |
+| 1301 | `NotOnTurn` | table | The turn is with `<onTurn>`, not with `<player>`. | Press Shoot or Pass on the on-turn card of `<onTurn>`. |
+| 1302 | `TurnExpired` | table | The turn deadline was `<deadline>`. The chain time is `<time>`. | Wait for the Timeout. Then the next turn starts. |
+| 1400 | `BetBelowBlind` | table | The bet is `<bet>` DGS. The blind is `<blind>` DGS. | Set a bet of `<blind>` DGS or more, for example with Min. |
+| 1401 | `BetAbovePot` | table | The bet is `<bet>` DGS. The pot is `<pot>` DGS. | Set a bet of `<maxBet>` DGS or less, for example with Max. |
+| 1402 | `BalanceTooLow` | table | The bet is `<bet>` DGS. A loss can cost `<k>`× the bet: `<loss>` DGS. The balance is `<balance>` DGS. | Set a bet of `<maxBet>` DGS or less, for example with Max. Or deposit `<short>` DGS. `<short>` is `<loss>` less `<balance>`. |
+| 1500 | `SeatedWithdraw` | table | `<player>` has seat `<place>`. A seated player cannot withdraw. | Press Leave, then withdraw. |
+| 1501 | `AboveBalance` | table | The Withdraw asks for `<amount>` DGS. The balance of `<player>` is `<balance>` DGS. | Withdraw `<balance>` DGS or less. |
+| 1702 | `NotInShoe` | test table | The shoe holds no card of rank `<rank>`. | Pick a rank that the shoe holds. |
+| C1 | `NotAnAmount` | console | "`<text>`" is not a number. A DGS amount is digits with an optional point, for example 2.5. | Type a number, for example 2.5. |
+| C2 | `NegativeAmount` | console | "`<text>`" is less than 0. | Type an amount of 0 or more. |
+| C3 | `TooManyDecimals` | console | "`<text>`" has `<decimals>` decimals. DGS has 9 decimals. | Type 9 decimals or fewer. |
+| C4 | `AmountTooLarge` | console | "`<text>`" is more than the largest amount that a message can carry. | Type a smaller amount. |
+| C5 | `WalletTonLow` | console | `<player>` holds `<ton>` TON. The `<action>` needs `<need>` TON: `<messageTon>` TON for the message and 0.01 TON for the wallet fee. | Press "+10 TON" for `<player>` on the lobby page. |
+| C6 | `StaleScreen` | console | This screen shows round `<shown>`. The chain is at round `<round>`. | Read the current screen, then act again. |
+| C7 | `ZeroAmount` | console | The amount is 0 DGS. The `<action>` must move an amount greater than 0. | Type an amount greater than 0. |
+
+In testnet mode, the page has no faucet. So a fix text leaves out each faucet step. The fix text of `C5 WalletTonLow` is then "Send TON to `<address>`", with the address of the player wallet.
+
+The console reads the name of a code of the jetton wallet from `contracts/jetton/contracts/errors.tolk`. The name of each console code (`-1` and `C1` to `C7`) comes from this table. Each other name comes from *Error codes* of `contracts/table.md` and from `contracts/test-table.md`.
+
+No action of the console can cause the other codes of the contracts. The console adds the minimum TON to each message (`1100`, `1800`). Only the maintainer sends a Timeout (`1303`, `1304`, `1305`). The High or Low choice always has a value (`1403`). The form offers no turn time above 3600 s (`1006`). The next cards control sends at most 4 cards, each with a rank from A to K (`1700`, `1701`). When such a code shows, the reaction shows the code and its name, the why line "No action of the console causes this code." and the fix line "Report it as a defect, with the code."
+
+### Disabled controls
+
+Serves intent 8.
+
+Each control that the page disables has a hint. The hint shows when the pointer is on the control, also while the control is disabled. The hint tells the tester why the control is disabled and what enables it. In the hints, `<step>` is the label of the quick step, and `<label>` and `<value>` are the label and the value of the stepper. The other value slots are the value slots of *Error texts*:
+
+| Control | Disabled when | Hint |
+|---|---|---|
+| A quick step of the bet controls | Its amount is above the max bet | "`<step>` is `<amount>` DGS, above the max bet of `<maxBet>` DGS. A larger pot or a larger balance raises the max bet." |
+| The bet controls and the High or Low choice | The deadline lock (*On-turn card*) | "The turn deadline is 2 s away or less. The next turn enables this control. Pass and Shoot stay enabled." |
+| The Hit card select of the next cards control | The gate ranks are adjacent | "Adjacent gates draw no hit card. Pick gate ranks that are not adjacent to enable it." |
+| The button "Next cards…" | The page of a lobby table | "This table runs the production build, which has no next-card queue. Open the page of the test table to set the next cards." |
+| A stepper button of the Open a table form | The stepper is at the end of its range | "`<label>` stops at `<value>`, one step outside the values that the lobby accepts. Press the other button of the stepper." |
+| The open button of the Open a table form | An open waits for the reply of the lobby | "An open waits for the reply of the lobby. The reply enables the button." |
+
+### Misuse cases
+
+Serves intent 8 and MM2.
+
+Each row is one misuse case of a person at the console. "Refused" names the code of the reaction (*Reactions*, *Error texts*). "Allowed" marks a case that the rules accept. For an allowed case, the column gives the visible result.
+
+| # | Control | Action | Expected reaction |
+|---|---|---|---|
+| 1 | Player row | Join of a bench player whose player balance is less than one blind, also with no balance | Refused: `1203 JoinBelowBlind`. The seats stay unchanged. |
+| 2 | Player row | Join of a seated player, also a second press of Join directly after the first | Refused: `1200 AlreadySeated`. |
+| 3 | Player row | Join when the seated players equal the max seats | Refused: `1202 TableFull`. |
+| 4 | Player row | Leave of a bench player | Refused: `1201 NotSeated`. |
+| 5 | Player row | Leave of the player on turn, also after the turn deadline | Allowed: Leave has no deadline check (`contracts/table.md`, *Message checks*). The row shows "ok" and moves to the bench players. The turn moves to the next player. |
+| 6 | Player row | Shoot or Pass of a player who is not on turn, seated or on the bench, while a turn waits | Refused: `1301 NotOnTurn`. |
+| 7 | Player row | Shoot or Pass when no turn waits, because the seated players are fewer than the min players | Refused: `1300 NoTurn`. |
+| 8 | On-turn card | Shoot with a bet below one blind, set with − | Refused: `1400 BetBelowBlind`. |
+| 9 | On-turn card | Shoot after a press of 25%, 50% or 75% whose amount is less than one blind | Refused: `1400 BetBelowBlind`. |
+| 10 | On-turn card | Shoot with a bet above the pot, set with + | Refused: `1401 BetAbovePot`. |
+| 11 | On-turn card | Shoot with different gate ranks and a bet that is at most the pot and more than half the player balance | Refused: `1402 BalanceTooLow`, with `<k>` 2. |
+| 12 | On-turn card | Shoot with equal gate ranks and a bet that is at most the pot and more than one third of the player balance | Refused: `1402 BalanceTooLow`, with `<k>` 3. |
+| 13 | On-turn card | Shoot with equal gate ranks and no choice | Not possible: the choice always has a value (*On-turn card*). Shoot sends the selected side, and the round history shows the result. `1403 ChoiceMissing` never shows. |
+| 14 | On-turn card | Shoot of High on equal kings, or of Low on equal aces | Allowed (`gameplay/round.md`, *Result when the gate ranks are equal*). Before the Shoot, the tile of the win shows a chance of 0. After the Shoot, the round history shows a loss. |
+| 15 | On-turn card | Shoot or Pass after the turn deadline, before the Timeout | Refused: `1302 TurnExpired`. |
+| 16 | On-turn card | Shoot or Pass, then a second press of Shoot or Pass on the same screen with no wait | The first press shows "ok". The second press is refused: `C6 StaleScreen`, and the console sends no second message. |
+| 17 | On-turn card | A press of the button of a waiting screen after the chain moved on | Allowed: the button sends no message. The card shows the next screen, and the lag line shows the screens that are left (*On-turn card*). |
+| 18 | On-turn card | A press of a bet control or of High or Low during the deadline lock | Nothing changes. The control is disabled, and its hint shows (*Disabled controls*). |
+| 19 | On-turn card | A press of a quick step whose amount is above the max bet | Nothing changes. The step is disabled, and its hint shows. |
+| 20 | Deposit | An amount above the wallet balance | Refused: `47 BalanceError`. No balance changes. |
+| 21 | Deposit | An amount of 0 | Refused: `C7 ZeroAmount`. |
+| 22 | Withdraw | An amount above the player balance, from a player with no seat | Refused: `1501 AboveBalance`. |
+| 23 | Withdraw | Any amount from a seated player, also an amount above the player balance | Refused: `1500 SeatedWithdraw`. The table runs this check first. |
+| 24 | Withdraw | An amount of 0 from a player with no seat | Refused: `C7 ZeroAmount`. |
+| 25 | Deposit, Withdraw, blind field | A number with a leading "-", for example "-5" | Refused: `C2 NegativeAmount`. |
+| 26 | Deposit, Withdraw, blind field | A text that is not a number: an empty text, "abc", "1,5", "1.2.3" or ".5" | Refused: `C1 NotAnAmount`. |
+| 27 | Deposit, Withdraw, blind field | A number with more than 9 decimals, for example "0.0000000001" | Refused: `C3 TooManyDecimals`, with `<decimals>` 10. |
+| 28 | Deposit, Withdraw, blind field | An amount above the largest `coins` value, for example "2000000000000000000000000000" | Refused: `C4 AmountTooLarge`. |
+| 29 | Each action of a player wallet | An action from a player wallet whose TON balance is less than the TON of the message plus the wallet fee reserve | Refused: `C5 WalletTonLow`. |
+| 30 | Open a table form | Deck count 0, or deck count 16 | Refused: `1000 DeckCount`. |
+| 31 | Open a table form | Min players 1 | Refused: `1001 MinPlayers`. |
+| 32 | Open a table form | Max seats 11, with min players 2 | Refused: `1002 MaxSeats`. |
+| 33 | Open a table form | Min players more than max seats, for example 5 and 4 | Refused: `1003 MinAboveMax`. |
+| 34 | Open a table form | Blind 0 | Refused: `1005 BlindZero`. |
+| 35 | Open a table form | A turn time above 3600 s | Not possible: the form offers 4 turn times only. `1006 TurnTimeTooLong` never shows. |
+| 36 | Open a table form | Two bad values, for example deck count 0 and min players 1 | Refused with the code of the first failed check of the lobby: `1000 DeckCount` (`contracts/lobby.md`, *Open a table*). |
+| 37 | Open a table form | A press of a stepper button at the end of its range | Nothing changes. The button is disabled, and its hint shows. |
+| 38 | Next cards control | A press of "Next cards…" on the page of a lobby table | Nothing changes. The button is disabled, and its hint shows. |
+| 39 | Next cards control | Send with a rank that the shoe no longer holds | Refused: `1702 NotInShoe`. |
+| 40 | Next cards control | A Hit card rank with adjacent gate ranks | Nothing changes. The Hit card select is disabled, and its hint shows. |
+| 41 | Each action of a player wallet | An action to a table whose MAJOR.MINOR differs from the MAJOR.MINOR of the console | Refused: `-1 VersionMismatch`. |
+
 ### Exceptions to full automation
 
 Serves principle 8.
 
-A game in testnet mode needs testnet TON and a deployed backend. The operator must send TON to the wallets of the console. So this check cannot run with no human step.
+Each acceptance criterion for simulated mode runs with no human step. It is an automated browser test, a test of the chain connection or a search.
+
+The one exception in simulated mode is the visual layout and the look of the pages (*Page layout*, *Visual style*). A human checks them, because a test cannot judge whether a layout reads well. The rules of *Status bar* are not a part of this exception. An automated browser test checks them.
+
+A game in testnet mode needs testnet TON and a deployed backend. The operator must send TON to the wallets of the console and to the maintainer wallet of the backend. So this check cannot run with no human step.
 
 ## Acceptance criteria
 
@@ -178,19 +724,78 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] `apps/web/package.json` declares Vite, React, TypeScript, Tailwind CSS 4 and Jotai. `apps/web/components.json` exists for shadcn/ui. `bun install` and the build of `apps/web` succeed at the root. (MM1)
 - [ ] With the network blocked, the console in simulated mode plays a full game: two players deposit, join, shoot and pass, and one player leaves and withdraws. (intent 2)
 - [ ] A search of `apps/web` finds the `@ton/sandbox` import and each testnet import only in the chain connection module. (intent 3)
-- [ ] In simulated mode, the console sets the next cards. The next round shows those cards. (intent 4)
+- [ ] An automated browser test in simulated mode opens a table through the lobby. The first entry of the table list of the lobby page is the test table, with the label "Test table". The lobby table follows it. (intent 4)
+- [ ] An automated browser test in simulated mode opens a table through the lobby. On the page of that lobby table, the button "Next cards…" is disabled, and its hint tells the tester that the table runs the production build, which has no next-card queue. (intent 4)
+- [ ] An automated browser test in simulated mode, on the test table, uses each preset of the next cards control: Inside, Post, Equal and Adjacent. For each preset, the test presses Send, and the next round deals the ranks of the preset. With Adjacent, the round deals the 2 gate cards and no hit card, and the chain connection records a `SetNextCards` with 2 cards. (intent 4)
+- [ ] For each preset, the Result line shows the outcome of `gameplay/round.md` for those ranks. Inside shows win 1×. Post shows lose 2×. Equal shows the High and Low results. Adjacent shows no move. (intent 4)
+- [ ] The same test presses Clear after a Send. The chain connection records a `SetNextCards` with an empty list, and the table accepts it. The queue status line shows the state empty, and the button "Next cards…" shows no mark. (intent 4)
+- [ ] An automated browser test in simulated mode, on the test table with 1 deck, sets the ranks 6, 6 and 6. The console sends 3 different card values, and the table accepts the message. A round then removes card value 5 (the 6 of suit 0) from the shoe. After that, the console sends no card value 5 for the rank 6. (intent 4)
+- [ ] An automated browser test in simulated mode, on the test table, sets a queue. The button "Next cards…" shows a mark, and the queue status line shows the state set with the number of cards. After the rounds draw all queued cards, the line shows the state empty. (intent 4)
+- [ ] An automated browser test in simulated mode, on the test table with 2 seated players and a waiting turn, uses the popover of the next cards control, not the test handle. For each preset Inside, Post and Equal, the Result line shows "this turn: random" and the next round with the outcome of the preset. The test presses Send. The chain connection records a `SetNextCards` with 4 cards, and the last 3 cards have the ranks of the preset. The player on turn then shoots. The hit card of that turn is the first card of the list, and the next round deals the ranks of the preset. (intent 4)
+- [ ] The same test sends the Post preset during a waiting turn and lets the player on turn pass. Before the Pass, the chain connection records a `SetNextCards` with the 3 cards of the preset. The next round deals the ranks of the preset. The test does this again with a Timeout in place of the Pass, and again with 3 seated players and a Leave of the player on turn. (intent 4)
+- [ ] An automated browser test in simulated mode, on the test table before the first Join, presses Send with the Inside preset. The chain connection records a `SetNextCards` with 3 cards, and the Result line has no "this turn" part. (intent 4)
+- [ ] An automated browser test with a fake browser clock starts a turn in simulated mode. 3 s before the turn deadline, the bet controls are enabled. 2 s before the turn deadline, the bet controls and the High or Low choice are disabled, and Pass and Shoot are enabled. (intent 1)
+- [ ] An automated browser test in simulated mode, on the test table, sets adjacent gate ranks with the next cards control. The on-turn card shows the button "No move, next round" and no bet control, no Pass and no Shoot. The card stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. (intent 4)
+- [ ] An automated browser test in simulated mode lets a turn expire. Before the Timeout succeeds, a dim overlay covers the on-turn card and shows no button. After the Timeout succeeds, the overlay shows the text "<name> has timed out" with the player name, the player name of the next player on turn, and the button "Timed out, next round". The card stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. When a round with adjacent gates follows the Timeout and waits for a click, the overlay names the player of that round. (intent 2)
+- [ ] At the second Timeout in a row for the same player, the overlay also tells the tester that the player leaves the seat. (intent 2)
+- [ ] An automated browser test in simulated mode, on the test table, uses a bench player whose player balance is less than one blind. The test presses Join on the row of that player. The row shows `1203 JoinBelowBlind`. The seated players, the seat ring and the bench players stay unchanged. After a deposit of one blind, a press of Join seats the player. (intent 1, `gameplay/table-flow.md` intent 8)
+- [ ] An automated browser test in simulated mode runs on the test table with 3 seated players. The test uses the next cards control, and a Shoot of player C ends with a player balance less than one blind. At the next turn of C, the table skips the turn. The round history shows a skip entry with the name of C, and the row of C shows the skip mark. The skip mark tells the tester that C must deposit before the next turn of C. (intent 7, `gameplay/table-flow.md` intent 6)
+- [ ] The same test makes no deposit for C. At the next turn of C, the table removes the seat of C. The on-turn card shows the removal screen. The screen shows the text "C lost the seat", the reason line, the name of the next player on turn and the button "Seat removed, next round". The round history shows a seat removal entry for C. The screen stays until the test clicks the button. The click sends no message, and the card then shows the next player on turn. (intent 7, `gameplay/table-flow.md` intent 6)
+- [ ] A second run of the same test deposits one blind for C after the skip. At the next turn of C, the table charges the pot blind, the round starts, and the skip mark is removed. No removal screen shows. (intent 7, `gameplay/table-flow.md` intent 6)
+- [ ] An automated browser test with a fake browser clock in simulated mode leaves the removal screen with no click. The test moves the fake clock past the turn deadline of the next player, and the Timeout of that turn succeeds. The card still shows the removal screen, with the lag line "Chain is at round <N>, 1 screen left". A click of "Skip to now" drops both screens and sends no message. (intent 7)
+- [ ] A test of the chain connection of simulated mode puts the filler first in the queue copy during a waiting turn. It then sends a Pass of the player on turn, and the table refuses it. For example, the Pass carries less TON than its minimum TON. The chain connection records a `SetNextCards` without the filler, the refused Pass, then a `SetNextCards` with the earlier list, filler first. After it, the queue copy equals that list, and its first card has the filler mark. (intent 4)
+- [ ] With the maintainer state too low and an expired turn, the overlay shows no button. (intent 6)
+- [ ] An automated browser test with a fake browser clock in simulated mode, on the test table with 3 seated players, sets adjacent gate ranks with the next cards control. The adjacent-gates card waits, and the test does not click it. The test moves the fake clock past the turn deadline of the next player, and the Timeout of that turn succeeds. The card still shows the adjacent-gates card, with the lag line "Chain is at round <N>, 1 screen left" at its top. `<N>` is the round id of the current round on the chain. The test clicks "Skip to now". The click sends no message. The card then shows the turn of the player on turn on the chain, and no lag line. (intent 1)
+- [ ] An automated browser test at a page size of 1280 × 720 gives the status bar its longest values: a last Timeout with a round id of 4 digits, a Timeout count of 3 digits and a maintainer balance of 4 digits and 3 decimals. On the lobby page and on the page of the test table, each item of the status bar is in the same row. On each page, the test scrolls each control into view at the bottom of the viewport. No part of the control is under the status bar. (intent 1)
+- [ ] An automated browser test in simulated mode, on the test table, sets equal gate ranks with the next cards control. At the start of the turn, the High or Low choice has a value, and Shoot is enabled. The selected side is the side with more cards in the shoe copy, or High when the counts are equal. With a pot of 10 blinds and a player balance of 6 blinds, the max bet is 2 blinds. Each quick step above 2 blinds is disabled. (intent 1)
 - [ ] A test of the chain connection of simulated mode uses a fake clock and a fake timer. The test moves the fake clock forward 1 s at a time. After each tick, the chain time equals the fake clock plus the time offset. (intent 2)
 - [ ] The same test then moves the fake clock back 10 s. After the next tick, the chain time is unchanged. (intent 2)
 - [ ] An automated browser test with a fake browser clock starts a turn in simulated mode. No player acts. One second before the turn deadline, the simulated maintainer sent no Timeout. (intent 2)
-- [ ] The same test moves the fake clock to the turn deadline. Within two ticks, the simulated maintainer sends a Timeout with the current round id, and the Timeout succeeds. The status bar shows the Timeout state "confirmed", and the turn moves to the next player. (intent 2, principle 9)
-- [ ] An automated browser test in simulated mode moves the chain time past the turn deadline with the chain time control. The chain connection records no message from the control. The simulated maintainer then sends a Timeout with the current round id, and the Timeout succeeds. The status bar shows the Timeout state "confirmed", and the turn moves to the next player. (intent 4)
+- [ ] The same test moves the fake clock to the turn deadline. Within two ticks, the simulated maintainer sends a Timeout with the current round id, and the Timeout succeeds. The turn moves to the next player. The last-Timeout value of the status bar shows "confirmed" with that round id. (intent 2, principle 9)
+- [ ] An automated browser test in simulated mode moves the chain time past the turn deadline with the chain time control. The chain connection records no message from the control. The simulated maintainer then sends a Timeout with the current round id, and the Timeout succeeds. The turn moves to the next player. The last-Timeout value of the status bar shows "confirmed" with that round id. (intent 4)
 - [ ] A test of the chain connection with a fake clock moves the chain time forward 60 s with the chain time control. After each later tick, the chain time equals the fake clock plus 60 s. (intent 4)
-- [ ] In testnet mode, the console shows no next-cards control and no chain-time control. (intent 4)
-- [ ] In testnet mode, the status bar shows the Timeout state of the current turn from the turn deadline and the send state of the backend. (intent 3)
+- [ ] In testnet mode, the console shows no next-cards control and no chain-time control, and the table list holds no test table. (intent 4)
+- [ ] In simulated mode, each player wallet holds TON and DGS after the simulated chain starts. A press of "+10 TON" raises the TON balance of that wallet. A press of "+100 DGS" raises its DGS balance by 100. In testnet mode, the lobby page shows no faucet buttons. (intent 5)
+- [ ] In testnet mode, the status bar shows the current-turn value from the turn deadline. After the backend sends a Timeout, the last-Timeout value shows "sent" with its round id, from the send state of the backend. (intent 3)
+- [ ] An automated browser test in simulated mode sets the start funding of the maintainer wallet below the Timeout reserve. The test lets a turn expire. Two ticks after the turn deadline, the simulated maintainer sent no Timeout, the turn is still expired, and the status bar shows the state "too low". After one press of "Faucet +10 TON", the simulated maintainer sends a Timeout with the current round id, and the Timeout succeeds. The lobby page and the table page each show the address, the TON balance, the Timeout count and the state of the maintainer. (intent 6)
+- [ ] A session test plays the console as a person does. It runs in simulated mode with a fake browser clock, on the test table with a turn time of 30 s. 3 players deposit, join and play at least 10 rounds. The test acts only through the controls of the page. It reads the state through the test handle, but it writes nothing through the test handle. After each action, the test moves the fake clock forward 3 s. In the middle of the game, during a waiting turn, the test sends a preset with the next cards control, and the next round deals the ranks of the preset. One player withdraws during the game. After each round, the test checks these conditions (intent 1):
+  - The sum of the player balances plus the pot equals the deposits less the withdrawals.
+  - Each item of the status bar is in the same row.
+  - The page has no uncaught error and no console error.
+
+  The session test also does steps in the wrong order, as a person does:
+  - One player presses Join before its first deposit. The row shows `1203 JoinBelowBlind`, and the seated players stay unchanged. The player then deposits and joins.
+  - One player loses money until its player balance is less than one blind, and the table skips its turn. The player then deposits, and the next turn of that player starts a round.
+  - Later, the same player loses money again and makes no deposit. The table skips the turn, then removes the seat at the next turn.
+  - One turn expires with no action, and the simulated maintainer sends the Timeout.
+  - The test sends the Adjacent preset with the next cards control.
+
+  After each table event that changes a seat or a turn, the test checks that the page shows a trace of the event to the tester (intent 7):
+  - A skip: a skip entry in the round history and the skip mark on the row.
+  - A seat removal at a turn start: the removal screen and a seat removal entry in the round history.
+  - A Timeout: the "Timed out" overlay and the Timeout entry in the round history.
+  - A round with adjacent gates: the adjacent-gates card and its entry in the round history.
+
+  The test clicks the button of each waiting screen.
+
+- [ ] Each misuse test below runs in simulated mode as an automated browser test. For each case, it checks the reaction in the place that *Reactions* sets: the code and its name, the why line with the values of the case in each value slot, and the fix line with those values. For a refusal, it also checks that the state of the table is unchanged. For a console refusal, it checks that the chain connection records no message. For an allowed case, it checks the visible result of *Misuse cases*. (intent 8, MM2)
+- [ ] A misuse test of the player row covers cases 1 to 5 of *Misuse cases*. Case 1 runs with a player balance of one blind less 1 smallest unit of DGS, and again with no balance. The why line shows that balance and the blind, and the fix line shows the missing amount. Case 2 also presses Join two times with no wait. Case 3 runs on a lobby table that the test opens with max seats 2. Case 5 runs once before and once after the turn deadline. For the run after the turn deadline, the start funding of the maintainer wallet is below the Timeout reserve, so that no Timeout comes. (intent 8)
+- [ ] A misuse test of the player row covers cases 6 and 7. For case 6, the why line names the player on turn and the player of the row. For case 7, the why line shows the number of seated players and the min players. (intent 8)
+- [ ] A misuse test of the on-turn card covers cases 8 to 12, with a pot and a player balance that the test sets with the next cards control and deposits. For each case, the why line shows the bet, and the blind, the pot or the loss and the balance. The fix line shows the blind for cases 8 and 9 and the max bet for cases 10 to 12. (intent 8)
+- [ ] A misuse test of the on-turn card covers cases 13 and 14 with equal gate ranks. For case 13, Shoot is enabled at the start of the turn, and the table accepts the Shoot. For case 14, on equal kings with High, the tile of the win shows a chance of 0, the table accepts the Shoot, and the round history shows a loss. (intent 8)
+- [ ] A misuse test with a fake browser clock covers cases 15 and 18. The start funding of the maintainer wallet is below the Timeout reserve, so that no Timeout comes. In the last 2 s before the turn deadline, the bet controls and the High or Low choice are disabled, and their hint shows. After the turn deadline and before the Timeout, a press of Shoot and a press of Pass each show `1302 TurnExpired`, with the turn deadline and the chain time in the why line. (intent 8)
+- [ ] A misuse test covers case 16. The test presses Shoot of the on-turn card two times with no wait. The chain connection records one Shoot. The card shows `C6 StaleScreen`, with the round id of the old screen and the current round id in the why line. The test does this again with Pass. (intent 8)
+- [ ] A misuse test covers case 17. It leaves an adjacent-gates card with no click until the Timeout of the next turn succeeds. A click of "No move, next round" sends no message, and the card shows the "Timed out" overlay of that turn. (intent 8)
+- [ ] A misuse test of the balance popovers covers cases 20 to 24. For case 20, the why line shows the wallet balance and the amount. For cases 21 and 24, the reaction shows `C7 ZeroAmount`, the chain connection records no message, and each balance stays unchanged. For case 23, the test uses an amount above the player balance, and the reaction shows `1500 SeatedWithdraw`. (intent 8)
+- [ ] A misuse test covers cases 25 to 28 in the Deposit field, the Withdraw field and the blind field. For each text of the cases, the reaction shows the code of the case and the text in the why line. The chain connection records no message. (intent 8)
+- [ ] A misuse test covers case 29. It sets the start funding of one player wallet to 0.05 TON. A press of Join on the row of that player shows `C5 WalletTonLow`, with 0.05 TON and the TON that a Join needs in the why line. After one press of "+10 TON" for that player and a deposit of one blind, a press of Join seats the player. (intent 8)
+- [ ] A misuse test of the Open a table form covers cases 30 to 37. For each refused case, the result line of the form shows the reaction with the values of the form, and the open log shows the same code and name. The table list gets no new entry. For case 35, the turn time select offers only 5 s, 15 s, 30 s and 60 s. For case 37, each stepper button at the end of its range is disabled, and its hint shows. (intent 8)
+- [ ] A misuse test of the next cards control covers cases 38 to 40. For case 39, the test table has 1 deck, and the rounds draw each card of rank 6 before the test presses Send with a rank 6. The message result shows `1702 NotInShoe` with the rank 6. (intent 8)
+- [ ] A misuse test covers case 41. The test starts the simulated chain with a test table whose MINOR is one above the MINOR of the console. A press of Join on a player row of that table shows `-1 VersionMismatch`, with both versions in the why line. The chain connection records no message, and the seats stay unchanged. (intent 8)
+- [ ] A misuse test reads the hint of each control of *Disabled controls* while it is disabled. Each hint shows its text, with the current values in its value slots. (intent 8)
+- [ ] A bun test reads the codes of the table of *Error texts* from this spec and the codes that the misuse tests check. It fails when a code of the table has no misuse test that shows it. (intent 8)
 
 ## Open questions
 
-- `@ton/sandbox` and the Acton emulator can differ in small behavior. How does the repo check that the console runs the same contract code that the Acton tests pass?
-- How does the console store the custodial test keys?
-- Which acceptance checks can run with no human step (principle 8)? The spec must list each UI check that needs a human as an exception with the reason, or name an automated browser test.
-- Which backend message gives the status bar the send state of a Timeout ("sent")? The backend API does not set it yet.
+- How does the console store the custodial test keys in testnet mode?
+- Which backend message gives the status bar the send state of a Timeout ("sent"), the address of the maintainer wallet and the number of Timeouts that it sent? The backend API does not set them yet.

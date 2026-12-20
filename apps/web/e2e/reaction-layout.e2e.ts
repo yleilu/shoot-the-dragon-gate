@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { openConsole } from './support/console';
-import { openTable } from './support/lobby';
+import { openTable, openTablePage } from './support/lobby';
 import { expectReaction, settledReaction } from './support/reaction';
 import { deposit, openTestTable, playerRow, rowAction } from './support/table';
 import { expect, test } from './support/test';
@@ -115,4 +115,32 @@ test('demo#8 a refused open shows TableOpenRefused, the mark, the code and its n
   expect(head.height).toBe(label.height);
   expect(head.x).toBeGreaterThan(label.x);
   expect(why.y).toBeGreaterThanOrEqual(head.y + head.height);
+});
+
+test('demo#8 an amount longer than the amount slot shows shortened, and the hint of its trigger holds the full amount', async ({
+  page,
+}) => {
+  // 99 presses of "+100 DGS" raise the wallet of Bob from 200 to 10100 DGS. A deposit of 1 unit
+  // then gives an amount of 15 characters: 10099.999999999.
+  const FAUCET_PRESSES = 99;
+  await openConsole(page);
+  const wallet = page.getByTestId('wallet-dgs-Bob');
+  const faucet = page.getByTestId('wallet-row-Bob').getByRole('button', { name: '+100 DGS' });
+  for (let press = 1; press <= FAUCET_PRESSES; press += 1) {
+    await faucet.click();
+    await expect(wallet).toHaveText(`${200 + press * 100}.00`);
+  }
+  await openTablePage(page, 'Test table');
+  await deposit(page, 'Bob', '0.000000001');
+  const trigger = page.getByTestId('wallet-balance-Bob');
+
+  await expect(trigger).toHaveText('wallet 10099.999999999');
+  await expect(trigger).toHaveAttribute('title', '10099.999999999');
+  const slot = trigger.getByText('10099.999999999', { exact: true });
+  const { scrollWidth, clientWidth } = await slot.evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+  }));
+  expect(scrollWidth).toBeGreaterThan(clientWidth);
+  expect((await boxOf(trigger)).width).toBe((await boxOf(page.getByTestId('wallet-balance-Dave'))).width);
 });

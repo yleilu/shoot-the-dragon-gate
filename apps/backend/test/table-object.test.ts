@@ -171,7 +171,7 @@ describe('table object', () => {
   test('architecture#4 a read that ends after a later read stores no older copy, so the last applied lt does not decrease and the deadline alarm stays', async () => {
     await tableStub().wake(null);
     addTableTransaction(fake, TABLE_RAW, 12n, [PotChanged.toCell(PotChanged.create({ pot: 120n }))]);
-    const release = fake.holdNextTransactionRead();
+    const release = fake.holdNextRequest('/api/v3/transactions');
     const slowRead = tableStub().wake(null);
     await until(() => fake.requests.some(({ path }) => path === '/api/v3/transactions'));
     addTableTransaction(fake, TABLE_RAW, 14n, [
@@ -183,6 +183,24 @@ describe('table object', () => {
 
     expect(await storedCopyOf()).toMatchObject({ lastLt: 14n, turnDeadlineMs: DEADLINE_S * 1000 });
     expect(await alarmOf()).toBe(DEADLINE_S * 1000 + DEFAULT_ALARM_MARGIN_MS);
+  });
+
+  test('architecture#4 a read that ends after a later read sends no older state, so the last state message holds the copy of the highest lt', async () => {
+    const { socket } = await connect();
+    addTableTransaction(fake, TABLE_RAW, 12n, [PotChanged.toCell(PotChanged.create({ pot: 120n }))]);
+    const blockTimeReads = fake.requests.filter(({ path }) => path === '/api/v3/masterchainInfo').length;
+    const release = fake.holdNextRequest('/api/v3/masterchainInfo');
+    // The slow read stores the copy of lt 12, then waits for the block time.
+    const slowRead = tableStub().wake(null);
+    await until(() => fake.requests.filter(({ path }) => path === '/api/v3/masterchainInfo').length > blockTimeReads);
+    addTableTransaction(fake, TABLE_RAW, 14n, [PotChanged.toCell(PotChanged.create({ pot: 140n }))]);
+    await tableStub().wake(null);
+    release();
+    await slowRead;
+    const fast = (await socket.next()) as StateMessage;
+    const last = (await socket.next()) as StateMessage;
+
+    expect([fast, last].map(({ table }) => (table === null ? null : table.pot))).toEqual(['140', '140']);
   });
 
   test('architecture#4 the table object reads the fee prices at most one time each 60 s', async () => {

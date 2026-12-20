@@ -26,6 +26,9 @@ const QUEUE = [
   17, 24, // Bob: gates 5 and Q, then a Pass.
   18, 25, // Alice: gates 6 and K, then the second Timeout: the seat is removed.
   6, 12, // Carol: gates 7 and K, then a Leave on turn.
+  7, 23, // Dave: pays his only blind, gates 8 and J, then a Pass with a balance of 0.
+  13, 20, // Bob: gates A and 8, then a Pass. Then the turn of Dave is skipped.
+  26, 33, // Bob: gates A and 8, then a Pass. Then the turn start removes the seat of Dave.
 ];
 
 // The bodies of the external out messages of a sandbox transaction, in the order of the sends.
@@ -71,7 +74,10 @@ describe('fold of the table events against the getters', () => {
       (await world.blockchain.getTransactions(tableAddress))
         .filter(({ lt }) => lt > afterLt)
         .map(tableTransactionOfSandbox);
-    const firstLt = (await newTransactions(0n)).reduce((last, { lt }) => (lt > last ? lt : last), 0n);
+    // The highest lt of the table transactions on the sandbox: the lt of the getter state.
+    const highestLt = async (): Promise<bigint> =>
+      (await world.blockchain.getTransactions(tableAddress)).reduce((last, { lt }) => (lt > last ? lt : last), 0n);
+    const firstLt = await highestLt();
     let copy = await copyFromGetters(started, firstLt);
 
     expect(copy).toEqual({ ...EMPTY_COPY, lastLt: firstLt });
@@ -82,7 +88,7 @@ describe('fold of the table events against the getters', () => {
       kinds.push(...transactions.flatMap(({ events }) => events.map(kindOf)));
       copy = foldTransactions(copy, transactions);
 
-      expect({ name, copy }).toEqual({ name, copy: await copyFromGetters(started, copy.lastLt) });
+      expect({ name, copy }).toEqual({ name, copy: await copyFromGetters(started, await highestLt()) });
     };
     const ok = (name: string, act: () => Promise<Parameters<typeof expectOk>[1]>) =>
       step(name, async () => expectOk(name, await act()));
@@ -111,9 +117,14 @@ describe('fold of the table events against the getters', () => {
     await ok('Bob pass again', () => chain.pass('Bob', address));
     await timeout('Alice second Timeout');
     await ok('Carol leave on turn', () => chain.leave('Carol', address));
+    await ok('Dave deposit of one blind', () => chain.deposit('Dave', address, UNIT));
+    await ok('Dave join', () => chain.join('Dave', address));
+    await ok('Dave pass', () => chain.pass('Dave', address));
+    await ok('Bob pass before the skip of Dave', () => chain.pass('Bob', address));
+    await ok('Bob pass before the removal of Dave', () => chain.pass('Bob', address));
 
     // The game covered each case of the fold. Outcome 0 is Adjacent, 1 Win, 5 Pass, 6 Timeout, 7 Leave.
-    // SeatRemoved reason 0 is Leave and 2 is Timeout.
+    // SeatRemoved reason 0 is Leave, 1 is ShortTurn and 2 is Timeout.
     expect(kinds).toEqual(
       expect.arrayContaining([
         'SeatAdded',
@@ -125,6 +136,8 @@ describe('fold of the table events against the getters', () => {
         'SeatRemoved:2',
         'RoundEnded:7',
         'SeatRemoved:0',
+        'TurnSkipped',
+        'SeatRemoved:1',
       ]),
     );
     expect(copy.seats.map(({ seatKey }) => seatKey)).toEqual([1]);

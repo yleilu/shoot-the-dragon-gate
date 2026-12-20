@@ -110,20 +110,34 @@ export class FakeTonApi {
   // The wallet seqno reads that wait for each other, and the count that releases them (see `releaseSeqnoReadsTogether`).
   private readonly heldSeqnoReads: (() => void)[] = [];
   private seqnoReadsToHold = 0;
-  // The hold of the next transaction read (see `holdNextTransactionRead`).
-  private transactionReadHold: Promise<void> | null = null;
+  // The held paths: the next request to each path waits for its release (see `holdNextRequest`).
+  private readonly holds = new Map<string, Promise<void>>();
 
   /**
-   * Holds the answer of the next transaction read until the test calls the returned function. The
-   * answer holds the transactions at the time of the request.
+   * Holds the answer of the next request to a path until the test calls the returned function. The
+   * answer holds the chain state at the time of the request.
+   *
+   * @param path - The path, for example `/api/v3/transactions`.
    */
-  holdNextTransactionRead(): () => void {
+  holdNextRequest(path: string): () => void {
     let release = (): void => {};
-    this.transactionReadHold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    this.holds.set(
+      path,
+      new Promise<void>((resolve) => {
+        release = resolve;
+      })
+    );
 
     return release;
+  }
+
+  // Waits for the release of a hold of the path, when the path has one. Each hold serves one request.
+  private async heldAnswer(path: string): Promise<void> {
+    const hold = this.holds.get(path);
+    this.holds.delete(path);
+    if (hold !== undefined) {
+      await hold;
+    }
   }
 
   /**
@@ -178,9 +192,17 @@ export class FakeTonApi {
   /** The request handlers of the fake, for `network.use()`. */
   handlers(): ReturnType<typeof http.get>[] {
     return [
-      http.get(`${V3}/masterchainInfo`, ({ request }) =>
-        this.refuseWithoutKey(request) ?? HttpResponse.json({ last: { gen_utime: String(Math.floor(this.blockTimeMs / 1000)) } })
-      ),
+      http.get(`${V3}/masterchainInfo`, async ({ request }) => {
+        const refused = this.refuseWithoutKey(request);
+        if (refused !== null) {
+          return refused;
+        }
+
+        const blockTime = String(Math.floor(this.blockTimeMs / 1000));
+        await this.heldAnswer('/api/v3/masterchainInfo');
+
+        return HttpResponse.json({ last: { gen_utime: blockTime } });
+      }),
       http.get(`${V3}/accountStates`, ({ request }) => {
         const address = new URL(request.url).searchParams.get('address') ?? '';
         const account = this.accounts.get(address);
@@ -219,11 +241,7 @@ export class FakeTonApi {
         const found = this.transactions
           .filter((transaction) => transaction.account === account && transaction.lt >= startLt)
           .sort((a, b) => (a.lt < b.lt ? -1 : 1));
-        const hold = this.transactionReadHold;
-        this.transactionReadHold = null;
-        if (hold !== null) {
-          await hold;
-        }
+        await this.heldAnswer('/api/v3/transactions');
 
         return HttpResponse.json({ transactions: found.map(transactionJson) });
       }),

@@ -125,12 +125,18 @@ export class TableObject extends DurableObject<Env> {
 
   private async read(): Promise<StateMessage> {
     const tableStatus = await this.status();
-    const copy = tableStatus === 'notReady' ? null : await this.readCopy(tableStatus);
+    if (tableStatus !== 'notReady') {
+      await this.readCopy(tableStatus);
+    }
+
     const [blockTime, feePrices] = await Promise.all([this.api.getBlockTime(), this.feePrices.get()]);
+    // A later read can store a newer copy during the waits above. So the message takes the stored
+    // copy after the last wait, and a read that ends last never sends an older state.
+    const copy = await this.ctx.storage.get<TableCopy>(COPY_KEY);
 
     return {
       kind: 'state',
-      table: copy !== null && tableStatus === 'ready' ? tableStateOf(copy) : null,
+      table: copy !== undefined && tableStatus === 'ready' ? tableStateOf(copy) : null,
       tableStatus,
       blockTime,
       feePrices,
@@ -163,26 +169,21 @@ export class TableObject extends DurableObject<Env> {
   // Reads the account of the table. When its last lt changed, folds the new transactions into the copy
   // (architecture.md, *Chain reads*). At the first start, reads the copy from the getters. An
   // out-of-date table gets only its upkeep values, from the upkeep getter.
-  private async readCopy(status: 'ready' | 'outOfDate'): Promise<TableCopy> {
+  private async readCopy(status: 'ready' | 'outOfDate'): Promise<void> {
     const stored = await this.ctx.storage.get<TableCopy>(COPY_KEY);
     const copy = stored === undefined ? await this.firstCopy(status) : await this.laterCopy(stored, status);
-
-    return this.storeNewer(copy);
+    await this.storeNewer(copy);
   }
 
   // Two reads can run at the same time: the object accepts a new call while a read waits for the TON
   // HTTP API. A read that ends last can hold an older copy. So the object stores a copy only when its
-  // last applied lt is higher than the lt of the stored copy, and else gives the stored copy. The
-  // object runs no other call between the get and the put, so the check and the put are one step.
-  private async storeNewer(copy: TableCopy): Promise<TableCopy> {
+  // last applied lt is higher than the lt of the stored copy. The object runs no other call between
+  // the get and the put, so the check and the put are one step.
+  private async storeNewer(copy: TableCopy): Promise<void> {
     const stored = await this.ctx.storage.get<TableCopy>(COPY_KEY);
-    if (stored !== undefined && stored.lastLt >= copy.lastLt) {
-      return stored;
+    if (stored === undefined || copy.lastLt > stored.lastLt) {
+      await this.ctx.storage.put(COPY_KEY, copy);
     }
-
-    await this.ctx.storage.put(COPY_KEY, copy);
-
-    return copy;
   }
 
   private firstCopy(status: 'ready' | 'outOfDate'): Promise<TableCopy> {

@@ -90,6 +90,34 @@ export class FakeTonApi {
   readonly jettonBalances = new Map<string, bigint>();
   /** Each BOC that the backend sent, in the order of the sends. */
   readonly sentBocs: string[] = [];
+  /** When true, the send of a BOC answers 500 and keeps no BOC. */
+  failSends = false;
+  // The wallet seqno reads that wait for each other, and the count that releases them (see `releaseSeqnoReadsTogether`).
+  private readonly heldSeqnoReads: (() => void)[] = [];
+  private seqnoReadsToHold = 0;
+
+  /**
+   * Holds the next `count` wallet seqno reads, and answers all of them when the last one arrives. So
+   * the readers get their answers at the same time.
+   */
+  releaseSeqnoReadsTogether(count: number): void {
+    this.seqnoReadsToHold = count;
+  }
+
+  // Waits for the other held seqno reads. Resolves at once when no hold is set.
+  private async seqnoReadTurn(): Promise<void> {
+    if (this.seqnoReadsToHold === 0) {
+      return;
+    }
+
+    const turn = new Promise<void>((resolve) => this.heldSeqnoReads.push(resolve));
+    if (this.heldSeqnoReads.length === this.seqnoReadsToHold) {
+      this.seqnoReadsToHold = 0;
+      this.heldSeqnoReads.splice(0).forEach((resolve) => resolve());
+    }
+
+    await turn;
+  }
 
   /** Sets the result of one get method of an address. */
   setGetMethod(address: string, method: string, stack: readonly StackEntry[]): void {
@@ -180,13 +208,18 @@ export class FakeTonApi {
           return refused;
         }
 
+        if (this.failSends) {
+          return HttpResponse.json({ ok: false, error: 'the fake refuses each send' }, { status: 500 });
+        }
+
         const { boc } = (await request.json()) as { boc: string };
         this.sentBocs.push(boc);
 
         return HttpResponse.json({ message_hash: `fake-hash-${this.sentBocs.length}` });
       }),
-      http.get(`${V3}/walletInformation`, ({ request }) => {
+      http.get(`${V3}/walletInformation`, async ({ request }) => {
         const address = new URL(request.url).searchParams.get('address') ?? '';
+        await this.seqnoReadTurn();
 
         return this.refuseWithoutKey(request) ?? HttpResponse.json({ status: 'active', seqno: this.seqnos.get(address) ?? 0 });
       }),

@@ -6,6 +6,9 @@ import { DurableObject } from 'cloudflare:workers';
 import { nowMs } from './clock';
 import { tonApiOf } from './ton-api';
 
+/** The name of the one wallet object. Each caller gets it with `getByName(WALLET_OBJECT_NAME)`. */
+export const WALLET_OBJECT_NAME = 'maintainer';
+
 // The global id of TON testnet in the wallet id of wallet v5r1 (-239 is mainnet).
 const TESTNET_GLOBAL_ID = -3;
 const SEED_BYTES = 32;
@@ -98,11 +101,11 @@ export class WalletObject extends DurableObject<Env> {
   async sendTimeout({ table, roundId, value }: TimeoutRequest): Promise<SentTimeout> {
     const api = tonApiOf(this.env);
     const { wallet, secretKey } = maintainerWalletOf(this.env.MAINTAINER_SECRET_KEY);
-    const seqno = await this.nextSeqno(() => api.getWalletSeqno(wallet.address.toRawString()));
-    // From the check of the message in flight in `nextSeqno` to the write of the new one, the code has
-    // no await. So no other request runs between them, and two requests never sign the same seqno.
-    const sentAt = nowMs();
-    const expiresAt = sentAt + EXPIRY_MS;
+    const address = wallet.address.toRawString();
+    // A wallet that is not active gets its state init with the message. A wallet that became active
+    // during the wait ignores the state init.
+    const { status } = await api.getAccountState(address);
+    const { seqno, sentAt, expiresAt } = await this.reserveSeqno(() => api.getWalletSeqno(address));
     const transfer = wallet.createTransfer({
       seqno,
       secretKey,
@@ -111,13 +114,10 @@ export class WalletObject extends DurableObject<Env> {
       messages: [internal({ to: Address.parse(table), value, bounce: true, body: Timeout.toCell(Timeout.create({ roundId })) })]
     });
     const boc = beginCell()
-      .store(storeMessage(external({ to: wallet.address, body: transfer })))
+      .store(storeMessage(external({ to: wallet.address, init: status === 'active' ? undefined : wallet.init, body: transfer })))
       .endCell()
       .toBoc()
       .toString('base64');
-    // The message in flight goes to the storage before the send. So a restart never signs a second
-    // message with this seqno before this one expires.
-    this.ctx.storage.sql.exec('UPDATE wallet_state SET pending_seqno = ?, pending_expires_at = ? WHERE id = 1', seqno, expiresAt);
     const hash = await api.sendBoc(boc);
     this.ctx.storage.sql.exec(
       'UPDATE wallet_state SET timeout_count = timeout_count + 1, last_table = ?, last_round_id = ?, last_sent_at = ? WHERE id = 1',
@@ -143,14 +143,21 @@ export class WalletObject extends DurableObject<Env> {
     return this.ctx.storage.sql.exec<StateRow>('SELECT * FROM wallet_state WHERE id = 1').one();
   }
 
-  // Reads the chain seqno until the message in flight reached the chain or expired. Returns that seqno.
-  // The expiry time ends the wait.
-  private async nextSeqno(read: () => Promise<number>): Promise<number> {
+  // Reads the chain seqno until the message in flight reached the chain or expired. The expiry time
+  // ends the wait. Then it writes the new message in flight to the storage and returns its seqno and
+  // times. The check and the write have no await between them, so no other request runs between them,
+  // and two requests never reserve the same seqno. The write comes before the send, so a restart never
+  // signs a second message with this seqno before this one expires.
+  private async reserveSeqno(read: () => Promise<number>): Promise<Pick<SentTimeout, 'seqno' | 'sentAt' | 'expiresAt'>> {
     for (;;) {
       const seqno = await read();
       const { pending_seqno: pendingSeqno, pending_expires_at: pendingExpiresAt } = this.state();
-      if (pendingSeqno === null || pendingExpiresAt === null || seqno > pendingSeqno || nowMs() >= pendingExpiresAt) {
-        return seqno;
+      const sentAt = nowMs();
+      if (pendingSeqno === null || pendingExpiresAt === null || seqno > pendingSeqno || sentAt >= pendingExpiresAt) {
+        const expiresAt = sentAt + EXPIRY_MS;
+        this.ctx.storage.sql.exec('UPDATE wallet_state SET pending_seqno = ?, pending_expires_at = ? WHERE id = 1', seqno, expiresAt);
+
+        return { seqno, sentAt, expiresAt };
       }
 
       await scheduler.wait(SEQNO_POLL_MS);

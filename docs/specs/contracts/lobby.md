@@ -20,7 +20,7 @@ related:
 This spec sets how the GameLobby contract opens GameTable contracts.
 
 ### Intent
-1. GameLobby must deploy GameTable contracts. When a deploy fails, the lobby must return the funds to the sender that opened the table.
+1. GameLobby must deploy GameTable contracts. The lobby must return the funds to the sender that opened the table when a deploy fails, and the excess TON when the open succeeds.
 
 ## Design
 
@@ -70,7 +70,7 @@ The address does not depend on the parameters, so it does not protect them. The 
 
 ### Table ready
 
-Serves intent 1, `contracts/table.md` intent 3 and `architecture.md` intent 4.
+Serves intent 1 and `architecture.md` intent 4.
 
 The table sends `TableReady { tableIndex: uint64 }` to the lobby of its origin, with no bounce, when it stores its table wallet (`contracts/jetton.md`, *Wallet discovery*, step 4). The message carries the TON that is left from `InitTable`. The lobby handles it with these steps:
 

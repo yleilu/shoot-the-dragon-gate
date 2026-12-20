@@ -342,6 +342,8 @@ The relay accepts a BOC only when each of these checks passes:
    - A table that GameLobby deployed.
    - The jetton wallet of the table jetton of that player wallet, with an `AskToTransfer` whose `transferRecipient` is a table that GameLobby deployed (a deposit, `contracts/jetton.md`).
 
+A table that GameLobby deployed is an address that equals `get_table_address(index)` of GameLobby for an index below `get_next_table_index()` (`contracts/lobby.md`, *Table address*). The relay checks this with these getters. The backend can keep the list of these addresses in a cache that the `TableOpened` events of GameLobby fill.
+
 So the relay is not an open relay. The table of a message is its destination table, or the `transferRecipient` of its deposit.
 
 The relay never holds the key of a player. It cannot sign a message, and it never changes a message. Each contract checks each message (intent 1). The relay decides only when it sends a message.
@@ -436,5 +438,6 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test with a fake clock counts the requests to the fake TON HTTP API for 60 s, with 2 tables with a connected browser and one open console channel. The count is less than 600. (intent 4)
 - [ ] A backend test sends to the relay a BOC whose internal message goes to an address that is not a contract of this game. The relay sends nothing to the fake TON HTTP API and returns an error. A BOC to a wallet with a different code gets the same result. (intent 1)
 - [ ] A backend test sends to the relay a valid BOC of a test player wallet. The fake TON HTTP API receives the same BOC, byte for byte. (intent 1)
+- [ ] A backend test sends to the relay a BOC with a Join to an address that the fake GameLobby gives as `get_table_address(5)`, while `get_next_table_index()` is 5. The relay sends nothing and returns an error. When `get_next_table_index()` is 6, the relay sends the same BOC. (intent 1)
 - [ ] A backend test reads a state message after one Timeout to the table. It holds the block time, the fee prices and the maintainer field with the last Timeout to this table. The maintainer field holds no address, no TON balance and no Timeout count. During the reads of the table object, the fake TON HTTP API receives no request for the maintainer wallet. (intent 4, `demo.md` intent 6)
 - [ ] A backend test gives the table object one transaction two times. The table object applies it one time, and the last applied `lt` does not decrease. (intent 4)

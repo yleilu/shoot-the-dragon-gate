@@ -59,6 +59,8 @@ After the table stores its table wallet, the table rejects each later `InitTable
 
 The wallet discovery has no retry. Only the lobby sends `InitTable`, and only one time for each table. The minimum TON of an `InitTable` covers the reply of the jetton master (see *InitTable TON*). When the reply still does not arrive, the table never learns its table wallet. Then it sends no `TableReady`, the table list of the lobby does not name it (`contracts/lobby.md`, *Table list*), and its pending open expires. A client deposits only after `get_table_wallet()` returns an address.
 
+The README has a heading `## Known risks`. The text under that heading states this limit and the fix for a production version (principle 7). The fix: a message that each sender can send while the table wallet is not known, so that the table sends `RequestWalletAddress` again.
+
 ### InitTable TON
 
 Serves intent 1 and `contracts/table.md` intent 3.
@@ -193,6 +195,7 @@ Stray jettons stay in the table wallet. The table never adds them to a balance o
 - [ ] After a deploy through the lobby, `get_table_wallet()` returns the address that `get_wallet_address` of the jetton master gives for the table address. (intent 1)
 - [ ] A `ResponseWalletAddress` from a sender that is not the jetton master fails and changes nothing. A second `ResponseWalletAddress` from the jetton master fails and changes nothing. (intent 1)
 - [ ] After a deploy through the lobby, the table sends one `TableReady` in the transaction that stores the table wallet. The lobby sends one `TableOpened` event for the table. (intent 1)
+- [ ] The README has a heading `## Known risks`. The text under that heading holds the words `wallet discovery` and `production`. A test checks this with a text search, with no human step (principles 7 and 8).
 - [ ] A gas test measures the gas of the init step, the master step, the reply step and the ready step. The minimum TON of an `InitTable` is not less than their sum and the forward fees of *InitTable TON*. (intent 1)
 - [ ] An `InitTable` from the lobby of the origin with 1 nanoton less than its minimum TON fails with `NotEnoughTon` and changes nothing. An `InitTable` with exactly its minimum TON completes the init step, the master step and the reply step: the table stores its table wallet and sends `TableReady` with TON that covers the ready step. (intent 1)
 - [ ] A `TransferNotificationForRecipient` from an address that is not the table wallet adds nothing to a balance or to `acceptedTotal`. This includes a notification from a wallet of the same jetton that a different owner holds. (intent 1)

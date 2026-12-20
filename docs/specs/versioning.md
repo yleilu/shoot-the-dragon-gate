@@ -106,7 +106,8 @@ Serves intent 3.
 
 1. The web client reads the version of the backend from the first message of each WebSocket: the WebSocket of each table and the console channel.
 2. The web client reads the version of the table through the getter.
-3. When a MAJOR.MINOR value is not equal to the MAJOR.MINOR of the web client, the web client reports the mismatch to the player. It sends no message for the player to that table.
+3. When the version of the table is 0.0.0, the table holds no config yet (`contracts/table.md`, *Getters*). The web client reports the table as not ready. It reports no mismatch, and it sends no message for the player to that table.
+4. Else, when a MAJOR.MINOR value is not equal to the MAJOR.MINOR of the web client, the web client reports the mismatch to the player. It sends no message for the player to that table.
 
 ### CI check
 
@@ -178,6 +179,7 @@ TestGameTable is not a production contract. CI computes no hash for it.
 - [ ] A CI test on a release tag checks that the PATCH of the new tag is 0 when its MAJOR or its MINOR is greater than in the previous tag. (intent 2)
 - [ ] A test deploys GameTable through GameLobby. The getter of the table returns the version of the lobby. (intent 3)
 - [ ] A backend test gives the table object a table whose MINOR is lower than the MINOR of the backend. The backend reports the table as out of date and sends no table state to a browser. After the turn deadline, the backend sends a Timeout to that table. (intent 3)
+- [ ] A web client test gives the web client a table whose `get_version()` returns 0.0.0. The web client reports the table as not ready, reports no mismatch and sends no message to the table. (intent 3)
 - [ ] A web client test gives the web client a backend version with a different MINOR. The web client reports the mismatch and sends no message to the table. (intent 3)
 
 ## Open questions

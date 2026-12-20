@@ -170,6 +170,8 @@ Serves intents 2 and 4.
 | Console object, read every 5 s with an open console channel | The maintainer wallet: 1. Each of the 5 test player wallets, its seqno and TON balance: 5. The DGS balance of each: 5. The account and the new transactions of GameLobby: 2. Total 13 | 2.6 each second |
 | Console object, fee prices | 2, at most one time each 60 s | 0.03 each second |
 
+At its first start, the console object also reads the lobby table list one time: 1 request for `get_next_table_index()` and 2 requests for each table index. This read is not in the table, because it does not repeat.
+
 Only the console object reads the maintainer balance (see *State message*). The Timeout count comes from the wallet object, so it needs no request (see *Wallet object*). A relay send and a Timeout send are 1 request each.
 
 For the demo, with 2 tables with a connected browser, the console object, one Timeout in flight on each table and one relayed message, the estimate is about 2 × 1.5 + 2.6 + 3 × 0.03 + 3 × 0.33 = about 6.7 requests each second. This is less than the limit of 10 requests each second. Each further open console channel adds about 2 requests each second, so the demo opens one console at a time.
@@ -360,7 +362,9 @@ Each read gets these values through the TON HTTP API:
 
 - The TON balance of the maintainer wallet.
 - For each test player wallet of each open console channel: its seqno, its TON balance and the DGS balance of its jetton wallet. The console object reads the address of each jetton wallet one time, from the getter of the jetton master.
-- The new transactions of GameLobby, in the order of their `lt`. From them, the console object keeps the address of each table that a deploy message of the lobby created. It also keeps each `TableOpenRefused` and each `TableDeployBounced` message, with its `queryId` and its opener.
+- The new transactions of GameLobby, in the order of their `lt`. From them, the console object keeps the table of each event `TableOpened` in the lobby table list. It also keeps each `TableOpenRefused` and each `TableDeployBounced` message and each event `TableOpened`, with its `queryId` and its opener.
+
+At its first start, the console object reads the lobby table list with the getters of GameLobby and of each table, with the steps of `contracts/lobby.md`, *Table list*. Then it folds only the transactions of GameLobby after the last `lt` of GameLobby at that read. So the list comes from the getters, and the events of GameLobby only keep it current. The table address of an index never changes, so the console object reads `get_table_address(index)` one time for each index.
 - The fee prices: config parameters 21 and 25. The console object reads them at most one time each 60 s, and keeps the last values.
 
 The console object also gets the Timeout count and the last Timeout of the maintainer wallet from the wallet object (see *Wallet object*).
@@ -371,7 +375,7 @@ Each console message holds these values:
 - The fee prices.
 - The maintainer status: the address and the TON balance of the maintainer wallet, the Timeout count, the last Timeout with its table, and the state of the maintainer. The state is ok, low, too low or lost contact. The states ok, low and too low follow the rule of `demo.md`, *Maintainer status*. The state is lost contact when the last read of the maintainer wallet through the TON HTTP API failed. The maintainer status has the same shape as the maintainer status that the chain connection of simulated mode gives (`demo.md`, *Maintainer status*). So the status bar of the console works in the same way in both modes.
 - The lobby table list: the address of each lobby table.
-- The open results: each `TableOpenRefused` and each `TableDeployBounced` message to a test player wallet of that channel, with its `queryId` and its exit code.
+- The open results: each `TableOpenRefused` and each `TableDeployBounced` message to a test player wallet of that channel, with its `queryId` and its exit code. Each event `TableOpened` whose opener is a test player wallet of that channel, with its `queryId` and its table address.
 - For each test player wallet of that channel: its address, its seqno, its TON balance and its DGS balance.
 
 ### Known failure modes avoided
@@ -425,6 +429,7 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test with a fake clock relays a message that the fake TON HTTP API never applies. The table object stops its search when the expiry time of the message passes. Then it reads the chain one time, and with no pending turn deadline and no connected browser, it sets no alarm. (intent 4)
 - [ ] A backend test makes the fake TON HTTP API apply each Timeout of one round id as a failed Timeout with exit code 1100. After the third failed Timeout, the table object sends no fourth Timeout for that round id, also after the turn deadline. The maintainer field of the state message shows the state Timeout failing with exit code 1100. After the round id changes, the table object sends a Timeout again at the next turn deadline. (intent 2)
 - [ ] A backend test in workerd with a fake TON HTTP API and a fake clock opens one console channel and sends 5 player wallet addresses. The console object reads the fake API about every 5 s and sends one console message after each read. The message holds the block time, the fee prices, the maintainer status, the lobby table list, the open results, and the seqno, the TON balance and the DGS balance of each of the 5 wallets. The test uses no network. (intent 4, `demo.md` intent 6)
+- [ ] A backend test in workerd with a fake TON HTTP API starts the console object with a lobby whose `get_next_table_index()` is 3. Index 1 has no table wallet, the other two have one. The first console message lists the tables of index 0 and 2. Then the fake API adds a lobby transaction with a `TableOpened` event for index 3. The next console message lists three tables, and its open results hold that `TableOpened` when its opener is a test player wallet of the channel. The test uses no network. (intent 4)
 - [ ] The same test closes the console channel. After that, the console object makes no read and sets no alarm. (intent 4)
 - [ ] A backend test with a fake clock lets the fake TON HTTP API fail each read of the maintainer wallet. The next console message shows the maintainer state lost contact. (intent 4, `demo.md` intent 6)
 - [ ] A backend test sends 2 Timeouts from 2 table objects through one wallet object. The Timeout count in the console message is 2. The fake TON HTTP API receives no request for the count. (intent 2)

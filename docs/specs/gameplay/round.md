@@ -176,7 +176,3 @@ So a skip, a seat removal at the turn start and a round with adjacent gates do n
 - [ ] A second Timeout in a row for the same player moves no money and removes the seat of that player. The turn moves to the player after that player in the seat order. (intent 6)
 - [ ] A Timeout for a player, then a valid Shoot or Pass of that player in a later turn, then a Timeout for that player: the player keeps the seat. (intent 6)
 - [ ] After the turn time expires, a Shoot and a Pass from the player on turn fail and change nothing. (intent 6)
-
-## Open questions
-
-- How does the table get the maintainer address: from the lobby at the open, or from the deploy data?

@@ -68,7 +68,7 @@ Serves intents 1 and 2.
 Serves intent 3.
 
 1. The deploy of GameLobby sets the version in the data of the lobby. The deploy script reads the version from `version.json`.
-2. When GameLobby deploys a GameTable, it writes its own version into the data of the new table.
+2. When GameLobby deploys a GameTable, it writes its own version into the config of the `InitTable` of the new table (`contracts/table.md`, *Init*).
 3. GameLobby and GameTable each have a getter `get_version` that returns MAJOR, MINOR and PATCH as three integers. The getter of GameTable is part of the upkeep interface, so its layout never changes (see *Timeout across versions*).
 
 So a table always carries the version of the lobby that deployed it. A client reads the version of each table through its getter.

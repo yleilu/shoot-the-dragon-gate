@@ -30,9 +30,26 @@ describe('TON HTTP API client', () => {
       lt: 20n,
       nowMs: 1_766_300_000_000,
       inMessageHash: 'm20',
+      inMessageSource: null,
+      inMessageBody: null,
+      exitCode: null,
       events: []
     });
     expect(await api.findTransactionByMessageHash('m99')).toBeNull();
+  });
+
+  test('architecture#2 the client gives the sender, the body and the exit code of a failed transaction, and no exit code for a transaction that succeeded', async () => {
+    const fake = useFakeTonApi();
+    fake.transactions.push(
+      { account: ACCOUNT, hash: 'h1', lt: 1n, nowMs: 0, inMessageHash: 'm1', inMessage: { source: '0:AB', body: 'Ym9keQ==' }, exitCode: 1100 },
+      { account: ACCOUNT, hash: 'h2', lt: 2n, nowMs: 0, inMessageHash: 'm2', inMessage: { source: '0:AB', body: 'Ym9keQ==' } }
+    );
+    const transactions = await tonApiWith(FAKE_API_KEY).getTransactions(ACCOUNT, 0n);
+
+    expect(transactions.map(({ inMessageSource, inMessageBody, exitCode }) => ({ inMessageSource, inMessageBody, exitCode }))).toEqual([
+      { inMessageSource: '0:AB', inMessageBody: 'Ym9keQ==', exitCode: 1100 },
+      { inMessageSource: '0:AB', inMessageBody: 'Ym9keQ==', exitCode: null }
+    ]);
   });
 
   test('architecture#4 the client gives the body of each external out message of a transaction as an event', async () => {

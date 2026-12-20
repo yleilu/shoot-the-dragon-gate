@@ -1,63 +1,68 @@
+import { minTon } from '@stdg/contracts-ts/src/fees';
 import { DurableObject } from 'cloudflare:workers';
 import { nowMs } from './clock';
-import { FeePriceCache } from './fee-prices';
+import { FeePriceCache, feePricesOfMessage } from './fee-prices';
+import { alarmMarginMs } from './latency';
 import { isNotReady, readTableCopy, readTableVersion, readUpkeepCopy } from './reads';
 import { foldTransactions, tableStateOf, tableTransactionOf } from './table-fold';
+import {
+  countFailedTimeouts,
+  deadlineCheckAt,
+  failedTimeoutsOf,
+  nextAlarmAt,
+  SEARCH_INTERVAL_MS,
+  timeoutsStopped
+} from './timeout-schedule';
 import { tonApiOf } from './ton-api';
 import { BACKEND_VERSION } from './version';
-import type { HelloMessage, StateMessage } from '@stdg/backend-api';
+import { maintainerWalletOf, WALLET_OBJECT_NAME } from './wallet-object';
+import type { Address } from '@ton/core';
+import type { HelloMessage, MaintainerField, StateMessage } from '@stdg/backend-api';
 import type { TableCopy } from './table-fold';
+import type { DeadlineRetry, FailedTimeout, FailedTimeouts, LastTimeout, StoredMarker } from './timeout-schedule';
 import type { TonApi } from './ton-api';
-
-/** While a browser is connected, the table object reads the chain about every 2 s (architecture.md, *Chain reads*). */
-export const READ_INTERVAL_MS = 2_000;
-
-// WIP not final: docs/specs/architecture.md Latency stats, tracked in M4 — the alarm margin is always the default margin, with no block lag sample
-/** The alarm margin until 20 samples of the block lag exist (architecture.md, *Latency stats*). */
-export const DEFAULT_ALARM_MARGIN_MS = 1_500;
-// WIP end: docs/specs/architecture.md Latency stats
+import type { WalletObject } from './wallet-object';
 
 /** The status of a table for the table object (versioning.md, *Checks of the backend*). */
 type TableStatus = StateMessage['tableStatus'];
 
 const COPY_KEY = 'copy';
 const STATUS_KEY = 'status';
+const MARKER_KEY = 'marker';
+const FAILED_KEY = 'failed';
+const LAST_TIMEOUT_KEY = 'lastTimeout';
+const RETRY_KEY = 'retry';
+const SAMPLES_KEY = 'samples';
+
+// The table object keeps the latest block lag samples only, so the storage value stays small.
+// Provisional, not measured: 100 samples are 5 times the 20 samples that the 95th percentile needs.
+const MAX_LAG_SAMPLES = 100;
 
 const [BACKEND_MAJOR, BACKEND_MINOR] = BACKEND_VERSION.split('.').map(Number);
 
-interface AlarmInputs {
-  readonly now: number;
-  readonly browsers: number;
-  readonly turnDeadlineMs: number | null;
-}
-
-/**
- * The alarm rule (architecture.md, *Chain reads*): with a connected browser, the next read is 2 s
- * later. With a pending turn deadline, the alarm is the earliest of that time and the turn deadline
- * plus the alarm margin. With nothing pending, no alarm.
- *
- * @param inputs - The current time, the number of connected browsers and the pending turn deadline.
- * @returns The alarm time in Unix milliseconds, or null for no alarm.
- */
-export const nextAlarmAt = ({ now, browsers, turnDeadlineMs }: AlarmInputs): number | null => {
-  const times: number[] = browsers > 0 ? [now + READ_INTERVAL_MS] : [];
-  // WIP not final: docs/specs/architecture.md Timeout scheduling, tracked in M4 — a passed turn deadline sets no alarm and sends no Timeout yet
-  if (turnDeadlineMs !== null && turnDeadlineMs + DEFAULT_ALARM_MARGIN_MS > now) {
-    times.push(turnDeadlineMs + DEFAULT_ALARM_MARGIN_MS);
-  }
-  // WIP end: docs/specs/architecture.md Timeout scheduling
-
-  return times.length === 0 ? null : Math.min(...times);
-};
+const maintainerFieldOf = (
+  copy: TableCopy | undefined,
+  lastTimeout: LastTimeout | undefined,
+  failed: FailedTimeouts | undefined
+): MaintainerField => ({
+  lastTimeout:
+    lastTimeout === undefined
+      ? null
+      : { roundId: lastTimeout.roundId.toString(), sentAt: lastTimeout.sentAt, state: lastTimeout.state },
+  timeoutFailing:
+    copy !== undefined && failed !== undefined && timeoutsStopped(failed, copy.roundId) ? { exitCode: failed.lastExitCode } : null
+});
 
 /**
  * The table object of one GameTable (architecture.md, *Table object*). Its name is the raw address of
- * the table. It keeps a copy of the table state, reads the chain at the times of *Chain reads* and
- * sends a state message to each browser of the table through a hibernatable WebSocket.
+ * the table. It keeps a copy of the table state, reads the chain at the times of *Chain reads*, sends
+ * a state message to each browser of the table through a hibernatable WebSocket, and sends each
+ * Timeout of the table through the wallet object (*Timeout scheduling*, *In-flight marker*).
  */
 export class TableObject extends DurableObject<Env> {
   private readonly api: TonApi;
   private readonly feePrices: FeePriceCache;
+  private maintainerAddress: Address | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -74,6 +79,15 @@ export class TableObject extends DurableObject<Env> {
     return name;
   }
 
+  // The address of the maintainer wallet. The key derivation runs one time for each instance.
+  private get maintainer(): Address {
+    if (this.maintainerAddress === null) {
+      this.maintainerAddress = maintainerWalletOf(this.env.MAINTAINER_SECRET_KEY).wallet.address;
+    }
+
+    return this.maintainerAddress;
+  }
+
   /** Accepts the WebSocket of a browser, sends the hello message, reads the chain and sends the state. */
   override async fetch(): Promise<Response> {
     const { 0: client, 1: server } = new WebSocketPair();
@@ -81,6 +95,7 @@ export class TableObject extends DurableObject<Env> {
     const hello: HelloMessage = { kind: 'hello', version: BACKEND_VERSION };
     server.send(JSON.stringify(hello));
     await this.refresh();
+    await this.scheduleAlarm();
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -94,12 +109,24 @@ export class TableObject extends DurableObject<Env> {
     // WIP not final: docs/specs/architecture.md Chain reads time 2, tracked in M4 — no search every 3 s for the relayed message yet
     void message;
     await this.refresh();
+    await this.scheduleAlarm();
     // WIP end: docs/specs/architecture.md Chain reads time 2
   }
 
-  /** Runs at the alarm time: one read of the chain. */
+  /**
+   * Runs at the alarm time. With an in-flight marker, the search or the re-check of the marker. Else
+   * the read for the connected browsers and the deadline check of *Timeout scheduling*. Only the alarm
+   * sends a Timeout, and workerd runs one alarm at a time, so two Timeouts never start together.
+   */
   override async alarm(): Promise<void> {
-    await this.refresh();
+    const marker = await this.ctx.storage.get<StoredMarker>(MARKER_KEY);
+    if (marker === undefined) {
+      await this.runSchedule();
+    } else {
+      await this.checkMarker(marker);
+    }
+
+    await this.scheduleAlarm();
   }
 
   /** A browser sends no message to the table object, so the table object ignores each message. */
@@ -107,20 +134,178 @@ export class TableObject extends DurableObject<Env> {
 
   /** Sets the alarm again for the browsers that stay. The closed WebSocket is no longer in `getWebSockets()`. */
   override async webSocketClose(): Promise<void> {
-    await this.scheduleAlarm(this.ctx.getWebSockets().length);
+    await this.scheduleAlarm();
   }
 
-  // Reads the chain, sends the state message to each browser and sets the alarm. A failed read sends
-  // nothing, and the alarm rule still applies with the stored copy.
-  private async refresh(): Promise<void> {
-    try {
-      const state = JSON.stringify(await this.read());
-      this.ctx.getWebSockets().forEach((socket) => socket.send(state));
-    } catch (error) {
-      console.error('The read of table %s failed: %o', this.address, error);
+  // The read for the connected browsers, and the deadline check when its time came.
+  private async runSchedule(): Promise<void> {
+    const now = nowMs();
+    const checkAt = await this.deadlineCheck();
+    const due = checkAt !== null && now >= checkAt;
+    if (!due && this.ctx.getWebSockets().length === 0) {
+      return;
     }
 
-    await this.scheduleAlarm(this.ctx.getWebSockets().length);
+    const blockTime = await this.alarmRead(now);
+    if (due) {
+      await this.timeoutStep(now, blockTime);
+    }
+  }
+
+  // *Timeout scheduling* steps 2 to 5. The read before this step gave the block time and the current
+  // round. A new round has a later turn deadline, so a changed round sends nothing.
+  private async timeoutStep(now: number, blockTime: number | null): Promise<void> {
+    const [copy, failed, samples] = await Promise.all([
+      this.ctx.storage.get<TableCopy>(COPY_KEY),
+      this.ctx.storage.get<FailedTimeouts>(FAILED_KEY),
+      this.ctx.storage.get<number[]>(SAMPLES_KEY)
+    ]);
+    if (copy === undefined || copy.turnDeadlineMs === null || timeoutsStopped(failed, copy.roundId)) {
+      return;
+    }
+
+    const deadlineMs = copy.turnDeadlineMs;
+    if (blockTime !== null && blockTime < deadlineMs) {
+      // The block time reaches the deadline about `deadlineMs - blockTime` later.
+      const at = now + deadlineMs - blockTime + alarmMarginMs(samples ?? []);
+      await this.ctx.storage.put<DeadlineRetry>(RETRY_KEY, { deadlineMs, at });
+
+      return;
+    }
+    if (blockTime === null || !(await this.sendTimeout(copy.roundId))) {
+      await this.ctx.storage.put<DeadlineRetry>(RETRY_KEY, { deadlineMs, at: now + SEARCH_INTERVAL_MS });
+    }
+  }
+
+  // *In-flight marker* steps 2 to 5: a search every 3 s until the re-check time, then the re-check.
+  private async checkMarker(marker: StoredMarker): Promise<void> {
+    const now = nowMs();
+    if (now >= marker.recheckAt) {
+      await this.recheck(marker, now);
+
+      return;
+    }
+    if (now < marker.searchAt) {
+      // The alarm came for the read of a connected browser.
+      if (this.ctx.getWebSockets().length > 0) {
+        await this.alarmRead(now);
+      }
+
+      return;
+    }
+
+    // A failed search keeps the marker: the next search or the re-check decides.
+    const found = await this.api.findTransactionByMessageHash(marker.hash).catch((error: unknown) => {
+      console.error('The search for the Timeout %s of table %s failed: %o', marker.hash, this.address, error);
+
+      return null;
+    });
+    if (found === null) {
+      await this.ctx.storage.put<StoredMarker>(MARKER_KEY, { ...marker, searchAt: Math.min(now + SEARCH_INTERVAL_MS, marker.recheckAt) });
+      if (this.ctx.getWebSockets().length > 0) {
+        await this.alarmRead(now);
+      }
+
+      return;
+    }
+
+    await this.confirm(marker);
+    // This read folds the Timeout. A failed Timeout adds to the count of *Failed Timeouts*.
+    await this.alarmRead(now);
+  }
+
+  private async recheck(marker: StoredMarker, now: number): Promise<void> {
+    const later: StoredMarker = { ...marker, searchAt: now + SEARCH_INTERVAL_MS };
+    if ((await this.alarmRead(now)) === null) {
+      await this.ctx.storage.put(MARKER_KEY, later);
+
+      return;
+    }
+
+    const [copy, failed] = await Promise.all([
+      this.ctx.storage.get<TableCopy>(COPY_KEY),
+      this.ctx.storage.get<FailedTimeouts>(FAILED_KEY)
+    ]);
+    if (copy === undefined || copy.roundId !== marker.roundId || timeoutsStopped(failed, copy.roundId)) {
+      await this.ctx.storage.delete(MARKER_KEY);
+
+      return;
+    }
+
+    let seqno: number;
+    try {
+      seqno = await this.api.getWalletSeqno(this.maintainer.toRawString());
+    } catch (error) {
+      console.error('The seqno read for the Timeout %s of table %s failed: %o', marker.hash, this.address, error);
+      await this.ctx.storage.put(MARKER_KEY, later);
+
+      return;
+    }
+    if (seqno > marker.seqno) {
+      // The message reached the chain. The next alarm runs *Timeout scheduling* again.
+      await this.confirm(marker);
+    } else if (!(await this.sendTimeout(marker.roundId))) {
+      await this.ctx.storage.put(MARKER_KEY, later);
+    }
+  }
+
+  // Removes the marker of a Timeout that reached the chain, and shows its last Timeout as confirmed.
+  private async confirm(marker: StoredMarker): Promise<void> {
+    const lastTimeout = await this.ctx.storage.get<LastTimeout>(LAST_TIMEOUT_KEY);
+    await this.ctx.storage.delete(MARKER_KEY);
+    if (lastTimeout !== undefined && lastTimeout.sentAt === marker.sentAt) {
+      await this.ctx.storage.put<LastTimeout>(LAST_TIMEOUT_KEY, { ...lastTimeout, state: 'confirmed' });
+    }
+  }
+
+  // Asks the wallet object to send a Timeout with the round id, and writes the in-flight marker.
+  // Returns false when the send failed.
+  private async sendTimeout(roundId: bigint): Promise<boolean> {
+    try {
+      const value = minTon('Timeout', feePricesOfMessage(await this.feePrices.get()));
+      // The generated type of a binding to a class of this Worker is `DurableObjectNamespace<undefined>`,
+      // so the class type comes from this cast.
+      const wallets = this.env.WALLET as unknown as DurableObjectNamespace<WalletObject>;
+      const sent = await wallets.getByName(WALLET_OBJECT_NAME).sendTimeout({ table: this.address, roundId, value });
+      const searchAt = Math.min(sent.sentAt + SEARCH_INTERVAL_MS, sent.expiresAt);
+      await this.ctx.storage.put<StoredMarker | LastTimeout>({
+        [MARKER_KEY]: { hash: sent.hash, roundId, seqno: sent.seqno, sentAt: sent.sentAt, recheckAt: sent.expiresAt, searchAt },
+        [LAST_TIMEOUT_KEY]: { roundId, sentAt: sent.sentAt, state: 'sent' }
+      });
+
+      return true;
+    } catch (error) {
+      console.error('The Timeout of round %s to table %s failed: %o', roundId.toString(), this.address, error);
+
+      return false;
+    }
+  }
+
+  // A read at an alarm. It also keeps one block lag sample (architecture.md, *Latency stats*).
+  private async alarmRead(now: number): Promise<number | null> {
+    const blockTime = await this.refresh();
+    if (blockTime !== null) {
+      const samples = (await this.ctx.storage.get<number[]>(SAMPLES_KEY)) ?? [];
+      await this.ctx.storage.put(SAMPLES_KEY, [...samples, now - blockTime].slice(-MAX_LAG_SAMPLES));
+    }
+
+    return blockTime;
+  }
+
+  // Reads the chain and sends the state message to each browser. Returns the block time, or null
+  // after a failed read. A failed read sends nothing.
+  private async refresh(): Promise<number | null> {
+    try {
+      const state = await this.read();
+      const text = JSON.stringify(state);
+      this.ctx.getWebSockets().forEach((socket) => socket.send(text));
+
+      return state.blockTime;
+    } catch (error) {
+      console.error('The read of table %s failed: %o', this.address, error);
+
+      return null;
+    }
   }
 
   private async read(): Promise<StateMessage> {
@@ -131,8 +316,12 @@ export class TableObject extends DurableObject<Env> {
 
     const [blockTime, feePrices] = await Promise.all([this.api.getBlockTime(), this.feePrices.get()]);
     // A later read can store a newer copy during the waits above. So the message takes the stored
-    // copy after the last wait, and a read that ends last never sends an older state.
-    const copy = await this.ctx.storage.get<TableCopy>(COPY_KEY);
+    // values after the last wait, and a read that ends last never sends an older state.
+    const [copy, lastTimeout, failed] = await Promise.all([
+      this.ctx.storage.get<TableCopy>(COPY_KEY),
+      this.ctx.storage.get<LastTimeout>(LAST_TIMEOUT_KEY),
+      this.ctx.storage.get<FailedTimeouts>(FAILED_KEY)
+    ]);
 
     return {
       kind: 'state',
@@ -140,9 +329,7 @@ export class TableObject extends DurableObject<Env> {
       tableStatus,
       blockTime,
       feePrices,
-      // WIP not final: docs/specs/architecture.md State message, tracked in M4 — no last Timeout and no state Timeout failing yet
-      maintainer: { lastTimeout: null, timeoutFailing: null }
-      // WIP end: docs/specs/architecture.md State message
+      maintainer: maintainerFieldOf(copy, lastTimeout, failed)
     };
   }
 
@@ -166,47 +353,72 @@ export class TableObject extends DurableObject<Env> {
     return status;
   }
 
-  // Reads the account of the table. When its last lt changed, folds the new transactions into the copy
-  // (architecture.md, *Chain reads*). At the first start, reads the copy from the getters. An
-  // out-of-date table gets only its upkeep values, from the upkeep getter.
+  // Reads the account of the table. When its last lt changed, reads the new transactions: it folds
+  // their events into the copy and finds the failed Timeouts (architecture.md, *Chain reads*). At the
+  // first start, reads the copy from the getters. An out-of-date table gets only its upkeep values,
+  // from the upkeep getter, and the table object reads no event of it.
   private async readCopy(status: 'ready' | 'outOfDate'): Promise<void> {
     const stored = await this.ctx.storage.get<TableCopy>(COPY_KEY);
-    const copy = stored === undefined ? await this.firstCopy(status) : await this.laterCopy(stored, status);
-    await this.storeNewer(copy);
+    if (stored === undefined) {
+      await this.storeNewer(status === 'ready' ? await readTableCopy(this.api, this.address) : await readUpkeepCopy(this.api, this.address), []);
+
+      return;
+    }
+
+    const { lastLt } = await this.api.getAccountState(this.address);
+    if (lastLt <= stored.lastLt) {
+      return;
+    }
+
+    const transactions = await this.api.getTransactions(this.address, stored.lastLt);
+    const copy =
+      status === 'ready' ? foldTransactions(stored, transactions.map(tableTransactionOf)) : await readUpkeepCopy(this.api, this.address);
+    await this.storeNewer(copy, failedTimeoutsOf(transactions, this.maintainer));
   }
 
   // Two reads can run at the same time: the object accepts a new call while a read waits for the TON
   // HTTP API. A read that ends last can hold an older copy. So the object stores a copy only when its
-  // last applied lt is higher than the lt of the stored copy. The object runs no other call between
-  // the get and the put, so the check and the put are one step.
-  private async storeNewer(copy: TableCopy): Promise<void> {
-    const stored = await this.ctx.storage.get<TableCopy>(COPY_KEY);
-    if (stored === undefined || copy.lastLt > stored.lastLt) {
-      await this.ctx.storage.put(COPY_KEY, copy);
-    }
-  }
-
-  private firstCopy(status: 'ready' | 'outOfDate'): Promise<TableCopy> {
-    return status === 'ready' ? readTableCopy(this.api, this.address) : readUpkeepCopy(this.api, this.address);
-  }
-
-  private async laterCopy(stored: TableCopy, status: 'ready' | 'outOfDate'): Promise<TableCopy> {
-    const { lastLt } = await this.api.getAccountState(this.address);
-    if (lastLt <= stored.lastLt) {
-      return stored;
-    }
-    if (status === 'outOfDate') {
-      return readUpkeepCopy(this.api, this.address);
+  // last applied lt is higher than the lt of the stored copy. With the copy, it counts each failed
+  // Timeout after the stored lt, so a failed Timeout counts one time only. The object runs no other
+  // call between the gets and the put, so the check and the put are one step.
+  private async storeNewer(copy: TableCopy, failures: readonly FailedTimeout[]): Promise<void> {
+    const [stored, failed] = await Promise.all([
+      this.ctx.storage.get<TableCopy>(COPY_KEY),
+      this.ctx.storage.get<FailedTimeouts>(FAILED_KEY)
+    ]);
+    if (stored !== undefined && copy.lastLt <= stored.lastLt) {
+      return;
     }
 
-    const transactions = await this.api.getTransactions(this.address, stored.lastLt);
-
-    return foldTransactions(stored, transactions.map(tableTransactionOf));
+    const found = failures.filter(({ lt }) => stored === undefined || lt > stored.lastLt);
+    await this.ctx.storage.put<TableCopy | FailedTimeouts>({
+      [COPY_KEY]: copy,
+      [FAILED_KEY]: countFailedTimeouts(failed, copy.roundId, found)
+    });
   }
 
-  private async scheduleAlarm(browsers: number): Promise<void> {
-    const copy = await this.ctx.storage.get<TableCopy>(COPY_KEY);
-    const alarm = nextAlarmAt({ now: nowMs(), browsers, turnDeadlineMs: copy === undefined ? null : copy.turnDeadlineMs });
+  // The deadline check time of the stored copy (*Timeout scheduling* step 1), or null.
+  private async deadlineCheck(): Promise<number | null> {
+    const [copy, failed, retry, samples] = await Promise.all([
+      this.ctx.storage.get<TableCopy>(COPY_KEY),
+      this.ctx.storage.get<FailedTimeouts>(FAILED_KEY),
+      this.ctx.storage.get<DeadlineRetry>(RETRY_KEY),
+      this.ctx.storage.get<number[]>(SAMPLES_KEY)
+    ]);
+
+    return copy === undefined
+      ? null
+      : deadlineCheckAt({
+          turnDeadlineMs: copy.turnDeadlineMs,
+          marginMs: alarmMarginMs(samples ?? []),
+          retry,
+          stopped: timeoutsStopped(failed, copy.roundId)
+        });
+  }
+
+  private async scheduleAlarm(): Promise<void> {
+    const [marker, checkAt] = await Promise.all([this.ctx.storage.get<StoredMarker>(MARKER_KEY), this.deadlineCheck()]);
+    const alarm = nextAlarmAt({ now: nowMs(), browsers: this.ctx.getWebSockets().length, deadlineCheckAt: checkAt, marker });
     if (alarm === null) {
       await this.ctx.storage.deleteAlarm();
     } else {

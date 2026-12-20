@@ -25,6 +25,12 @@ export interface TonTransaction {
   /** The block time of the transaction, in Unix milliseconds. */
   readonly nowMs: number;
   readonly inMessageHash: string | null;
+  /** The sender of the inbound message, or `null` for an external message. */
+  readonly inMessageSource: string | null;
+  /** The body of the inbound message as a base64 BOC, or `null` when the transaction has no inbound message. */
+  readonly inMessageBody: string | null;
+  /** The exit code of a failed transaction, or `null` when the transaction did not fail. */
+  readonly exitCode: number | null;
   /** The body of each external out message, as a base64 BOC. A contract event is such a message. */
   readonly events: readonly string[];
 }
@@ -56,7 +62,16 @@ interface RawTransaction {
   readonly hash: string;
   readonly lt: string;
   readonly now: number;
-  readonly in_msg: { readonly hash: string } | null;
+  readonly in_msg: {
+    readonly hash: string;
+    readonly source?: string | null;
+    readonly message_content?: { readonly body?: string | null };
+  } | null;
+  readonly description?: {
+    readonly aborted?: boolean;
+    readonly compute_ph?: { readonly success?: boolean; readonly exit_code?: number };
+    readonly action?: { readonly result_code?: number };
+  };
   readonly out_msgs: readonly {
     readonly created_lt: string;
     readonly destination: string | null;
@@ -69,11 +84,29 @@ const V3_SUFFIX = '/v3';
 // The most transactions that one read gets. toncenter allows up to 256 for each request.
 const TRANSACTION_PAGE = 256;
 
-const transactionOf = ({ hash, lt, now, in_msg: inMessage, out_msgs: outMessages }: RawTransaction): TonTransaction => ({
+// A failed transaction has the aborted flag. Its exit code comes from the compute phase, or from the
+// action phase when the compute phase succeeded.
+const exitCodeOf = (description: RawTransaction['description']): number | null => {
+  if (description === undefined || description.aborted !== true) {
+    return null;
+  }
+
+  const { compute_ph: compute, action } = description;
+  if (compute !== undefined && compute.success !== true && compute.exit_code !== undefined) {
+    return compute.exit_code;
+  }
+
+  return action === undefined || action.result_code === undefined ? null : action.result_code;
+};
+
+const transactionOf = ({ hash, lt, now, in_msg: inMessage, out_msgs: outMessages, description }: RawTransaction): TonTransaction => ({
   hash,
   lt: BigInt(lt),
   nowMs: now * 1000,
   inMessageHash: inMessage === null ? null : inMessage.hash,
+  inMessageSource: inMessage === null ? null : (inMessage.source ?? null),
+  inMessageBody: inMessage === null || inMessage.message_content === undefined ? null : (inMessage.message_content.body ?? null),
+  exitCode: exitCodeOf(description),
   // An external out message has no destination. The created lt gives the order of the sends.
   events: outMessages
     .filter(({ destination }) => destination === null)

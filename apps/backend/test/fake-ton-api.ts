@@ -24,6 +24,10 @@ export interface FakeTransaction {
   /** The block time of the transaction, in Unix milliseconds. */
   readonly nowMs: number;
   readonly inMessageHash: string | null;
+  /** The sender and the body (a base64 BOC) of the inbound message, when the test sets them. */
+  readonly inMessage?: { readonly source: string; readonly body: string };
+  /** The exit code of a failed transaction. A transaction with no exit code succeeded. */
+  readonly exitCode?: number;
   /** The body of each external out message (each event) as a base64 BOC. */
   readonly events?: readonly string[];
 }
@@ -78,7 +82,18 @@ const transactionJson = (transaction: FakeTransaction): Record<string, unknown> 
   hash: transaction.hash,
   lt: transaction.lt.toString(),
   now: Math.floor(transaction.nowMs / 1000),
-  in_msg: transaction.inMessageHash === null ? null : { hash: transaction.inMessageHash },
+  in_msg:
+    transaction.inMessageHash === null
+      ? null
+      : {
+          hash: transaction.inMessageHash,
+          source: transaction.inMessage === undefined ? null : transaction.inMessage.source,
+          message_content: { body: transaction.inMessage === undefined ? null : transaction.inMessage.body }
+        },
+  description: {
+    aborted: transaction.exitCode !== undefined,
+    compute_ph: { success: transaction.exitCode === undefined, exit_code: transaction.exitCode ?? 0 }
+  },
   out_msgs: (transaction.events ?? []).map((body, index) => ({
     created_lt: (transaction.lt + BigInt(index) + 1n).toString(),
     destination: null,
@@ -112,6 +127,17 @@ export class FakeTonApi {
   private seqnoReadsToHold = 0;
   // The held paths: the next request to each path waits for its release (see `holdNextRequest`).
   private readonly holds = new Map<string, Promise<void>>();
+  // The paths whose next request answers 500 (see `failNextRequest`).
+  private readonly failures = new Set<string>();
+
+  /**
+   * Answers the next request to a path with the status 500.
+   *
+   * @param path - The path, for example `/api/v3/transactionsByMessage`.
+   */
+  failNextRequest(path: string): void {
+    this.failures.add(path);
+  }
 
   /**
    * Holds the answer of the next request to a path until the test calls the returned function. The
@@ -176,7 +202,7 @@ export class FakeTonApi {
   }
 
   // Counts the request and logs it with `address`, else with the address of its query. Returns a 401
-  // response when the request has no test API key.
+  // response when the request has no test API key, and a 500 response when the test failed its path.
   private refuseWithoutKey(request: { readonly url: string; readonly headers: Headers }, address: string | null = null): Response | null {
     this.requestCount += 1;
     if (request.headers.get('X-API-Key') !== FAKE_API_KEY) {
@@ -185,6 +211,9 @@ export class FakeTonApi {
 
     const { pathname, searchParams } = new URL(request.url);
     this.requests.push({ path: pathname, address: address ?? searchParams.get('address') ?? searchParams.get('account') });
+    if (this.failures.delete(pathname)) {
+      return HttpResponse.json({ ok: false, error: 'the fake fails this request' }, { status: 500 });
+    }
 
     return null;
   }

@@ -1,6 +1,7 @@
 import { nowMs } from './clock';
 import { readFeePrices } from './reads';
 import type { FeePricesMessage } from '@stdg/backend-api';
+import type { FeePrices } from '@stdg/contracts-ts/src/fees';
 import type { TonApi } from './ton-api';
 
 /** The fee prices are read at most one time each 60 s (architecture.md, *State message*). */
@@ -48,3 +49,14 @@ export class FeePriceCache {
     return prices;
   }
 }
+
+/**
+ * Gives the fee prices of a state message as numbers, for `minTon` of `@stdg/contracts-ts`.
+ *
+ * @param message - The fee prices, each value as decimal text.
+ * @returns The same fee prices as bigints.
+ */
+export const feePricesOfMessage = ({ gas, forward }: FeePricesMessage): FeePrices => ({
+  gas: { flatGasLimit: BigInt(gas.flatGasLimit), flatGasPrice: BigInt(gas.flatGasPrice), gasPrice: BigInt(gas.gasPrice) },
+  forward: { lumpPrice: BigInt(forward.lumpPrice), bitPrice: BigInt(forward.bitPrice), cellPrice: BigInt(forward.cellPrice) }
+});

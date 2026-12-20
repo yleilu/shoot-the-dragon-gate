@@ -35,6 +35,8 @@ export interface TonTransaction {
   readonly exitCode: number | null;
   /** The body of each external out message, as a base64 BOC. A contract event is such a message. */
   readonly events: readonly string[];
+  /** Each internal out message: its destination and its body as a base64 BOC. */
+  readonly outMessages: readonly { readonly destination: string; readonly body: string }[];
 }
 
 export interface GetMethodResult {
@@ -114,7 +116,8 @@ const transactionOf = ({ hash, lt, now, in_msg: inMessage, out_msgs: outMessages
     .filter(({ destination }) => destination === null)
     .map(({ created_lt: createdLt, message_content: { body } }) => ({ createdLt: BigInt(createdLt), body }))
     .sort((a, b) => (a.createdLt < b.createdLt ? -1 : a.createdLt > b.createdLt ? 1 : 0))
-    .map(({ body }) => body)
+    .map(({ body }) => body),
+  outMessages: outMessages.flatMap(({ destination, message_content: { body } }) => (destination === null ? [] : [{ destination, body }]))
 });
 
 /** Reads the chain through toncenter. Each method throws `TonApiError` on a failed request. */
@@ -282,9 +285,24 @@ export class TonApi {
 
   /** Reads the seqno of a wallet. */
   async getWalletSeqno(address: string): Promise<number> {
-    const { seqno } = await this.get<{ seqno: number | null }>('/walletInformation', { address, use_v2: 'false' });
+    const { seqno } = await this.getWalletInformation(address);
 
-    return seqno ?? 0;
+    return seqno;
+  }
+
+  /**
+   * Reads the seqno and the TON balance of a wallet with one request.
+   *
+   * @param address - The wallet address.
+   * @returns The seqno (0 for a wallet with no seqno yet) and the TON balance.
+   */
+  async getWalletInformation(address: string): Promise<{ readonly seqno: number; readonly balance: bigint }> {
+    const { seqno, balance } = await this.get<{ seqno: number | null; balance: string | null }>('/walletInformation', {
+      address,
+      use_v2: 'false'
+    });
+
+    return { seqno: seqno ?? 0, balance: BigInt(balance ?? '0') };
   }
 
   /**

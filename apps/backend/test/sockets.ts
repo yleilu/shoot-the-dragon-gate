@@ -9,6 +9,8 @@ export interface ClientSocket {
   readonly next: () => Promise<unknown>;
   readonly closed: Promise<{ readonly code: number; readonly reason: string }>;
   readonly close: () => void;
+  /** Sends a message as JSON. */
+  readonly send: (message: unknown) => void;
 }
 
 const openSockets: ClientSocket[] = [];
@@ -45,7 +47,8 @@ export const openSocket = async (path: string): Promise<ClientSocket> => {
     next: () =>
       received.length > 0 ? Promise.resolve(received.shift()) : new Promise((resolve) => waiting.push(resolve)),
     closed,
-    close: () => socket.close(1000, 'test end')
+    close: () => socket.close(1000, 'test end'),
+    send: (message) => socket.send(JSON.stringify(message))
   };
   openSockets.push(client);
 

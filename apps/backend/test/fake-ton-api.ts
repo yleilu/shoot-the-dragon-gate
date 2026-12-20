@@ -35,6 +35,8 @@ export interface FakeTransaction {
   readonly exitCode?: number;
   /** The body of each external out message (each event) as a base64 BOC. */
   readonly events?: readonly string[];
+  /** Each internal out message: its raw destination and its body as a base64 BOC. */
+  readonly outMessages?: readonly { readonly destination: string; readonly body: string }[];
 }
 
 /** One request to the fake: its path and the account address that it names, or null. */
@@ -103,9 +105,12 @@ const transactionJson = (transaction: FakeTransaction): Record<string, unknown> 
     aborted: transaction.exitCode !== undefined,
     compute_ph: { success: transaction.exitCode === undefined, exit_code: transaction.exitCode ?? 0 }
   },
-  out_msgs: (transaction.events ?? []).map((body, index) => ({
+  out_msgs: [
+    ...(transaction.events ?? []).map((body) => ({ destination: null, body })),
+    ...(transaction.outMessages ?? [])
+  ].map(({ destination, body }, index) => ({
     created_lt: (transaction.lt + BigInt(index) + 1n).toString(),
-    destination: null,
+    destination,
     message_content: { body }
   }))
 });
@@ -131,6 +136,8 @@ export class FakeTonApi {
   readonly sentBocs: string[] = [];
   /** When true, the send of a BOC answers 500 and keeps no BOC. */
   failSends = false;
+  /** The addresses whose requests answer 500 while they are in the set. */
+  readonly failingAddresses = new Set<string>();
   // The wallet seqno reads that wait for each other, and the count that releases them (see `releaseSeqnoReadsTogether`).
   private readonly heldSeqnoReads: (() => void)[] = [];
   private seqnoReadsToHold = 0;
@@ -222,8 +229,9 @@ export class FakeTonApi {
     }
 
     const { pathname, searchParams } = new URL(request.url);
-    this.requests.push({ path: pathname, address: address ?? searchParams.get('address') ?? searchParams.get('account') });
-    if (this.failures.delete(pathname)) {
+    const named = address ?? searchParams.get('address') ?? searchParams.get('account');
+    this.requests.push({ path: pathname, address: named });
+    if (this.failures.delete(pathname) || (named !== null && this.failingAddresses.has(named))) {
       return HttpResponse.json({ ok: false, error: 'the fake fails this request' }, { status: 500 });
     }
 
@@ -347,7 +355,9 @@ export class FakeTonApi {
         const address = new URL(request.url).searchParams.get('address') ?? '';
         await this.seqnoReadTurn();
 
-        return this.refuseWithoutKey(request) ?? HttpResponse.json({ status: 'active', seqno: this.seqnos.get(address) ?? 0 });
+        const balance = (this.accounts.get(address)?.balance ?? 0n).toString();
+
+        return this.refuseWithoutKey(request) ?? HttpResponse.json({ status: 'active', balance, seqno: this.seqnos.get(address) ?? 0 });
       }),
       http.get(`${V3}/jetton/wallets`, ({ request }) => {
         const address = new URL(request.url).searchParams.get('address') ?? '';

@@ -2,11 +2,12 @@
 import './window';
 import { Address } from '@ton/core';
 import type { HelloMessage, RelayResponse, StateMessage } from '@stdg/backend-api';
+import { CONSOLE_OBJECT_NAME } from './console-object';
 import { LobbyTableCache } from './lobby-tables';
 import { isNotReady, readFeePrices, readTableVersion } from './reads';
 import { relayBoc } from './relay';
 import { TonApiError, tonApiOf } from './ton-api';
-import type { KnownOpenTables } from './lobby-tables';
+import type { ConsoleObject } from './console-object';
 import type { RelayDeps } from './relay';
 import type { TableObject } from './table-object';
 import type { TonApi } from './ton-api';
@@ -21,13 +22,8 @@ const NOT_READY_CLOSE = { code: 4000, reason: 'notReady' } as const;
 /** The close code and reason of a table WebSocket when the Worker cannot read the table, for example after a 429. */
 const READ_FAILED_CLOSE = { code: 4001, reason: 'readFailed' } as const;
 const HELLO: HelloMessage = { kind: 'hello', version: BACKEND_VERSION };
-const CONSOLE_OBJECT_NAME = 'console';
 const TABLE_PATH = /^\/tables\/([^/]+)$/;
 const RELAY_PATH = '/relay';
-
-// WIP not final: docs/specs/architecture.md Player message relay step 5, tracked in M4 — no known TableOpened events before the console object
-const NO_KNOWN_OPEN_TABLES: KnownOpenTables = { has: async () => false };
-// WIP end: docs/specs/architecture.md Player message relay step 5
 
 // The caches of the relay live as long as the isolate. A new isolate checks each target and each
 // wallet again, with the same result.
@@ -88,6 +84,11 @@ const tableSocket = async (request: Request, env: Env, addressText: string): Pro
   return env.TABLES.getByName(address).fetch(request);
 };
 
+// The generated type of a binding to a class of this Worker is `DurableObjectNamespace<undefined>`, so
+// the class type comes from this cast.
+const consoleOf = (env: Env): DurableObjectStub<ConsoleObject> =>
+  (env.CONSOLE as unknown as DurableObjectNamespace<ConsoleObject>).getByName(CONSOLE_OBJECT_NAME);
+
 const relayDepsOf = (env: Env): RelayDeps => {
   const lobby = Address.parse(env.LOBBY_ADDRESS);
   if (relayCaches === null) {
@@ -99,7 +100,8 @@ const relayDepsOf = (env: Env): RelayDeps => {
     api: tonApiOf(env),
     lobby,
     jettonMaster: Address.parse(env.JETTON_MASTER_ADDRESS),
-    knownOpenTables: NO_KNOWN_OPEN_TABLES,
+    // The console object knows each open table of the lobby with no TON request (architecture.md, *Player message relay*).
+    knownOpenTables: { has: (address) => consoleOf(env).isKnownOpenTable(address) },
     // The generated type of a binding to a class of this Worker is `DurableObjectNamespace<undefined>`,
     // so the class type comes from this cast.
     tables: env.TABLES as unknown as DurableObjectNamespace<TableObject>
@@ -149,6 +151,6 @@ export default {
       return tableSocket(request, env, tableMatch[1] ?? '');
     }
 
-    return env.CONSOLE.getByName(CONSOLE_OBJECT_NAME).fetch(request);
+    return consoleOf(env).fetch(request);
   }
 } satisfies ExportedHandler<Env>;

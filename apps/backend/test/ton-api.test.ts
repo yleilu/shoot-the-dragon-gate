@@ -44,7 +44,8 @@ describe('TON HTTP API client', () => {
       inMessageSource: null,
       inMessageBody: null,
       exitCode: 1100,
-      events: []
+      events: [],
+      outMessages: []
     });
     expect(await api.findTraceTransaction('ext9', TABLE)).toBeNull();
     expect(fake.requests.map(({ path }) => path)).toEqual(['/api/v3/traces', '/api/v3/traces', '/api/v3/traces']);
@@ -98,6 +99,23 @@ describe('TON HTTP API client', () => {
     expect((await api.getTransactions(ACCOUNT, 0n)).map(({ events }) => events)).toEqual([['first', 'second', 'third']]);
   });
 
+  test('architecture#4 the client gives each internal out message of a transaction with its destination, and no event in that list', async () => {
+    const fake = useFakeTonApi();
+    fake.transactions.push({
+      account: ACCOUNT,
+      hash: 'h1',
+      lt: 1n,
+      nowMs: 0,
+      inMessageHash: null,
+      events: ['ZXZlbnQx'],
+      outMessages: [{ destination: '0:AB', body: 'cmVwbHk=' }]
+    });
+    const [transaction] = await tonApiWith(FAKE_API_KEY).getTransactions(ACCOUNT, 0n);
+
+    expect(transaction?.outMessages).toEqual([{ destination: '0:AB', body: 'cmVwbHk=' }]);
+    expect(transaction?.events).toEqual(['ZXZlbnQx']);
+  });
+
   test('architecture#4 the client reads an account with no state as uninit', async () => {
     useFakeTonApi();
 
@@ -127,6 +145,8 @@ describe('TON HTTP API client', () => {
     });
     expect(await api.getConfigParam(21)).toMatch(/^te6/);
     expect(await api.getWalletSeqno(ACCOUNT)).toBe(7);
+    fake.accounts.set(ACCOUNT, { status: 'active', balance: 900n, code: null, data: null });
+    expect(await api.getWalletInformation(ACCOUNT)).toEqual({ seqno: 7, balance: 900n });
     expect(await api.getJettonBalance(ACCOUNT)).toBe(1_000n);
     expect(await api.sendBoc('Ym9j')).toBe('fake-hash-1');
     expect(fake.sentBocs).toEqual(['Ym9j']);

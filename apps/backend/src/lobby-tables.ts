@@ -92,3 +92,36 @@ export class LobbyTableCache {
     return 'checked';
   }
 }
+
+/**
+ * Reads the lobby table list with the getters only (contracts/lobby.md, *Table list*): each index below
+ * `get_next_table_index()` whose table gives an address from `get_table_wallet()`.
+ *
+ * @param api - The TON HTTP API client.
+ * @param lobby - The GameLobby address.
+ * @returns The raw address of each open table, in the order of the indexes. A failed request to the TON HTTP API throws `TonApiError`.
+ */
+export const readLobbyTableList = async (api: TonApi, lobby: Address): Promise<string[]> => {
+  const contract = GameLobby.fromAddress(lobby);
+  const provider = getterProvider(api, lobby.toRawString());
+  const next = await contract.getNextTableIndex(provider);
+  const open: string[] = [];
+  for (let index = 0n; index < next; index += 1n) {
+    const table = await contract.getTableAddress(provider, index);
+    // A table with no account, no code or no table wallet is not an open table.
+    const wallet = await GameTable.fromAddress(table)
+      .getTableWallet(getterProvider(api, table.toRawString()))
+      .catch((error: unknown) => {
+        if (error instanceof TonApiError) {
+          throw error;
+        }
+
+        return null;
+      });
+    if (wallet !== null) {
+      open.push(table.toRawString());
+    }
+  }
+
+  return open;
+};

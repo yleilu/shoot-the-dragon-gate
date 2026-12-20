@@ -4,13 +4,13 @@ import { RelayedSearch } from './chain-search';
 import { nowMs } from './clock';
 import { FeePriceCache, feePricesOfMessage } from './fee-prices';
 import { alarmMarginMs } from './latency';
-import { COPY_KEY, FAILED_KEY, LAST_TIMEOUT_KEY, RETRY_KEY, TableReader } from './table-reader';
+import { COPY_KEY, FAILED_KEY, LAST_TIMEOUT_KEY, maintainerFieldOf, RETRY_KEY, TableReader } from './table-reader';
 import { deadlineCheckAt, nextAlarmAt, READ_INTERVAL_MS, SEARCH_INTERVAL_MS, timeoutsStopped } from './timeout-schedule';
 import { tonApiOf } from './ton-api';
 import { BACKEND_VERSION } from './version';
 import { maintainerWalletOf, WALLET_OBJECT_NAME } from './wallet-object';
 import type { Address } from '@ton/core';
-import type { HelloMessage } from '@stdg/backend-api';
+import type { HelloMessage, LastTimeoutMessage } from '@stdg/backend-api';
 import type { RelayedMessage } from './chain-search';
 import type { TableCopy } from './table-fold';
 import type { DeadlineRetry, FailedTimeouts, LastTimeout, StoredMarker } from './timeout-schedule';
@@ -153,6 +153,13 @@ export class TableObject extends DurableObject<Env> {
     if (readAt === undefined || now - readAt >= READ_INTERVAL_MS) {
       await read();
     }
+  }
+
+  /** The last Timeout to this table, from the storage, with no request to the chain. */
+  async lastTimeout(): Promise<LastTimeoutMessage | null> {
+    const lastTimeout = await this.ctx.storage.get<LastTimeout>(LAST_TIMEOUT_KEY);
+
+    return maintainerFieldOf(undefined, lastTimeout, undefined).lastTimeout;
   }
 
   /** A browser sends no message to the table object, so the table object ignores each message. */

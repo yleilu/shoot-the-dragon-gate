@@ -154,4 +154,50 @@ describe('backend API schema', () => {
     expect([bounced(9), bounced(null)].map(valid)).toEqual([true, true]);
     expect(valid({ kind: 'refused', queryId: '7', exitCode: null })).toBe(false);
   });
+  test('versioning#2 each variant of a union message passes the schema, and a variant with a missing field fails', () => {
+    const variants: Readonly<Record<string, readonly Record<string, unknown>[]>> = {
+      OpenResultMessage: [
+        { kind: 'refused', queryId: '1', exitCode: 9 },
+        { kind: 'bounced', queryId: '2', exitCode: 9 },
+        { kind: 'bounced', queryId: '2', exitCode: null },
+        { kind: 'opened', queryId: '3', table: TABLE },
+        { kind: 'accepted', queryId: '4', openedAt: 1_766_300_000_000 }
+      ],
+      RelayResponse: [
+        { ok: true, hash: 'abc' },
+        { ok: false, error: 'refused' }
+      ]
+    };
+
+    Object.entries(variants).forEach(([name, list]) => {
+      list.forEach((variant) => {
+        expect({ name, variant, valid: validatorOf(name)(variant) }).toEqual({ name, variant, valid: true });
+        Object.keys(variant).forEach((field) => {
+          expect({ name, variant, field, valid: validatorOf(name)(withoutField(variant, field)) }).toEqual({
+            name,
+            variant,
+            field,
+            valid: false
+          });
+        });
+      });
+    });
+  });
+
+  test('versioning#2 a nested inline object with a missing field fails the schema', () => {
+    const cases: readonly (readonly [string, Record<string, unknown>, (value: Record<string, unknown>) => Record<string, unknown>])[] = [
+      ...Object.keys(feePrices.gas).map((field) => ['FeePricesMessage', feePrices, (v: Record<string, unknown>) => ({ ...v, gas: withoutField(v.gas as Record<string, unknown>, field) })] as const),
+      ...Object.keys(feePrices.forward).map((field) => ['FeePricesMessage', feePrices, (v: Record<string, unknown>) => ({ ...v, forward: withoutField(v.forward as Record<string, unknown>, field) })] as const),
+      ['TableStateMessage', table, (v) => ({ ...v, balances: [{ player: PLAYER }] })],
+      ['TableStateMessage', table, (v) => ({ ...v, balances: [{ balance: '1' }] })],
+      ['MaintainerField', maintainer, (v) => ({ ...v, timeoutFailing: {} })],
+      ['MaintainerStatusMessage', maintainerStatus, (v) => ({ ...v, lastTimeout: { timeout: lastTimeout } })],
+      ['MaintainerStatusMessage', maintainerStatus, (v) => ({ ...v, lastTimeout: { table: TABLE } })]
+    ];
+
+    cases.forEach(([name, fixture, broken], index) => {
+      expect({ index, name, valid: validatorOf(name)(fixture) }).toEqual({ index, name, valid: true });
+      expect({ index, name, valid: validatorOf(name)(broken(fixture)) }).toEqual({ index, name, valid: false });
+    });
+  });
 });

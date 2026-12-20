@@ -225,6 +225,25 @@ describe('TON HTTP API client', () => {
     expect(fake.requests.map(({ path }) => path)).toEqual([BLOCK_TIME_PATH, BLOCK_TIME_PATH]);
   });
 
+  test('architecture#4 the client cancels the body of the first 429 answer before it sends the request again', async () => {
+    const fake = useFakeTonApi();
+    const events: string[] = [];
+    let calls = 0;
+    const rateLimitedFirst: typeof fetch = async (...args) => {
+      calls += 1;
+      if (calls > 1) {
+        events.push('second request');
+        return fetch(...args);
+      }
+      const body = new ReadableStream<Uint8Array>({ cancel: () => void events.push('body cancelled') });
+      return new Response(body, { status: 429 });
+    };
+    const api = new TonApi({ baseUrl: BASE_URL, apiKey: FAKE_API_KEY, fetch: rateLimitedFirst });
+
+    expect(await api.getBlockTime()).toBe(fake.blockTimeMs);
+    expect(events).toEqual(['body cancelled', 'second request']);
+  });
+
   test('architecture#4 the client throws a TonApiError with status 429 after two 429 answers, and sends no third request', async () => {
     const fake = useFakeTonApi();
     fake.rateLimitNext(BLOCK_TIME_PATH, 2);

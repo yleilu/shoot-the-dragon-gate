@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 // The key `ty_idx`, and each key that ends in `_ty_idx`, holds a type index, or a list of them.
@@ -40,6 +41,7 @@ export interface VersionFile {
 
 const VERSION = /^([0-9]+)\.([0-9]+)\.([0-9]+)$/;
 const UPKEEP_KEY = 'upkeep';
+const SCHEMA_PATH = fileURLToPath(new URL('../../backend-api/schema.json', import.meta.url));
 
 const sortKeys = (value: unknown): unknown => {
   if (Array.isArray(value)) {
@@ -156,15 +158,28 @@ export const upkeepLayout = (abi: VersionAbi): unknown => {
 };
 
 /**
+ * Hashes the backend API schema (`versioning.md` *Backend API schema*).
+ *
+ * @param schemaText - The text of `packages/backend-api/schema.json`.
+ * @returns The SHA-256 of the canonical JSON of the schema: sorted keys, no white space.
+ */
+export const backendApiHash = (schemaText: string): string => abiHash(JSON.parse(schemaText));
+
+/**
  * Computes each hash that `version.json` stores.
  *
  * @param abis - The ABI of each production contract.
- * @returns The hash of each ABI, and the hash of the upkeep layout.
+ * @param schemaText - The text of the backend API schema.
+ * @returns The hash of each ABI, the hash of the upkeep layout and the hash of the backend API schema.
  */
-export const computeHashes = (abis: { readonly GameLobby: VersionAbi; readonly GameTable: VersionAbi }): Record<string, string> => ({
+export const computeHashes = (
+  abis: { readonly GameLobby: VersionAbi; readonly GameTable: VersionAbi },
+  schemaText: string
+): Record<string, string> => ({
   GameLobby: abiHash(abis.GameLobby),
   GameTable: abiHash(abis.GameTable),
-  [UPKEEP_KEY]: abiHash(upkeepLayout(abis.GameTable))
+  [UPKEEP_KEY]: abiHash(upkeepLayout(abis.GameTable)),
+  backend: backendApiHash(schemaText)
 });
 
 const parse = (version: string): readonly [number, number] | null => {
@@ -276,12 +291,13 @@ if (import.meta.main) {
     }
   }
 
-  // WIP not final: docs/specs/versioning.md CI check, tracked in M4 — no backend API schema yet, so CI computes no backend API hash
-  const computed = computeHashes({
-    GameLobby: readJson<VersionAbi>(join(dir, 'GameLobby.json')),
-    GameTable: readJson<VersionAbi>(join(dir, 'GameTable.json'))
-  });
-  // WIP end: docs/specs/versioning.md CI check
+  const computed = computeHashes(
+    {
+      GameLobby: readJson<VersionAbi>(join(dir, 'GameLobby.json')),
+      GameTable: readJson<VersionAbi>(join(dir, 'GameTable.json'))
+    },
+    readFileSync(SCHEMA_PATH, 'utf8')
+  );
 
   if (values.print) {
     console.log(JSON.stringify(computed));

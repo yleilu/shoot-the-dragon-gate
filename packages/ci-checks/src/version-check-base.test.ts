@@ -12,9 +12,10 @@ const script = fileURLToPath(new URL('./version-check.ts', import.meta.url));
 const fixtures = fileURLToPath(new URL('../fixtures/version', import.meta.url));
 const readAbi = (file: string): VersionAbi => JSON.parse(readFileSync(join(fixtures, file), 'utf8')) as VersionAbi;
 
-const baseHashes = computeHashes({ GameLobby: readAbi('base/GameLobby.json'), GameTable: readAbi('base/GameTable.json') });
+const schemaText = readFileSync(fileURLToPath(new URL('../../backend-api/schema.json', import.meta.url)), 'utf8');
+const baseHashes = computeHashes({ GameLobby: readAbi('base/GameLobby.json'), GameTable: readAbi('base/GameTable.json') }, schemaText);
 const hashesOf = (tableFile: string): Record<string, string> =>
-  computeHashes({ GameLobby: readAbi('base/GameLobby.json'), GameTable: readAbi(tableFile) });
+  computeHashes({ GameLobby: readAbi('base/GameLobby.json'), GameTable: readAbi(tableFile) }, schemaText);
 const changedHashes = hashesOf('GameTable-extra-getter.json');
 
 // The global git config can sign commits or run hooks. The fixture repo ignores it.

@@ -209,6 +209,8 @@ export class TonApi {
     if (response.status === RATE_LIMITED) {
       // toncenter counts its limit in 1 s windows. The second try waits for the next window. A second
       // POST /message with the same BOC is safe: the chain accepts one message for each seqno.
+      // The first body is never read, so the client cancels it to free the connection.
+      await response.body?.cancel();
       await scheduler.wait(RATE_LIMIT_WAIT_MS);
       if (this.budget !== null) {
         this.budget.take(false);

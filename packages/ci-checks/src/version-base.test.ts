@@ -13,8 +13,12 @@ const checkScript = fileURLToPath(new URL('./version-check.ts', import.meta.url)
 const fixtures = fileURLToPath(new URL('../fixtures/version', import.meta.url));
 const readAbi = (file: string): VersionAbi => JSON.parse(readFileSync(join(fixtures, file), 'utf8')) as VersionAbi;
 
-const baseHashes = computeHashes({ GameLobby: readAbi('base/GameLobby.json'), GameTable: readAbi('base/GameTable.json') });
-const changedHashes = computeHashes({ GameLobby: readAbi('base/GameLobby.json'), GameTable: readAbi('GameTable-extra-getter.json') });
+const schemaText = readFileSync(fileURLToPath(new URL('../../backend-api/schema.json', import.meta.url)), 'utf8');
+const baseHashes = computeHashes({ GameLobby: readAbi('base/GameLobby.json'), GameTable: readAbi('base/GameTable.json') }, schemaText);
+const changedHashes = computeHashes(
+  { GameLobby: readAbi('base/GameLobby.json'), GameTable: readAbi('GameTable-extra-getter.json') },
+  schemaText
+);
 
 // A commit that no fixture repo holds, as after a force push removes the commit before the push.
 const ABSENT = '0123456789abcdef0123456789abcdef01234567';

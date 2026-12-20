@@ -78,4 +78,27 @@ describe('TON HTTP API client', () => {
     expect(error).toBeInstanceOf(TonApiError);
     expect(error).toMatchObject({ status: 401 });
   });
+
+  test('architecture#4 the client calls its fetch with no receiver, as the bare global fetch of workerd needs', async () => {
+    const fake = useFakeTonApi();
+    // The global fetch of workerd throws 'Illegal invocation' when it runs with a receiver other than globalThis.
+    function receiverCheckedFetch(this: unknown, ...args: Parameters<typeof fetch>): Promise<Response> {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError('Illegal invocation');
+      }
+
+      return fetch(...args);
+    }
+
+    expect(await new TonApi({ baseUrl: BASE_URL, apiKey: FAKE_API_KEY, fetch: receiverCheckedFetch }).getBlockTime()).toBe(
+      fake.blockTimeMs
+    );
+  });
+
+  test('architecture#4 the client refuses a base URL that does not end in /v3', () => {
+    const create = (baseUrl: string): TonApi => new TonApi({ baseUrl, apiKey: FAKE_API_KEY, fetch });
+
+    expect(() => create('https://toncenter.test/api/v2')).toThrow('The TON API URL must end in /v3: https://toncenter.test/api/v2');
+    expect(create(`${BASE_URL}/`)).toBeInstanceOf(TonApi);
+  });
 });

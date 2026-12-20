@@ -55,6 +55,8 @@ interface RawTransaction {
   readonly in_msg: { readonly hash: string } | null;
 }
 
+const V3_SUFFIX = '/v3';
+
 // The most transactions that one read gets. toncenter allows up to 256 for each request.
 const TRANSACTION_PAGE = 256;
 
@@ -73,14 +75,19 @@ export class TonApi {
   private readonly fetch: typeof fetch;
 
   /**
-   * @param options - `baseUrl`: the base URL of API v3. `apiKey`: the toncenter API key.
-   *   `fetch`: the fetch function for each request.
+   * @param options - `baseUrl`: the base URL of API v3. It must end in `/v3`, else the constructor
+   *   throws. `apiKey`: the toncenter API key. `fetch`: the fetch function for each request.
    */
   constructor(options: TonApiOptions) {
     this.v3 = options.baseUrl.replace(/\/+$/, '');
-    this.v2 = this.v3.replace(/\/v3$/, '/v2');
+    if (!this.v3.endsWith(V3_SUFFIX)) {
+      throw new Error(`The TON API URL must end in ${V3_SUFFIX}: ${options.baseUrl}`);
+    }
+
+    this.v2 = `${this.v3.slice(0, -V3_SUFFIX.length)}/v2`;
     this.apiKey = options.apiKey;
-    this.fetch = options.fetch;
+    // The global fetch of workerd throws 'Illegal invocation' with a receiver other than globalThis.
+    this.fetch = options.fetch.bind(globalThis);
   }
 
   private async request<T>(url: string, init: RequestInit = {}): Promise<T> {
@@ -242,3 +249,11 @@ export class TonApi {
     return wallet === undefined ? 0n : BigInt(wallet.balance);
   }
 }
+
+/**
+ * Builds the TON HTTP API client from the bindings of the Worker.
+ *
+ * @param env - The bindings: `TON_API_URL` and `TONCENTER_API_KEY`.
+ * @returns The client. It sends each request through the global fetch.
+ */
+export const tonApiOf = (env: Env): TonApi => new TonApi({ baseUrl: env.TON_API_URL, apiKey: env.TONCENTER_API_KEY, fetch });

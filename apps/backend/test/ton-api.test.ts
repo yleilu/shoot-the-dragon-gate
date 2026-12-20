@@ -3,6 +3,7 @@ import { TonApi, TonApiError } from '../src/ton-api';
 import { FAKE_API_KEY, useFakeTonApi } from './fake-ton-api';
 
 const BASE_URL = 'https://toncenter.test/api/v3';
+const BLOCK_TIME_PATH = '/api/v3/masterchainInfo';
 const ACCOUNT = '0:1111111111111111111111111111111111111111111111111111111111111111';
 
 const tonApiWith = (apiKey: string): TonApi => new TonApi({ baseUrl: BASE_URL, apiKey, fetch: (...args) => fetch(...args) });
@@ -214,5 +215,32 @@ describe('TON HTTP API client', () => {
 
     expect(() => create('https://toncenter.test/api/v2')).toThrow('The TON API URL must end in /v3: https://toncenter.test/api/v2');
     expect(create(`${BASE_URL}/`)).toBeInstanceOf(TonApi);
+  });
+
+  test('architecture#4 the client sends a request again after one 429 answer and gives the result of the second answer', async () => {
+    const fake = useFakeTonApi();
+    fake.rateLimitNext(BLOCK_TIME_PATH, 1);
+
+    expect(await tonApiWith(FAKE_API_KEY).getBlockTime()).toBe(fake.blockTimeMs);
+    expect(fake.requests.map(({ path }) => path)).toEqual([BLOCK_TIME_PATH, BLOCK_TIME_PATH]);
+  });
+
+  test('architecture#4 the client throws a TonApiError with status 429 after two 429 answers, and sends no third request', async () => {
+    const fake = useFakeTonApi();
+    fake.rateLimitNext(BLOCK_TIME_PATH, 2);
+    const error = await tonApiWith(FAKE_API_KEY).getBlockTime().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(TonApiError);
+    expect(error).toMatchObject({ status: 429 });
+    expect(fake.requests).toHaveLength(2);
+  });
+
+  test('architecture#4 the client sends no second request after a 500 answer', async () => {
+    const fake = useFakeTonApi();
+    fake.failNextRequest(BLOCK_TIME_PATH);
+    const error = await tonApiWith(FAKE_API_KEY).getBlockTime().catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ status: 500 });
+    expect(fake.requests).toHaveLength(1);
   });
 });

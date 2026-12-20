@@ -60,4 +60,14 @@ describe('request budget', () => {
     expect(fake.requestCount).toBe(3);
     expect(refused).toBeInstanceOf(BudgetSpentError);
   });
+
+  test('architecture#4 the second try after a 429 answer counts in the budget and is never refused', async () => {
+    const fake = useFakeTonApi();
+    fake.rateLimitNext('/api/v3/masterchainInfo', 1);
+    const budget = new RequestBudget(1);
+
+    expect(await pacedApi(budget).getBlockTime()).toBe(fake.blockTimeMs);
+    expect(fake.requestCount).toBe(2);
+    expect(budget.hasRoom()).toBe(false);
+  });
 });

@@ -1,5 +1,6 @@
 // The first import: it sets `globalThis.window` before a TON library loads.
 import '../src/window';
+import { minTon } from '@stdg/contracts-ts/src/fees';
 import { Timeout, UpkeepState } from '@stdg/contracts-ts/src/gen/GameTable.gen';
 import { reset, runInDurableObject } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
@@ -36,6 +37,7 @@ const BLOCK_TIME_PATH = '/api/v3/masterchainInfo';
 const SEQNO_PATH = '/api/v3/walletInformation';
 const SEND_PATH = '/api/v3/message';
 const TRANSACTIONS_PATH = '/api/v3/transactions';
+const CONFIG_PATH = '/api/v2/getConfigParam';
 
 // `exports` gives a typed namespace of the own Durable Object class. `env.TABLES` has no class type.
 const tableStub = () => exports.TableObject.getByName(TABLE_RAW);
@@ -168,6 +170,27 @@ describe('Timeout scheduling', () => {
     await advanceTo(again, stubs());
 
     expect(sentMessages(fake)).toEqual([expect.objectContaining({ to: TABLE_RAW, roundId: 3n, seqno: 0 })]);
+  });
+
+  test('architecture#2 a table with no browser reads fee prices 60 s old or older before its Timeout, so the Timeout value comes from the new prices', async () => {
+    await start();
+    const oldValue = minTon('Timeout', fake.feePrices);
+    fake.feePrices = { ...fake.feePrices, gas: { ...fake.feePrices.gas, gasPrice: fake.feePrices.gas.gasPrice * 2n } };
+    await fireDeadline();
+
+    expect(minTon('Timeout', fake.feePrices)).not.toBe(oldValue);
+    expect(sentMessages(fake)).toEqual([expect.objectContaining({ value: minTon('Timeout', fake.feePrices) })]);
+  });
+
+  test('architecture#2 a table with no browser and fee prices younger than 60 s sends its Timeout with no fee price read', async () => {
+    fake.blockTimeMs = DEADLINE_MS;
+    await advanceTo(DEADLINE_ALARM_MS - 30_000, stubs());
+    await start();
+    const configReads = countOf(fake, CONFIG_PATH);
+    await advanceTo(DEADLINE_ALARM_MS, stubs());
+
+    expect(sentMessages(fake)).toHaveLength(1);
+    expect(countOf(fake, CONFIG_PATH)).toBe(configReads);
   });
 
   test('architecture#1 a table object clock 30 s ahead of the fake block time sends no Timeout before the block time reaches the deadline', async () => {

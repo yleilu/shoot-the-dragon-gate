@@ -188,9 +188,9 @@ export class ConsoleObject extends DurableObject<Env> {
       await this.readAndSend();
     }
 
-    await this.feePrices.refresh().catch((error: unknown) => console.error('The fee price read of the console object failed: %o', error));
     const now = nowMs();
     const nextRead = ((await this.ctx.storage.get<number>(READ_AT_KEY)) ?? now) + READ_INTERVAL_MS;
+    await this.feePrices.refresh(nextRead).catch((error: unknown) => console.error('The fee price read of the console object failed: %o', error));
     await this.ctx.storage.setAlarm((await this.feePrices.isOld()) ? Math.min(nextStepAt(now), nextRead) : nextRead);
   }
 

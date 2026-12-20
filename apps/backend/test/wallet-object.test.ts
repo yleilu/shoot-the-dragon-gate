@@ -152,6 +152,21 @@ describe('wallet object', () => {
     expect(await wallet().stats()).toMatchObject({ timeoutCount: 1 });
   });
 
+  test('architecture#2 a send that gets 429 twice counts no Timeout, and the next send signs the same seqno at once with no wait for the expiry time', async () => {
+    useFakeClock(FAKE_START_MS);
+    fake.rateLimitNext(SEND_PATH, 2);
+    const failed = await sendTimeout(TABLE_A, 1n).catch((error: unknown) => String(error));
+
+    expect(failed).toContain('TON HTTP API answered 429');
+    expect(await wallet().stats()).toEqual({ timeoutCount: 0, lastTimeout: null });
+
+    const requestsBefore = fake.requests.length;
+    const next = await sendTimeout(TABLE_B, 2n);
+
+    expect(next).toMatchObject({ seqno: 0, sentAt: FAKE_START_MS });
+    expect(fake.requests.slice(requestsBefore).map(({ path }) => path)).toEqual([SEQNO_PATH, SEND_PATH]);
+  });
+
   test('architecture#2 a Timeout send reads the wallet status with the seqno, so it makes no account state request', async () => {
     fake.accounts.set(MAINTAINER, { status: 'active', balance: 1_000_000_000n, code: null, data: null });
     await sendTimeout(TABLE_A, 1n);

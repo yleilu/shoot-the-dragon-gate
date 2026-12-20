@@ -62,7 +62,17 @@ export interface GetMethodResult {
   readonly stack: readonly StackEntry[];
 }
 
-/** A request to the TON HTTP API that failed: a network error or a status that is not 2xx. */
+/** The status of a toncenter answer above the rate limit of the API key. */
+export const RATE_LIMITED = 429;
+
+// The wait before the second try after a 429 answer: the toncenter limit is a count for each 1 s
+// (architecture.md, *Request rate*).
+const RATE_LIMIT_WAIT_MS = 1_000;
+
+/**
+ * A request to the TON HTTP API that failed: a network error or a status that is not 2xx. A 429 answer
+ * gives this error only after the second try.
+ */
 export class TonApiError extends Error {
   readonly status: number | null;
 
@@ -191,9 +201,21 @@ export class TonApi {
     }
 
     const headers = { 'X-API-Key': this.apiKey, ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }) };
-    const response = await this.fetch(url, { ...init, headers }).catch((error: unknown) => {
-      throw new TonApiError(`TON HTTP API request failed: ${String(error)}`, null);
-    });
+    const send = (): Promise<Response> =>
+      this.fetch(url, { ...init, headers }).catch((error: unknown) => {
+        throw new TonApiError(`TON HTTP API request failed: ${String(error)}`, null);
+      });
+    let response = await send();
+    if (response.status === RATE_LIMITED) {
+      // toncenter counts its limit in 1 s windows. The second try waits for the next window. A second
+      // POST /message with the same BOC is safe: the chain accepts one message for each seqno.
+      await scheduler.wait(RATE_LIMIT_WAIT_MS);
+      if (this.budget !== null) {
+        this.budget.take(false);
+      }
+
+      response = await send();
+    }
     if (!response.ok) {
       throw new TonApiError(`TON HTTP API answered ${response.status}: ${await response.text()}`, response.status);
     }

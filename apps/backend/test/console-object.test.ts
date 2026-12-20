@@ -122,6 +122,37 @@ describe('console object', () => {
     expect(fake.requests.slice(afterRead).map(({ path }) => path)).toEqual([CONFIG_PATH, CONFIG_PATH]);
   });
 
+  test('architecture#4 after a failed fee price read the console object tries again after its next read, not in each 1 s step', async () => {
+    setConsoleChain(fake, { nextIndex: 1, open: [0] });
+    const { socket } = await connectConsole();
+    for (let at = READ_INTERVAL_MS; at < FEE_PRICE_MAX_AGE_MS - READ_INTERVAL_MS; at += READ_INTERVAL_MS) {
+      await nextRead(socket);
+    }
+
+    fake.failingPaths.add(CONFIG_PATH);
+    const before = countOf(fake, CONFIG_PATH);
+    const reads = 3;
+    // 1 s steps through the reads at 60 s, 65 s and 70 s and the step after each of them.
+    for (let at = FAKE_START_MS + FEE_PRICE_MAX_AGE_MS - READ_INTERVAL_MS; at < FAKE_START_MS + FEE_PRICE_MAX_AGE_MS + reads * READ_INTERVAL_MS; at += BUDGET_STEP_MS) {
+      await advanceTo(at + BUDGET_STEP_MS, [consoleStub()]);
+    }
+
+    // One failed try in the step after each read: the first parameter fails, so the second gets no request.
+    expect(countOf(fake, CONFIG_PATH) - before).toBe(reads);
+  });
+
+  test('architecture#4 a fee price read that succeeds after a failure reads both parameters one time', async () => {
+    setConsoleChain(fake, { nextIndex: 1, open: [0] });
+    await connectConsole();
+    fake.failNextRequest(CONFIG_PATH);
+    const before = countOf(fake, CONFIG_PATH);
+    for (let at = FAKE_START_MS; at < FAKE_START_MS + FEE_PRICE_MAX_AGE_MS + 3 * READ_INTERVAL_MS; at += BUDGET_STEP_MS) {
+      await advanceTo(at + BUDGET_STEP_MS, [consoleStub()]);
+    }
+
+    expect(countOf(fake, CONFIG_PATH) - before).toBe(3);
+  });
+
   test('architecture#4 with fresh fee prices the console object sets no alarm for a fee price step', async () => {
     setConsoleChain(fake, { nextIndex: 1, open: [0] });
     await connectConsole();
@@ -196,6 +227,18 @@ describe('console object', () => {
     expect([failed, failedAgain].map(({ maintainer }) => maintainer.state)).toEqual(['lost contact', 'lost contact']);
     expect(failed.wallets).toEqual(first.wallets);
     expect(back.maintainer.state).toBe('ok');
+  });
+
+  test('architecture#4 one 429 answer to the read of the maintainer wallet gives no lost contact, and two 429 answers give lost contact', async () => {
+    setConsoleChain(fake, { nextIndex: 1, open: [0] });
+    const { socket } = await connectConsole();
+    fake.rateLimitNext(LOBBY_PATH, 1);
+    const once = await nextRead(socket);
+    fake.rateLimitNext(LOBBY_PATH, 2);
+    const twice = await nextRead(socket);
+
+    expect(once.maintainer.state).toBe('ok');
+    expect(twice.maintainer.state).toBe('lost contact');
   });
 
   test('demo#6 the maintainer state is ok from 10 times the Timeout reserve, low from the reserve, too low below it, and lost contact after a failed read', () => {

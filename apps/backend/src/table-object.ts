@@ -139,7 +139,8 @@ export class TableObject extends DurableObject<Env> {
       await this.checkMarker(marker, now, read);
     }
     if (this.ctx.getWebSockets().length > 0) {
-      await this.feePrices.refresh().catch((error: unknown) => console.error('The fee price read of table %s failed: %o', this.address, error));
+      const readAt = (await this.ctx.storage.get<number>(READ_AT_KEY)) ?? now;
+      await this.feePrices.refresh(readAt + READ_INTERVAL_MS).catch((error: unknown) => console.error('The fee price read of table %s failed: %o', this.address, error));
     }
 
     await this.scheduleAlarm();
@@ -312,7 +313,8 @@ export class TableObject extends DurableObject<Env> {
   // Returns false when the send failed.
   private async sendTimeout(roundId: bigint): Promise<boolean> {
     try {
-      const value = minTon('Timeout', feePricesOfMessage(await this.feePrices.get()));
+      // The value pays the gas that the chain charges now, so fee prices 60 s old or older get a read first.
+      const value = minTon('Timeout', feePricesOfMessage(await this.feePrices.get(true)));
       // The generated type of a binding to a class of this Worker is `DurableObjectNamespace<undefined>`,
       // so the class type comes from this cast.
       const wallets = this.env.WALLET as unknown as DurableObjectNamespace<WalletObject>;

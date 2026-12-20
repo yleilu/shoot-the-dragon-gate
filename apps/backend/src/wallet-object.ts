@@ -4,7 +4,7 @@ import { WalletContractV5R1 } from '@ton/ton';
 import { Timeout } from '@stdg/contracts-ts/src/gen/GameTable.gen';
 import { DurableObject } from 'cloudflare:workers';
 import { nowMs } from './clock';
-import { tonApiOf } from './ton-api';
+import { RATE_LIMITED, TonApiError, tonApiOf } from './ton-api';
 import type { WalletState } from './ton-api';
 
 /** The name of the one wallet object. Each caller gets it with `getByName(WALLET_OBJECT_NAME)`. */
@@ -118,7 +118,18 @@ export class WalletObject extends DurableObject<Env> {
       .endCell()
       .toBoc()
       .toString('base64');
-    const hash = await api.sendBoc(boc);
+    const hash = await api.sendBoc(boc).catch((error: unknown) => {
+      // toncenter refused the message above its rate limit, so the chain never got it. The next send
+      // can sign this seqno at once and need not wait for the expiry time.
+      if (error instanceof TonApiError && error.status === RATE_LIMITED) {
+        this.ctx.storage.sql.exec(
+          'UPDATE wallet_state SET pending_seqno = NULL, pending_expires_at = NULL WHERE id = 1 AND pending_seqno = ?',
+          seqno
+        );
+      }
+
+      throw error;
+    });
     this.ctx.storage.sql.exec(
       'UPDATE wallet_state SET timeout_count = timeout_count + 1, last_table = ?, last_round_id = ?, last_sent_at = ? WHERE id = 1',
       table,

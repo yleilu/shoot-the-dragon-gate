@@ -149,6 +149,8 @@ export class FakeTonApi {
   private readonly holds = new Map<string, Promise<void>>();
   // The paths whose next request answers 500 (see `failNextRequest`).
   private readonly failures = new Set<string>();
+  // The count of the next requests to each path that answer 429 (see `rateLimitNext`).
+  private readonly rateLimits = new Map<string, number>();
 
   // The lt of the last transaction of an account, or 0.
   private lastLtOf(address: string): bigint {
@@ -164,6 +166,16 @@ export class FakeTonApi {
    */
   failNextRequest(path: string): void {
     this.failures.add(path);
+  }
+
+  /**
+   * Answers the next requests to a path with the status 429, as toncenter does above its rate limit.
+   *
+   * @param path - The path, for example `/api/v3/message`.
+   * @param count - The count of requests that get 429.
+   */
+  rateLimitNext(path: string, count: number): void {
+    this.rateLimits.set(path, count);
   }
 
   /**
@@ -243,6 +255,12 @@ export class FakeTonApi {
     const named = address ?? searchParams.get('address') ?? searchParams.get('account');
     const all = address === null ? searchParams.getAll('address') : [address];
     this.requests.push({ path: pathname, address: named });
+    const limited = this.rateLimits.get(pathname) ?? 0;
+    if (limited > 0) {
+      this.rateLimits.set(pathname, limited - 1);
+
+      return HttpResponse.json({ ok: false, error: 'Ratelimit exceed' }, { status: 429 });
+    }
     if (this.failures.delete(pathname) || this.failingPaths.has(pathname) || all.some((each) => this.failingAddresses.has(each))) {
       return HttpResponse.json({ ok: false, error: 'the fake fails this request' }, { status: 500 });
     }

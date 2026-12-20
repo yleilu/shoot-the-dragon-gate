@@ -1,0 +1,81 @@
+import { describe, expect, test } from 'vitest';
+import { TonApi, TonApiError } from '../src/ton-api';
+import { FAKE_API_KEY, useFakeTonApi } from './fake-ton-api';
+
+const BASE_URL = 'https://toncenter.test/api/v3';
+const ACCOUNT = '0:1111111111111111111111111111111111111111111111111111111111111111';
+
+const tonApiWith = (apiKey: string): TonApi => new TonApi({ baseUrl: BASE_URL, apiKey, fetch: (...args) => fetch(...args) });
+
+describe('TON HTTP API client', () => {
+  test('architecture#4 the client reads the block time, the account state and the transactions after an lt', async () => {
+    const fake = useFakeTonApi();
+    fake.accounts.set(ACCOUNT, { status: 'active', balance: 5n, code: 'Y29kZQ==', data: 'ZGF0YQ==' });
+    [10n, 20n, 30n].forEach((lt) =>
+      fake.transactions.push({ account: ACCOUNT, hash: `h${lt}`, lt, nowMs: 1_766_300_000_000, inMessageHash: `m${lt}` })
+    );
+    const api = tonApiWith(FAKE_API_KEY);
+
+    expect(await api.getBlockTime()).toBe(fake.blockTimeMs);
+    expect(await api.getAccountState(ACCOUNT)).toEqual({
+      status: 'active',
+      balance: 5n,
+      code: 'Y29kZQ==',
+      data: 'ZGF0YQ==',
+      lastLt: 30n
+    });
+    expect((await api.getTransactions(ACCOUNT, 10n)).map(({ lt }) => lt)).toEqual([20n, 30n]);
+    expect(await api.findTransactionByMessageHash('m20')).toEqual({
+      hash: 'h20',
+      lt: 20n,
+      nowMs: 1_766_300_000_000,
+      inMessageHash: 'm20'
+    });
+    expect(await api.findTransactionByMessageHash('m99')).toBeNull();
+  });
+
+  test('architecture#4 the client reads an account with no state as uninit', async () => {
+    useFakeTonApi();
+
+    expect(await tonApiWith(FAKE_API_KEY).getAccountState(ACCOUNT)).toEqual({
+      status: 'uninit',
+      balance: 0n,
+      code: null,
+      data: null,
+      lastLt: 0n
+    });
+  });
+
+  test('architecture#4 the client runs a get method, reads config parameters, wallets and jetton balances, and sends a BOC', async () => {
+    const fake = useFakeTonApi();
+    fake.setTableVersion(ACCOUNT, [0, 1, 0]);
+    fake.seqnos.set(ACCOUNT, 7);
+    fake.jettonBalances.set(ACCOUNT, 1_000n);
+    const api = tonApiWith(FAKE_API_KEY);
+
+    expect(await api.runGetMethod(ACCOUNT, 'get_version', [])).toEqual({
+      exitCode: 0,
+      stack: [
+        { type: 'num', value: '0x0' },
+        { type: 'num', value: '0x1' },
+        { type: 'num', value: '0x0' }
+      ]
+    });
+    expect(await api.getConfigParam(21)).toMatch(/^te6/);
+    expect(await api.getWalletSeqno(ACCOUNT)).toBe(7);
+    expect(await api.getJettonBalance(ACCOUNT)).toBe(1_000n);
+    expect(await api.sendBoc('Ym9j')).toBe('fake-hash-1');
+    expect(fake.sentBocs).toEqual(['Ym9j']);
+  });
+
+  test('architecture#4 a failed request throws TonApiError with the status', async () => {
+    useFakeTonApi();
+
+    const error = await tonApiWith('wrong-key')
+      .getBlockTime()
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(TonApiError);
+    expect(error).toMatchObject({ status: 401 });
+  });
+});

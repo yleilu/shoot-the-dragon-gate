@@ -1,0 +1,21 @@
+{
+  "name": "@stdg/backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "types": "cf workers types",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@stdg/backend-api": "workspace:*",
+    "@stdg/contracts-ts": "workspace:*",
+    "@ton/core": "0.63.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.13.0",
+    "@msw/cloudflare": "0.2.0",
+    "cf": "1.2.0",
+    "msw": "3.0.12",
+    "vitest": "5.1.2"
+  }
+}

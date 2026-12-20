@@ -1,0 +1,223 @@
+import { beginCell } from '@ton/core';
+import type { FeePrices } from '@stdg/contracts-ts/src/fees';
+import { http, HttpResponse } from 'msw';
+import type { StackEntry } from '../src/ton-api';
+import { network } from './network';
+
+export const FAKE_API_KEY = 'test-key';
+const V3 = 'https://toncenter.test/api/v3';
+const V2 = 'https://toncenter.test/api/v2';
+
+export interface FakeAccount {
+  readonly status: 'active' | 'uninit' | 'frozen';
+  readonly balance: bigint;
+  /** The code cell as a base64 BOC. */
+  readonly code: string | null;
+  /** The data cell as a base64 BOC. */
+  readonly data: string | null;
+}
+
+export interface FakeTransaction {
+  readonly account: string;
+  readonly hash: string;
+  readonly lt: bigint;
+  /** The block time of the transaction, in Unix milliseconds. */
+  readonly nowMs: number;
+  readonly inMessageHash: string | null;
+}
+
+/** The fee prices of the default sandbox config (`packages/contracts-ts/src/fee-prices.test.ts`). */
+const DEFAULT_FEE_PRICES: FeePrices = {
+  gas: { flatGasLimit: 100n, flatGasPrice: 6_667n, gasPrice: 4_369_067n },
+  forward: { lumpPrice: 66_667n, bitPrice: 4_369_067n, cellPrice: 436_906_667n }
+};
+
+// Config parameters 21 and 25 as block.tlb writes them (GasLimitsPrices, MsgForwardPrices).
+const gasParam = ({ gas }: FeePrices): string =>
+  beginCell()
+    .storeUint(0xd1, 8)
+    .storeUint(gas.flatGasLimit, 64)
+    .storeUint(gas.flatGasPrice, 64)
+    .storeUint(0xde, 8)
+    .storeUint(gas.gasPrice, 64)
+    .storeUint(1_000_000, 64)
+    .storeUint(70_000_000, 64)
+    .storeUint(10_000, 64)
+    .storeUint(10_000_000, 64)
+    .storeUint(1_000_000_000, 64)
+    .storeUint(1_000_000_000, 64)
+    .endCell()
+    .toBoc()
+    .toString('base64');
+
+const forwardParam = ({ forward }: FeePrices): string =>
+  beginCell()
+    .storeUint(0xea, 8)
+    .storeUint(forward.lumpPrice, 64)
+    .storeUint(forward.bitPrice, 64)
+    .storeUint(forward.cellPrice, 64)
+    .storeUint(98_304, 32)
+    .storeUint(21_845, 16)
+    .storeUint(21_845, 16)
+    .endCell()
+    .toBoc()
+    .toString('base64');
+
+const num = (value: bigint): StackEntry => ({ type: 'num', value: `0x${value.toString(16)}` });
+
+const transactionJson = (transaction: FakeTransaction): Record<string, unknown> => ({
+  account: transaction.account,
+  hash: transaction.hash,
+  lt: transaction.lt.toString(),
+  now: Math.floor(transaction.nowMs / 1000),
+  in_msg: transaction.inMessageHash === null ? null : { hash: transaction.inMessageHash }
+});
+
+/**
+ * A fake toncenter for the backend tests. It holds the chain state that a test sets, and it counts
+ * each request. Each request must carry the test API key.
+ */
+export class FakeTonApi {
+  /** The block time of the last masterchain block, in Unix milliseconds. It does not follow the fake clock. */
+  blockTimeMs = 1_766_300_000_000;
+  feePrices: FeePrices = DEFAULT_FEE_PRICES;
+  requestCount = 0;
+  readonly accounts = new Map<string, FakeAccount>();
+  readonly transactions: FakeTransaction[] = [];
+  /** The get methods of each address: address, then method name, then the result stack. */
+  readonly getMethods = new Map<string, Map<string, readonly StackEntry[]>>();
+  readonly seqnos = new Map<string, number>();
+  readonly jettonBalances = new Map<string, bigint>();
+  /** Each BOC that the backend sent, in the order of the sends. */
+  readonly sentBocs: string[] = [];
+
+  /** Sets the result of one get method of an address. */
+  setGetMethod(address: string, method: string, stack: readonly StackEntry[]): void {
+    const methods = this.getMethods.get(address) ?? new Map<string, readonly StackEntry[]>();
+    methods.set(method, stack);
+    this.getMethods.set(address, methods);
+  }
+
+  /** Sets the result of `get_version()` of a table. */
+  setTableVersion(address: string, [major, minor, patch]: readonly [number, number, number]): void {
+    this.setGetMethod(address, 'get_version', [num(BigInt(major)), num(BigInt(minor)), num(BigInt(patch))]);
+  }
+
+  // Counts the request. Returns a 401 response when the request has no test API key.
+  private refuseWithoutKey(request: { readonly headers: Headers }): Response | null {
+    this.requestCount += 1;
+    if (request.headers.get('X-API-Key') !== FAKE_API_KEY) {
+      return HttpResponse.json({ ok: false, error: 'API key does not exist' }, { status: 401 });
+    }
+
+    return null;
+  }
+
+  /** The request handlers of the fake, for `network.use()`. */
+  handlers(): ReturnType<typeof http.get>[] {
+    return [
+      http.get(`${V3}/masterchainInfo`, ({ request }) =>
+        this.refuseWithoutKey(request) ?? HttpResponse.json({ last: { gen_utime: String(Math.floor(this.blockTimeMs / 1000)) } })
+      ),
+      http.get(`${V3}/accountStates`, ({ request }) => {
+        const address = new URL(request.url).searchParams.get('address') ?? '';
+        const account = this.accounts.get(address);
+        const lastLt = this.transactions
+          .filter((transaction) => transaction.account === address)
+          .reduce((last, transaction) => (transaction.lt > last ? transaction.lt : last), 0n);
+
+        return (
+          this.refuseWithoutKey(request) ??
+          HttpResponse.json({
+            accounts:
+              account === undefined
+                ? []
+                : [
+                    {
+                      address,
+                      status: account.status,
+                      balance: account.balance.toString(),
+                      code_boc: account.code,
+                      data_boc: account.data,
+                      last_transaction_lt: lastLt.toString()
+                    }
+                  ]
+          })
+        );
+      }),
+      http.get(`${V3}/transactions`, ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        const account = params.get('account') ?? '';
+        const startLt = BigInt(params.get('start_lt') ?? '0');
+        const found = this.transactions
+          .filter((transaction) => transaction.account === account && transaction.lt >= startLt)
+          .sort((a, b) => (a.lt < b.lt ? -1 : 1));
+
+        return this.refuseWithoutKey(request) ?? HttpResponse.json({ transactions: found.map(transactionJson) });
+      }),
+      http.get(`${V3}/transactionsByMessage`, ({ request }) => {
+        const hash = new URL(request.url).searchParams.get('msg_hash');
+        const found = this.transactions.filter((transaction) => transaction.inMessageHash === hash);
+
+        return this.refuseWithoutKey(request) ?? HttpResponse.json({ transactions: found.map(transactionJson) });
+      }),
+      http.post(`${V3}/runGetMethod`, async ({ request }) => {
+        const refused = this.refuseWithoutKey(request);
+        if (refused !== null) {
+          return refused;
+        }
+
+        const { address, method } = (await request.json()) as { address: string; method: string };
+        const stack = this.getMethods.get(address)?.get(method);
+
+        return HttpResponse.json(
+          stack === undefined ? { gas_used: 0, exit_code: 11, stack: [] } : { gas_used: 0, exit_code: 0, stack }
+        );
+      }),
+      http.post(`${V3}/message`, async ({ request }) => {
+        const refused = this.refuseWithoutKey(request);
+        if (refused !== null) {
+          return refused;
+        }
+
+        const { boc } = (await request.json()) as { boc: string };
+        this.sentBocs.push(boc);
+
+        return HttpResponse.json({ message_hash: `fake-hash-${this.sentBocs.length}` });
+      }),
+      http.get(`${V3}/walletInformation`, ({ request }) => {
+        const address = new URL(request.url).searchParams.get('address') ?? '';
+
+        return this.refuseWithoutKey(request) ?? HttpResponse.json({ status: 'active', seqno: this.seqnos.get(address) ?? 0 });
+      }),
+      http.get(`${V3}/jetton/wallets`, ({ request }) => {
+        const address = new URL(request.url).searchParams.get('address') ?? '';
+        const balance = this.jettonBalances.get(address);
+
+        return (
+          this.refuseWithoutKey(request) ??
+          HttpResponse.json({ jetton_wallets: balance === undefined ? [] : [{ address, balance: balance.toString() }] })
+        );
+      }),
+      http.get(`${V2}/getConfigParam`, ({ request }) => {
+        const index = new URL(request.url).searchParams.get('config_id');
+        const bytes = index === '21' ? gasParam(this.feePrices) : index === '25' ? forwardParam(this.feePrices) : null;
+        if (bytes === null) {
+          this.requestCount += 1;
+
+          return HttpResponse.json({ ok: false, error: 'the fake holds only parameters 21 and 25' }, { status: 500 });
+        }
+
+        return this.refuseWithoutKey(request) ?? HttpResponse.json({ ok: true, result: { config: { bytes } } });
+      })
+    ];
+  }
+}
+
+/** Creates a fake TON API and puts its handlers on the network of the test. */
+export const useFakeTonApi = (): FakeTonApi => {
+  const fake = new FakeTonApi();
+  network.use(...fake.handlers());
+
+  return fake;
+};

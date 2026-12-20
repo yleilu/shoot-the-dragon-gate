@@ -1,0 +1,149 @@
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import Ajv2020 from 'ajv/dist/2020';
+import schema from '../schema.json';
+import type {
+  ConsoleHello,
+  ConsoleMessage,
+  FeePricesMessage,
+  HelloMessage,
+  LastTimeoutMessage,
+  MaintainerField,
+  MaintainerStatusMessage,
+  OpenResultMessage,
+  RelayRequest,
+  RelayResponse,
+  SeatMessage,
+  StateMessage,
+  TableStateMessage,
+  TurnMessage,
+  WalletMessage
+} from './types';
+
+const TABLE = 'EQBvW8Z5huBkMJYdnfAEM5JqTNkuWX3diqYENkWsIL0XggGG';
+const PLAYER = 'EQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpaOg8xqB2N';
+
+const feePrices = {
+  gas: { flatGasLimit: '100', flatGasPrice: '40000', gasPrice: '26214400' },
+  forward: { lumpPrice: '400000', bitPrice: '26214400', cellPrice: '2621440000' }
+} satisfies FeePricesMessage;
+
+const lastTimeout = { roundId: '7', sentAt: 1_766_300_000_000, state: 'sent' } satisfies LastTimeoutMessage;
+
+const maintainer = {
+  lastTimeout,
+  timeoutFailing: { exitCode: 1101 }
+} satisfies MaintainerField;
+
+const seat = { seatKey: 0, player: PLAYER, paid: true, pendingSkip: false, timeoutCount: 1 } satisfies SeatMessage;
+
+const turn = { seatKey: 0, player: PLAYER, gate1: 3, gate2: 11, deadline: 1_766_300_060_000 } satisfies TurnMessage;
+
+const table = {
+  seats: [seat],
+  balances: [{ player: PLAYER, balance: '1000000000' }],
+  pot: '200000000',
+  roundId: '7',
+  turn
+} satisfies TableStateMessage;
+
+const state = {
+  kind: 'state',
+  table,
+  tableStatus: 'ready',
+  blockTime: 1_766_300_000_000,
+  feePrices,
+  maintainer
+} satisfies StateMessage;
+
+const maintainerStatus = {
+  address: PLAYER,
+  ton: '5000000000',
+  timeoutsSent: 3,
+  lastTimeout: { table: TABLE, timeout: lastTimeout },
+  state: 'ok'
+} satisfies MaintainerStatusMessage;
+
+const openResult = { kind: 'opened', queryId: '42', table: TABLE } satisfies OpenResultMessage;
+
+const wallet = { address: PLAYER, seqno: 4, ton: '900000000', dgs: '5000000000' } satisfies WalletMessage;
+
+const consoleMessage = {
+  kind: 'console',
+  blockTime: 1_766_300_000_000,
+  feePrices,
+  maintainer: maintainerStatus,
+  tables: [TABLE],
+  openResults: [openResult],
+  wallets: [wallet]
+} satisfies ConsoleMessage;
+
+const hello = { kind: 'hello', version: '0.1.0' } satisfies HelloMessage;
+
+const consoleHello = { kind: 'wallets', addresses: [PLAYER] } satisfies ConsoleHello;
+
+const relayRequest = { boc: 'te6cckEBAQEAAgAAAEysuc0=' } satisfies RelayRequest;
+
+const relayResponse = { ok: false, error: 'the target is not a contract of this game' } satisfies RelayResponse;
+
+// One fixture for each exported type, keyed by the type name.
+const fixtures: Readonly<Record<string, Record<string, unknown>>> = {
+  FeePricesMessage: feePrices,
+  LastTimeoutMessage: lastTimeout,
+  MaintainerField: maintainer,
+  SeatMessage: seat,
+  TurnMessage: turn,
+  TableStateMessage: table,
+  StateMessage: state,
+  MaintainerStatusMessage: maintainerStatus,
+  OpenResultMessage: openResult,
+  WalletMessage: wallet,
+  ConsoleMessage: consoleMessage,
+  HelloMessage: hello,
+  ConsoleHello: consoleHello,
+  RelayRequest: relayRequest,
+  RelayResponse: relayResponse
+};
+
+const ajv = new Ajv2020({ strict: true });
+ajv.addSchema(schema);
+
+const validatorOf = (name: string): ((value: unknown) => boolean) => {
+  const validate = ajv.getSchema(`${schema.$id}#/$defs/${name}`);
+  if (validate === undefined) {
+    throw new Error(`The schema has no definition ${name}`);
+  }
+
+  return (value) => validate(value) === true;
+};
+
+const withoutField = (fixture: Record<string, unknown>, field: string): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(fixture).filter(([key]) => key !== field));
+
+describe('backend API schema', () => {
+  test('versioning#2 each fixture message of the backend API passes the schema', () => {
+    Object.entries(fixtures).forEach(([name, fixture]) => {
+      expect({ name, valid: validatorOf(name)(fixture) }).toEqual({ name, valid: true });
+    });
+  });
+
+  test('versioning#2 the names of the schema definitions equal the names of the exported types', () => {
+    const source = readFileSync(new URL('./types.ts', import.meta.url), 'utf8');
+    const typeNames = [...source.matchAll(/export (?:interface|type) (\w+)/g)].map(([, name]) => name).sort();
+
+    expect(Object.keys(schema.$defs).sort()).toEqual(typeNames);
+    expect(Object.keys(fixtures).sort()).toEqual(typeNames);
+  });
+
+  test('versioning#2 a fixture with a missing required field fails the schema', () => {
+    Object.entries(fixtures).forEach(([name, fixture]) => {
+      Object.keys(fixture).forEach((field) => {
+        expect({ name, field, valid: validatorOf(name)(withoutField(fixture, field)) }).toEqual({
+          name,
+          field,
+          valid: false
+        });
+      });
+    });
+  });
+});

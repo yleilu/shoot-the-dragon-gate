@@ -1,0 +1,244 @@
+// The client of the TON HTTP API (architecture.md, *TON HTTP API*). It uses toncenter API v3, and
+// API v2 for the one call that v3 does not have: a config parameter.
+
+/** One entry of a TVM stack, as toncenter writes it. A number is hex text, for example `0x1f`. */
+export interface StackEntry {
+  readonly type: 'num' | 'cell' | 'slice';
+  readonly value: string;
+}
+
+export interface AccountState {
+  readonly status: 'active' | 'uninit' | 'frozen' | 'nonexist';
+  readonly balance: bigint;
+  /** The code cell as a base64 BOC, or `null` when the account has no code. */
+  readonly code: string | null;
+  /** The data cell as a base64 BOC, or `null` when the account has no data. */
+  readonly data: string | null;
+  readonly lastLt: bigint;
+}
+
+export interface TonTransaction {
+  readonly hash: string;
+  readonly lt: bigint;
+  /** The block time of the transaction, in Unix milliseconds. */
+  readonly nowMs: number;
+  readonly inMessageHash: string | null;
+}
+
+export interface GetMethodResult {
+  readonly exitCode: number;
+  readonly stack: readonly StackEntry[];
+}
+
+/** A request to the TON HTTP API that failed: a network error or a status that is not 2xx. */
+export class TonApiError extends Error {
+  readonly status: number | null;
+
+  constructor(message: string, status: number | null) {
+    super(message);
+    this.name = 'TonApiError';
+    this.status = status;
+  }
+}
+
+interface TonApiOptions {
+  /** The base URL of API v3, for example `https://testnet.toncenter.com/api/v3`. */
+  readonly baseUrl: string;
+  readonly apiKey: string;
+  readonly fetch: typeof fetch;
+}
+
+interface RawTransaction {
+  readonly hash: string;
+  readonly lt: string;
+  readonly now: number;
+  readonly in_msg: { readonly hash: string } | null;
+}
+
+// The most transactions that one read gets. toncenter allows up to 256 for each request.
+const TRANSACTION_PAGE = 256;
+
+const transactionOf = ({ hash, lt, now, in_msg: inMessage }: RawTransaction): TonTransaction => ({
+  hash,
+  lt: BigInt(lt),
+  nowMs: now * 1000,
+  inMessageHash: inMessage === null ? null : inMessage.hash
+});
+
+/** Reads the chain through toncenter. Each method throws `TonApiError` on a failed request. */
+export class TonApi {
+  private readonly v3: string;
+  private readonly v2: string;
+  private readonly apiKey: string;
+  private readonly fetch: typeof fetch;
+
+  /**
+   * @param options - `baseUrl`: the base URL of API v3. `apiKey`: the toncenter API key.
+   *   `fetch`: the fetch function for each request.
+   */
+  constructor(options: TonApiOptions) {
+    this.v3 = options.baseUrl.replace(/\/+$/, '');
+    this.v2 = this.v3.replace(/\/v3$/, '/v2');
+    this.apiKey = options.apiKey;
+    this.fetch = options.fetch;
+  }
+
+  private async request<T>(url: string, init: RequestInit = {}): Promise<T> {
+    const headers = { 'X-API-Key': this.apiKey, ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }) };
+    const response = await this.fetch(url, { ...init, headers }).catch((error: unknown) => {
+      throw new TonApiError(`TON HTTP API request failed: ${String(error)}`, null);
+    });
+    if (!response.ok) {
+      throw new TonApiError(`TON HTTP API answered ${response.status}: ${await response.text()}`, response.status);
+    }
+
+    return (await response.json()) as T;
+  }
+
+  private get<T>(path: string, params: Record<string, string>): Promise<T> {
+    return this.request<T>(`${this.v3}${path}?${new URLSearchParams(params).toString()}`);
+  }
+
+  private post<T>(path: string, body: unknown): Promise<T> {
+    return this.request<T>(`${this.v3}${path}`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  /**
+   * Reads the state of an account with its code cell and its data cell.
+   *
+   * @param address - The account address.
+   * @returns The state. An account that toncenter does not know reads as `uninit` with no code.
+   */
+  async getAccountState(address: string): Promise<AccountState> {
+    const { accounts } = await this.get<{
+      accounts: readonly {
+        status: AccountState['status'];
+        balance: string;
+        code_boc: string | null;
+        data_boc: string | null;
+        last_transaction_lt: string | null;
+      }[];
+    }>('/accountStates', { address, include_boc: 'true' });
+    const account = accounts.at(0);
+    if (account === undefined) {
+      return { status: 'uninit', balance: 0n, code: null, data: null, lastLt: 0n };
+    }
+
+    return {
+      status: account.status,
+      balance: BigInt(account.balance),
+      code: account.code_boc,
+      data: account.data_boc,
+      lastLt: BigInt(account.last_transaction_lt ?? '0')
+    };
+  }
+
+  /**
+   * Reads the transactions of an account after an lt, in the order of their lt.
+   *
+   * @param address - The account address.
+   * @param afterLt - The lt after which the read starts. A transaction at this lt is not in the result.
+   * @returns At most one page of transactions.
+   */
+  async getTransactions(address: string, afterLt: bigint): Promise<readonly TonTransaction[]> {
+    const { transactions } = await this.get<{ transactions: readonly RawTransaction[] }>('/transactions', {
+      account: address,
+      start_lt: (afterLt + 1n).toString(),
+      sort: 'asc',
+      limit: String(TRANSACTION_PAGE)
+    });
+
+    return transactions.map(transactionOf);
+  }
+
+  /** Reads the block time of the last masterchain block, in Unix milliseconds. */
+  async getBlockTime(): Promise<number> {
+    const { last } = await this.get<{ last: { gen_utime: string } }>('/masterchainInfo', {});
+
+    return Number(last.gen_utime) * 1000;
+  }
+
+  /**
+   * Reads one config parameter of the chain.
+   *
+   * @param index - The parameter number, for example 21.
+   * @returns The parameter cell as a base64 BOC.
+   */
+  async getConfigParam(index: number): Promise<string> {
+    const { result } = await this.request<{ result: { config: { bytes: string } } }>(
+      `${this.v2}/getConfigParam?${new URLSearchParams({ config_id: String(index) }).toString()}`
+    );
+
+    return result.config.bytes;
+  }
+
+  /**
+   * Runs a get method of a contract.
+   *
+   * @param address - The contract address.
+   * @param method - The get method name.
+   * @param stack - The arguments.
+   * @returns The exit code and the result stack.
+   */
+  async runGetMethod(address: string, method: string, stack: readonly StackEntry[]): Promise<GetMethodResult> {
+    const result = await this.post<{ exit_code: number; stack: readonly StackEntry[] }>('/runGetMethod', {
+      address,
+      method,
+      stack
+    });
+
+    return { exitCode: result.exit_code, stack: result.stack };
+  }
+
+  /**
+   * Finds the transaction that an inbound message started.
+   *
+   * @param hash - The hash of the inbound message.
+   * @returns The transaction, or `null` when the chain has none yet.
+   */
+  async findTransactionByMessageHash(hash: string): Promise<TonTransaction | null> {
+    const { transactions } = await this.get<{ transactions: readonly RawTransaction[] }>('/transactionsByMessage', {
+      msg_hash: hash,
+      direction: 'in',
+      limit: '1'
+    });
+    const transaction = transactions.at(0);
+
+    return transaction === undefined ? null : transactionOf(transaction);
+  }
+
+  /**
+   * Sends an external message.
+   *
+   * @param boc - The message as a base64 BOC.
+   * @returns The hash of the message.
+   */
+  async sendBoc(boc: string): Promise<string> {
+    const { message_hash: hash } = await this.post<{ message_hash: string }>('/message', { boc });
+
+    return hash;
+  }
+
+  /** Reads the seqno of a wallet. */
+  async getWalletSeqno(address: string): Promise<number> {
+    const { seqno } = await this.get<{ seqno: number | null }>('/walletInformation', { address, use_v2: 'false' });
+
+    return seqno ?? 0;
+  }
+
+  /**
+   * Reads the balance of a jetton wallet.
+   *
+   * @param address - The address of the jetton wallet.
+   * @returns The balance, or 0 when the jetton wallet does not exist.
+   */
+  async getJettonBalance(address: string): Promise<bigint> {
+    const { jetton_wallets: wallets } = await this.get<{ jetton_wallets: readonly { balance: string }[] }>(
+      '/jetton/wallets',
+      { address }
+    );
+    const wallet = wallets.at(0);
+
+    return wallet === undefined ? 0n : BigInt(wallet.balance);
+  }
+}

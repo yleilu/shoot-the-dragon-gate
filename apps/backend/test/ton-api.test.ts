@@ -146,10 +146,40 @@ describe('TON HTTP API client', () => {
     expect(await api.getConfigParam(21)).toMatch(/^te6/);
     expect(await api.getWalletSeqno(ACCOUNT)).toBe(7);
     fake.accounts.set(ACCOUNT, { status: 'active', balance: 900n, code: null, data: null });
-    expect(await api.getWalletInformation(ACCOUNT)).toEqual({ seqno: 7, balance: 900n });
-    expect(await api.getJettonBalance(ACCOUNT)).toBe(1_000n);
+    expect(await api.getWalletInformation(ACCOUNT)).toEqual({ seqno: 7, balance: 900n, status: 'active' });
+    expect(await api.getJettonBalances([ACCOUNT])).toEqual(new Map([[ACCOUNT, 1_000n]]));
     expect(await api.sendBoc('Ym9j')).toBe('fake-hash-1');
     expect(fake.sentBocs).toEqual(['Ym9j']);
+  });
+
+  test('architecture#4 the client reads the accounts, the wallets and the jetton balances of several addresses with one request each', async () => {
+    const fake = useFakeTonApi();
+    const OTHER = '0:2222222222222222222222222222222222222222222222222222222222222222';
+    fake.accounts.set(ACCOUNT, { status: 'active', balance: 5n, code: null, data: null });
+    fake.transactions.push({ account: ACCOUNT, hash: 'h1', lt: 9n, nowMs: 0, inMessageHash: null });
+    fake.seqnos.set(ACCOUNT, 3);
+    fake.jettonBalances.set(ACCOUNT, 7n);
+    const api = tonApiWith(FAKE_API_KEY);
+
+    expect(await api.getAccountStates([ACCOUNT, OTHER])).toEqual(
+      new Map([
+        [ACCOUNT, { status: 'active', balance: 5n, code: null, data: null, lastLt: 9n }],
+        [OTHER, { status: 'uninit', balance: 0n, code: null, data: null, lastLt: 0n }]
+      ])
+    );
+    expect(await api.getWalletStates([ACCOUNT, OTHER])).toEqual(
+      new Map([
+        [ACCOUNT, { seqno: 3, balance: 5n, status: 'active' }],
+        [OTHER, { seqno: 0, balance: 0n, status: 'uninit' }]
+      ])
+    );
+    expect(await api.getJettonBalances([ACCOUNT, OTHER])).toEqual(
+      new Map([
+        [ACCOUNT, 7n],
+        [OTHER, 0n]
+      ])
+    );
+    expect(fake.requests.map(({ path }) => path)).toEqual(['/api/v3/accountStates', '/api/v3/walletStates', '/api/v3/jetton/wallets']);
   });
 
   test('architecture#4 a failed request throws TonApiError with the status', async () => {

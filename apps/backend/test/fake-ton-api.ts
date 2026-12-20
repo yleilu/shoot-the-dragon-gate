@@ -150,6 +150,13 @@ export class FakeTonApi {
   // The paths whose next request answers 500 (see `failNextRequest`).
   private readonly failures = new Set<string>();
 
+  // The lt of the last transaction of an account, or 0.
+  private lastLtOf(address: string): bigint {
+    return this.transactions
+      .filter((transaction) => transaction.account === address)
+      .reduce((last, transaction) => (transaction.lt > last ? transaction.lt : last), 0n);
+  }
+
   /**
    * Answers the next request to a path with the status 500.
    *
@@ -224,7 +231,7 @@ export class FakeTonApi {
     this.setGetMethod(address, 'get_version', [num(BigInt(major)), num(BigInt(minor)), num(BigInt(patch))]);
   }
 
-  // Counts the request and logs it with `address`, else with the address of its query. Returns a 401
+  // Counts the request and logs it with `address`, else with the first address of its query. Returns a 401
   // response when the request has no test API key, and a 500 response when the test failed its path.
   private refuseWithoutKey(request: { readonly url: string; readonly headers: Headers }, address: string | null = null): Response | null {
     this.requestCount += 1;
@@ -234,8 +241,9 @@ export class FakeTonApi {
 
     const { pathname, searchParams } = new URL(request.url);
     const named = address ?? searchParams.get('address') ?? searchParams.get('account');
+    const all = address === null ? searchParams.getAll('address') : [address];
     this.requests.push({ path: pathname, address: named });
-    if (this.failures.delete(pathname) || this.failingPaths.has(pathname) || (named !== null && this.failingAddresses.has(named))) {
+    if (this.failures.delete(pathname) || this.failingPaths.has(pathname) || all.some((each) => this.failingAddresses.has(each))) {
       return HttpResponse.json({ ok: false, error: 'the fake fails this request' }, { status: 500 });
     }
 
@@ -257,30 +265,36 @@ export class FakeTonApi {
         return HttpResponse.json({ last: { gen_utime: blockTime } });
       }),
       http.get(`${V3}/accountStates`, ({ request }) => {
-        const address = new URL(request.url).searchParams.get('address') ?? '';
-        const account = this.accounts.get(address);
-        const lastLt = this.transactions
-          .filter((transaction) => transaction.account === address)
-          .reduce((last, transaction) => (transaction.lt > last ? transaction.lt : last), 0n);
+        // toncenter writes each address in the raw form, in upper case.
+        const accounts = new URL(request.url).searchParams.getAll('address').flatMap((address) => {
+          const account = this.accounts.get(address);
 
-        return (
-          this.refuseWithoutKey(request) ??
-          HttpResponse.json({
-            accounts:
-              account === undefined
-                ? []
-                : [
-                    {
-                      address,
-                      status: account.status,
-                      balance: account.balance.toString(),
-                      code_boc: account.code,
-                      data_boc: account.data,
-                      last_transaction_lt: lastLt.toString()
-                    }
-                  ]
-          })
-        );
+          return account === undefined
+            ? []
+            : [
+                {
+                  address: address.toUpperCase(),
+                  status: account.status,
+                  balance: account.balance.toString(),
+                  code_boc: account.code,
+                  data_boc: account.data,
+                  last_transaction_lt: this.lastLtOf(address).toString()
+                }
+              ];
+        });
+
+        return this.refuseWithoutKey(request) ?? HttpResponse.json({ accounts });
+      }),
+      http.get(`${V3}/walletStates`, ({ request }) => {
+        const wallets = new URL(request.url).searchParams.getAll('address').flatMap((address) => {
+          const account = this.accounts.get(address);
+
+          return account === undefined
+            ? []
+            : [{ address: address.toUpperCase(), status: account.status, balance: account.balance.toString(), seqno: this.seqnos.get(address) ?? null }];
+        });
+
+        return this.refuseWithoutKey(request) ?? HttpResponse.json({ wallets });
       }),
       http.get(`${V3}/transactions`, async ({ request }) => {
         const refused = this.refuseWithoutKey(request);
@@ -363,18 +377,20 @@ export class FakeTonApi {
         const address = new URL(request.url).searchParams.get('address') ?? '';
         await this.seqnoReadTurn();
 
-        const balance = (this.accounts.get(address)?.balance ?? 0n).toString();
+        const account = this.accounts.get(address);
+        const balance = (account === undefined ? 0n : account.balance).toString();
+        const status = account === undefined ? 'uninit' : account.status;
 
-        return this.refuseWithoutKey(request) ?? HttpResponse.json({ status: 'active', balance, seqno: this.seqnos.get(address) ?? 0 });
+        return this.refuseWithoutKey(request) ?? HttpResponse.json({ status, balance, seqno: this.seqnos.get(address) ?? 0 });
       }),
       http.get(`${V3}/jetton/wallets`, ({ request }) => {
-        const address = new URL(request.url).searchParams.get('address') ?? '';
-        const balance = this.jettonBalances.get(address);
+        const wallets = new URL(request.url).searchParams.getAll('address').flatMap((address) => {
+          const balance = this.jettonBalances.get(address);
 
-        return (
-          this.refuseWithoutKey(request) ??
-          HttpResponse.json({ jetton_wallets: balance === undefined ? [] : [{ address, balance: balance.toString() }] })
-        );
+          return balance === undefined ? [] : [{ address: address.toUpperCase(), balance: balance.toString() }];
+        });
+
+        return this.refuseWithoutKey(request) ?? HttpResponse.json({ jetton_wallets: wallets });
       }),
       http.get(`${V2}/getConfigParam`, ({ request }) => {
         const index = new URL(request.url).searchParams.get('config_id');

@@ -1,3 +1,4 @@
+import { BudgetSpentError, nextStepAt } from './request-budget';
 import { SEARCH_INTERVAL_MS } from './timeout-schedule';
 import type { TonApi } from './ton-api';
 
@@ -59,7 +60,8 @@ export class RelayedSearch {
 
   /**
    * Runs each due search. A message whose transaction the search found, or whose expiry time passed,
-   * stops waiting. A failed search keeps the message: the next search or the expiry time decides.
+   * stops waiting. A failed search keeps the message: the next search or the expiry time decides. A
+   * search that the request budget refused comes at the next budget step.
    *
    * @param now - The current time.
    * @param table - The raw address of the table.
@@ -67,29 +69,40 @@ export class RelayedSearch {
    */
   async run(now: number, table: string): Promise<boolean> {
     const due = (await this.stored()).filter(({ searchAt }) => searchAt <= now);
-    const done = await Promise.all(
-      due.map(async ({ hash, expiresAt }) => {
+    const outcomes = await Promise.all(
+      due.map(async ({ hash, expiresAt }): Promise<'done' | 'waiting' | 'refused'> => {
         if (now >= expiresAt) {
-          return true;
+          return 'done';
         }
 
         const found = await this.api.findTraceTransaction(hash, table).catch((error: unknown) => {
+          if (error instanceof BudgetSpentError) {
+            return 'refused' as const;
+          }
+
           console.error('The search for the relayed message %s failed: %o', hash, error);
 
           return null;
         });
 
-        return found !== null;
+        return found === 'refused' ? found : found === null ? 'waiting' : 'done';
       })
     );
-    const doneHashes = new Set(due.filter((_, index) => done[index]).map(({ hash }) => hash));
-    const searched = new Set(due.map(({ hash }) => hash));
+    const hashesWith = (outcome: string): Set<string> => new Set(due.filter((_, index) => outcomes[index] === outcome).map(({ hash }) => hash));
+    const doneHashes = hashesWith('done');
+    const searched = hashesWith('waiting');
+    const refused = hashesWith('refused');
+    const searchAtOf = (relayed: StoredRelayed): number => {
+      if (refused.has(relayed.hash)) {
+        return Math.min(nextStepAt(now), relayed.expiresAt);
+      }
+
+      return searched.has(relayed.hash) ? Math.min(now + SEARCH_INTERVAL_MS, relayed.expiresAt) : relayed.searchAt;
+    };
     // A wake can add a message during the searches, so the update starts from the stored list.
     const next = (await this.stored())
       .filter(({ hash }) => !doneHashes.has(hash))
-      .map((relayed) =>
-        searched.has(relayed.hash) ? { ...relayed, searchAt: Math.min(now + SEARCH_INTERVAL_MS, relayed.expiresAt) } : relayed
-      );
+      .map((relayed) => ({ ...relayed, searchAt: searchAtOf(relayed) }));
     await (next.length === 0 ? this.storage.delete(RELAYED_KEY) : this.storage.put<StoredRelayed[]>(RELAYED_KEY, next));
 
     return doneHashes.size > 0;

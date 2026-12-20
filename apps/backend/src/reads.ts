@@ -38,6 +38,18 @@ export const isNotReady = ([major, minor, patch]: Version): boolean => major ===
  */
 export const readFeePrices = async (api: TonApi): Promise<FeePricesMessage> => {
   const [param21, param25] = await Promise.all([api.getConfigParam(21), api.getConfigParam(25)]);
+
+  return feePricesMessageOf(param21, param25);
+};
+
+/**
+ * Gives the fee prices of config parameters 21 and 25.
+ *
+ * @param param21 - Config parameter 21 as a base64 BOC.
+ * @param param25 - Config parameter 25 as a base64 BOC.
+ * @returns The fee prices, each value as decimal text.
+ */
+export const feePricesMessageOf = (param21: string, param25: string): FeePricesMessage => {
   const { gas, forward } = feePricesFromParams(Cell.fromBase64(param21), Cell.fromBase64(param25));
 
   return {

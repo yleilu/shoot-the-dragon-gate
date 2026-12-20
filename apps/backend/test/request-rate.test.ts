@@ -95,14 +95,15 @@ describe('request rate', () => {
     vi.useRealTimers();
   });
 
-  test('architecture#4 with 2 tables with a connected browser and one open console channel the fake TON HTTP API gets fewer than 600 requests in 60 s', async () => {
+  test('architecture#4 with 2 tables with a connected browser and one open console channel the fake TON HTTP API gets fewer than 600 requests in 60 s and at most 10 in each 1 s step', async () => {
     await connectDemo();
     const counts = await measureWindow(fake);
 
     expect(totalOf(counts)).toBeLessThan(WINDOW_STEPS * TONCENTER_LIMIT_PER_S);
+    expect(Math.max(...counts.perStep)).toBeLessThanOrEqual(TONCENTER_LIMIT_PER_S);
   });
 
-  test('architecture#4 with the demo load and one relayed message that never reaches its table the fake TON HTTP API gets fewer than 600 requests in 60 s', async () => {
+  test('architecture#4 with the demo load and one relayed message that never reaches its table the fake TON HTTP API gets fewer than 600 requests in 60 s and at most 10 in each 1 s step', async () => {
     setActiveWallet(fake, PLAYER.address, PLAYER.init);
     await connectDemo();
     const { ok } = await relayBoc({ boc: signedBocOf(PLAYER, [join(TABLES[0])]) }, depsOf([TABLES[0]]));
@@ -111,9 +112,10 @@ describe('request rate', () => {
     expect(ok).toBe(true);
     expect(counts.perPath[SEARCH_PATH]).toBe(SEARCHES_IN_WINDOW);
     expect(totalOf(counts)).toBeLessThan(WINDOW_STEPS * TONCENTER_LIMIT_PER_S);
+    expect(Math.max(...counts.perStep)).toBeLessThanOrEqual(TONCENTER_LIMIT_PER_S);
   });
 
-  test('architecture#4 with the demo load and one Timeout in flight the fake TON HTTP API gets fewer than 600 requests in 60 s', async () => {
+  test('architecture#4 with the demo load and one Timeout in flight the fake TON HTTP API gets fewer than 600 requests in 60 s and at most 10 in each 1 s step', async () => {
     setTableGetters(fake, TABLES[0].toRawString(), turnState);
     fake.blockTimeMs = DEADLINE_MS;
     await connectDemo();
@@ -122,5 +124,6 @@ describe('request rate', () => {
     expect(fake.sentBocs).toHaveLength(1);
     expect(counts.perPath[SEARCH_PATH]).toBeGreaterThan(0);
     expect(totalOf(counts)).toBeLessThan(WINDOW_STEPS * TONCENTER_LIMIT_PER_S);
+    expect(Math.max(...counts.perStep)).toBeLessThanOrEqual(TONCENTER_LIMIT_PER_S);
   });
 });

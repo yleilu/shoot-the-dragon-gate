@@ -3,6 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { RelayedSearch } from './chain-search';
 import { nowMs } from './clock';
 import { FeePriceCache, feePricesOfMessage } from './fee-prices';
+import { BudgetSpentError, nextStepAt, RequestBudget } from './request-budget';
 import { alarmMarginMs } from './latency';
 import { COPY_KEY, FAILED_KEY, LAST_TIMEOUT_KEY, maintainerFieldOf, RETRY_KEY, TableReader } from './table-reader';
 import { deadlineCheckAt, nextAlarmAt, READ_INTERVAL_MS, SEARCH_INTERVAL_MS, timeoutsStopped } from './timeout-schedule';
@@ -21,6 +22,12 @@ const MARKER_KEY = 'marker';
 const SAMPLES_KEY = 'samples';
 const READ_AT_KEY = 'readAt';
 
+/**
+ * The request budget of one table object in one 1 s step (architecture.md, *Request rate*). A read
+ * takes 2 requests, so a search or a fee price read waits for a step with no read.
+ */
+export const TABLE_REQUESTS_PER_STEP = 2;
+
 // The table object keeps the latest block lag samples only, so the storage value stays small.
 // Provisional, not measured: 100 samples are 5 times the 20 samples that the 95th percentile needs.
 const MAX_LAG_SAMPLES = 100;
@@ -32,6 +39,8 @@ const MAX_LAG_SAMPLES = 100;
  * Timeout of the table through the wallet object (*Timeout scheduling*, *In-flight marker*).
  */
 export class TableObject extends DurableObject<Env> {
+  private readonly budget: RequestBudget;
+  private readonly pacedApi: TonApi;
   private readonly api: TonApi;
   private readonly feePrices: FeePriceCache;
   private readonly relayed: RelayedSearch;
@@ -40,9 +49,13 @@ export class TableObject extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.api = tonApiOf(env);
-    this.feePrices = new FeePriceCache(ctx.storage, this.api);
-    this.relayed = new RelayedSearch(ctx.storage, this.api);
+    this.budget = new RequestBudget(TABLE_REQUESTS_PER_STEP);
+    // The reads, the seqno reads and the sends count in the budget and never wait. The searches and the
+    // fee price reads wait for a budget step with a request left.
+    this.pacedApi = tonApiOf(env, this.budget);
+    this.api = this.pacedApi.unpaced();
+    this.feePrices = new FeePriceCache(ctx.storage, this.pacedApi);
+    this.relayed = new RelayedSearch(ctx.storage, this.pacedApi);
   }
 
   private get address(): string {
@@ -124,6 +137,9 @@ export class TableObject extends DurableObject<Env> {
       await this.runSchedule(now, read);
     } else {
       await this.checkMarker(marker, now, read);
+    }
+    if (this.ctx.getWebSockets().length > 0) {
+      await this.feePrices.refresh().catch((error: unknown) => console.error('The fee price read of table %s failed: %o', this.address, error));
     }
 
     await this.scheduleAlarm();
@@ -224,13 +240,17 @@ export class TableObject extends DurableObject<Env> {
     // A failed search keeps the marker: the next search or the re-check decides.
     // The wallet transaction comes first. The table transaction in the trace of the message shows that
     // the Timeout reached the table, so the read after it sees the Timeout.
-    const found = await this.api.findTraceTransaction(marker.hash, this.address).catch((error: unknown) => {
-      console.error('The search for the Timeout %s of table %s failed: %o', marker.hash, this.address, error);
+    const found = await this.pacedApi.findTraceTransaction(marker.hash, this.address).catch((error: unknown) => {
+      if (!(error instanceof BudgetSpentError)) {
+        console.error('The search for the Timeout %s of table %s failed: %o', marker.hash, this.address, error);
+      }
 
       return null;
     });
     if (found === null) {
-      await this.ctx.storage.put<StoredMarker>(MARKER_KEY, { ...marker, searchAt: Math.min(now + SEARCH_INTERVAL_MS, marker.recheckAt) });
+      // A search that the request budget refused comes at the next budget step.
+      const searchAt = Math.min(this.budget.retryAt() ?? now + SEARCH_INTERVAL_MS, marker.recheckAt);
+      await this.ctx.storage.put<StoredMarker>(MARKER_KEY, { ...marker, searchAt });
       await this.browserRead(now, read);
 
       return;
@@ -365,8 +385,15 @@ export class TableObject extends DurableObject<Env> {
       this.relayed.nextAt(),
       this.ctx.storage.get<number>(READ_AT_KEY)
     ]);
-    const next = nextAlarmAt({ now: nowMs(), browsers: this.ctx.getWebSockets().length, lastReadAt, deadlineCheckAt: checkAt, marker });
-    const alarm = next === null || searchAt === null ? (next ?? searchAt) : Math.min(next, searchAt);
+    const now = nowMs();
+    const browsers = this.ctx.getWebSockets().length;
+    // Old fee prices get their read in the next budget step.
+    const feeAt = browsers > 0 && (await this.feePrices.isOld()) ? nextStepAt(now) : null;
+    const next = nextAlarmAt({ now, browsers, lastReadAt, deadlineCheckAt: checkAt, marker });
+    const alarm = [next, searchAt, feeAt].reduce<number | null>(
+      (earliest, at) => (at === null ? earliest : earliest === null ? at : Math.min(earliest, at)),
+      null
+    );
     if (alarm === null) {
       await this.ctx.storage.deleteAlarm();
     } else {

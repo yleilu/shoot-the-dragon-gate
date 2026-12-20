@@ -99,15 +99,15 @@ export class ConsoleLobby {
   }
 
   /**
-   * Reads the new transactions of GameLobby and folds them. At the first start, it first reads the list
-   * with the getters. It wakes the table object of each table that the fold added.
+   * Folds the new transactions of GameLobby. At the first start, it first reads the list with the
+   * getters. It wakes the table object of each table that the fold added.
    *
    * @param blockTime - The block time of this read, in Unix milliseconds.
+   * @param lastLt - The last lt of the GameLobby account, from the account read of this read.
    */
-  async read(blockTime: number): Promise<void> {
+  async read(blockTime: number, lastLt: bigint): Promise<void> {
     const lobby = this.lobby.toRawString();
     if (this.state().lobby_lt === null) {
-      const { lastLt } = await this.api.getAccountState(lobby);
       const list = await readLobbyTableList(this.api, this.lobby);
       // Another read can build the list during the waits. The first list stays.
       if (this.state().lobby_lt === null) {
@@ -117,7 +117,6 @@ export class ConsoleLobby {
     }
 
     const fromLt = BigInt(this.state().lobby_lt ?? '0');
-    const { lastLt } = await this.api.getAccountState(lobby);
     if (lastLt > fromLt) {
       const { folds, blockedLt } = await this.foldsOf(await this.api.getTransactions(lobby, fromLt), blockTime);
       const added = this.store(folds, blockedLt);

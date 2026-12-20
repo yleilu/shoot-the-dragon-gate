@@ -5,6 +5,7 @@ import { Timeout } from '@stdg/contracts-ts/src/gen/GameTable.gen';
 import { DurableObject } from 'cloudflare:workers';
 import { nowMs } from './clock';
 import { tonApiOf } from './ton-api';
+import type { WalletState } from './ton-api';
 
 /** The name of the one wallet object. Each caller gets it with `getByName(WALLET_OBJECT_NAME)`. */
 export const WALLET_OBJECT_NAME = 'maintainer';
@@ -75,10 +76,6 @@ export const maintainerWalletOf = (secretKeyHex: string): MaintainerWallet => {
  * of the maintainer wallet, one at a time, so two tables never use the same seqno.
  */
 export class WalletObject extends DurableObject<Env> {
-  // True after a read found the wallet account active. An active account stays active, so later
-  // sends skip the account state read. A new instance reads it one time again.
-  private active = false;
-
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec(`
@@ -106,14 +103,9 @@ export class WalletObject extends DurableObject<Env> {
     const api = tonApiOf(this.env);
     const { wallet, secretKey } = maintainerWalletOf(this.env.MAINTAINER_SECRET_KEY);
     const address = wallet.address.toRawString();
-    // A wallet that is not active gets its state init with the message. A wallet that became active
-    // during the wait ignores the state init.
-    if (!this.active) {
-      this.active = (await api.getAccountState(address)).status === 'active';
-    }
-
-    const withInit = !this.active;
-    const { seqno, sentAt, expiresAt } = await this.reserveSeqno(() => api.getWalletSeqno(address));
+    // The seqno read also gives the account status. A wallet that is not active gets its state init
+    // with the message.
+    const { seqno, status, sentAt, expiresAt } = await this.reserveSeqno(() => api.getWalletInformation(address));
     const transfer = wallet.createTransfer({
       seqno,
       secretKey,
@@ -122,7 +114,7 @@ export class WalletObject extends DurableObject<Env> {
       messages: [internal({ to: Address.parse(table), value, bounce: true, body: Timeout.toCell(Timeout.create({ roundId })) })]
     });
     const boc = beginCell()
-      .store(storeMessage(external({ to: wallet.address, init: withInit ? wallet.init : undefined, body: transfer })))
+      .store(storeMessage(external({ to: wallet.address, init: status === 'active' ? undefined : wallet.init, body: transfer })))
       .endCell()
       .toBoc()
       .toString('base64');
@@ -151,21 +143,24 @@ export class WalletObject extends DurableObject<Env> {
     return this.ctx.storage.sql.exec<StateRow>('SELECT * FROM wallet_state WHERE id = 1').one();
   }
 
-  // Reads the chain seqno until the message in flight reached the chain or expired. The expiry time
-  // ends the wait. Then it writes the new message in flight to the storage and returns its seqno and
-  // times. The check and the write have no await between them, so no other request runs between them,
-  // and two requests never reserve the same seqno. The write comes before the send, so a restart never
-  // signs a second message with this seqno before this one expires.
-  private async reserveSeqno(read: () => Promise<number>): Promise<Pick<SentTimeout, 'seqno' | 'sentAt' | 'expiresAt'>> {
+  // Reads the chain seqno and the account status until the message in flight reached the chain (the
+  // chain seqno increased) or expired. The expiry time ends the wait. Then it writes the new message in
+  // flight to the storage and returns its seqno, the status of the last read and the times. The check
+  // and the write have no await between them, so no other request runs between them, and two requests
+  // never reserve the same seqno. The write comes before the send, so a restart never signs a second
+  // message with this seqno before this one expires.
+  private async reserveSeqno(
+    read: () => Promise<WalletState>
+  ): Promise<Pick<SentTimeout, 'seqno' | 'sentAt' | 'expiresAt'> & Pick<WalletState, 'status'>> {
     for (;;) {
-      const seqno = await read();
+      const { seqno, status } = await read();
       const { pending_seqno: pendingSeqno, pending_expires_at: pendingExpiresAt } = this.state();
       const sentAt = nowMs();
       if (pendingSeqno === null || pendingExpiresAt === null || seqno > pendingSeqno || sentAt >= pendingExpiresAt) {
         const expiresAt = sentAt + EXPIRY_MS;
         this.ctx.storage.sql.exec('UPDATE wallet_state SET pending_seqno = ?, pending_expires_at = ? WHERE id = 1', seqno, expiresAt);
 
-        return { seqno, sentAt, expiresAt };
+        return { seqno, status, sentAt, expiresAt };
       }
 
       await scheduler.wait(SEQNO_POLL_MS);

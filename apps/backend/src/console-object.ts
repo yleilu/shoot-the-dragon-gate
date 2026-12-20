@@ -6,6 +6,7 @@ import { FeePriceCache, feePricesOfMessage } from './fee-prices';
 import { ConsoleLobby } from './console-lobby';
 import { maintainerState, timeoutReserve } from './maintainer-state';
 import { getterProvider } from './reads';
+import { nextStepAt, RequestBudget } from './request-budget';
 import { tonApiOf } from './ton-api';
 import { BACKEND_VERSION } from './version';
 import { maintainerWalletOf, WALLET_OBJECT_NAME } from './wallet-object';
@@ -20,6 +21,12 @@ export const CONSOLE_OBJECT_NAME = 'console';
 
 // The console object reads the chain about every 5 s while a console channel is open (architecture.md, *Console object*).
 const READ_INTERVAL_MS = 5_000;
+
+/**
+ * The request budget of the console object in one 1 s step (architecture.md, *Request rate*). A read
+ * takes 4 requests, so a fee price read waits for the next step.
+ */
+export const CONSOLE_REQUESTS_PER_STEP = 4;
 
 const STATE_TEXT: Readonly<Record<MaintainerState, MaintainerStatusMessage['state']>> = {
   ok: 'ok',
@@ -93,8 +100,10 @@ export class ConsoleObject extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.api = tonApiOf(env);
-    this.feePrices = new FeePriceCache(ctx.storage, this.api);
+    // The reads count in the budget and never wait. A fee price read waits for a step with room.
+    const pacedApi = tonApiOf(env, new RequestBudget(CONSOLE_REQUESTS_PER_STEP));
+    this.api = pacedApi.unpaced();
+    this.feePrices = new FeePriceCache(ctx.storage, pacedApi);
     ctx.storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS jetton_wallets (owner TEXT PRIMARY KEY, wallet TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS console_state (id INTEGER PRIMARY KEY CHECK (id = 1), maintainer_ton TEXT);
@@ -165,37 +174,56 @@ export class ConsoleObject extends DurableObject<Env> {
     }
   }
 
-  /** The read of each 5 s while a channel is open. With no channel, it reads nothing and sets no alarm. */
+  /**
+   * The read of each 5 s while a channel is open, and the read of old fee prices in a later 1 s step.
+   * With no channel, it reads nothing and sets no alarm.
+   */
   override async alarm(): Promise<void> {
     if (this.ctx.getWebSockets().length === 0) {
       return;
     }
 
-    await this.readAndSend();
-    await this.ctx.storage.setAlarm(nowMs() + READ_INTERVAL_MS);
+    const readAt = await this.ctx.storage.get<number>(READ_AT_KEY);
+    if (readAt === undefined || nowMs() - readAt >= READ_INTERVAL_MS) {
+      await this.readAndSend();
+    }
+
+    await this.feePrices.refresh().catch((error: unknown) => console.error('The fee price read of the console object failed: %o', error));
+    const now = nowMs();
+    const nextRead = ((await this.ctx.storage.get<number>(READ_AT_KEY)) ?? now) + READ_INTERVAL_MS;
+    await this.ctx.storage.setAlarm((await this.feePrices.isOld()) ? Math.min(nextStepAt(now), nextRead) : nextRead);
   }
 
-  // One read, then one console message to each channel. A failed read of the maintainer wallet gives
-  // the state lost contact. A failed lobby read keeps the stored list and results. Each other failed
-  // read sends nothing.
+  // One read, then one console message to each channel. One request reads the accounts of the
+  // maintainer wallet and of GameLobby. Its failure gives the state lost contact and keeps the stored
+  // list and results. Each other failed read sends nothing.
   private async readAndSend(): Promise<void> {
     await this.ctx.storage.put(READ_AT_KEY, nowMs());
     const sockets = this.ctx.getWebSockets();
+    const maintainer = maintainerWalletOf(this.env.MAINTAINER_SECRET_KEY).wallet.address.toRawString();
+    const lobby = Address.parse(this.env.LOBBY_ADDRESS).toRawString();
     try {
       const wallets = [...new Set(sockets.flatMap(walletsOf))];
-      const [status, blockTime, feePrices, walletData] = await Promise.all([
-        this.maintainerStatus(),
-        this.api.getBlockTime().then(async (time) => {
-          await this.lobby.read(time).catch((error: unknown) => console.error('The lobby read of the console object failed: %o', error));
-          // The window of the open results also passes while the lobby read fails.
-          this.lobby.prune(time);
+      const [accounts, blockTime, feePrices, walletData, timeouts] = await Promise.all([
+        this.api.getAccountStates([maintainer, lobby]).catch((error: unknown) => {
+          console.error('The read of the maintainer wallet and GameLobby failed: %o', error);
 
-          return time;
+          return null;
         }),
+        this.api.getBlockTime(),
         this.feePrices.get(),
-        Promise.all(wallets.map((wallet) => this.readWallet(wallet)))
+        this.readWallets(wallets),
+        this.timeoutStats()
       ]);
-      const maintainer = status(feePrices);
+      const lobbyAccount = accounts === null ? undefined : accounts.get(lobby);
+      if (lobbyAccount !== undefined) {
+        await this.lobby.read(blockTime, lobbyAccount.lastLt).catch((error: unknown) => console.error('The lobby read of the console object failed: %o', error));
+      }
+
+      // The window of the open results also passes while the lobby read fails.
+      this.lobby.prune(blockTime);
+      const maintainerAccount = accounts === null ? undefined : accounts.get(maintainer);
+      const status = this.maintainerStatus(maintainer, maintainerAccount === undefined ? null : maintainerAccount.balance, timeouts, feePrices);
       const tables = this.lobby.tables();
       const results = this.lobby.results();
       sockets.forEach((socket) => {
@@ -204,7 +232,7 @@ export class ConsoleObject extends DurableObject<Env> {
           kind: 'console',
           blockTime,
           feePrices,
-          maintainer,
+          maintainer: status,
           tables,
           openResults: results.filter(({ opener }) => own.has(opener)).map(({ result }) => result),
           wallets: walletData.filter(({ address }) => own.has(address))
@@ -221,21 +249,14 @@ export class ConsoleObject extends DurableObject<Env> {
     }
   }
 
-  // Reads the balance of the maintainer wallet and the Timeout values of the wallet object. The state
-  // needs the fee prices, so the result is a function of them.
-  private async maintainerStatus(): Promise<(prices: FeePricesMessage) => MaintainerStatusMessage> {
-    const address = maintainerWalletOf(this.env.MAINTAINER_SECRET_KEY).wallet.address.toRawString();
-    const [balance, timeouts] = await Promise.all([
-      this.api.getAccountState(address).then(
-        ({ balance: ton }) => ton,
-        (error: unknown) => {
-          console.error('The read of the maintainer wallet failed: %o', error);
-
-          return null;
-        }
-      ),
-      this.timeoutStats()
-    ]);
+  // The maintainer status from the balance of the maintainer wallet (null after a failed read), the
+  // Timeout values of the wallet object and the fee prices.
+  private maintainerStatus(
+    address: string,
+    balance: bigint | null,
+    timeouts: Pick<MaintainerStatusMessage, 'timeoutsSent' | 'lastTimeout'>,
+    prices: FeePricesMessage
+  ): MaintainerStatusMessage {
     if (balance !== null) {
       this.ctx.storage.sql.exec('UPDATE console_state SET maintainer_ton = ? WHERE id = 1', balance.toString());
     }
@@ -245,12 +266,12 @@ export class ConsoleObject extends DurableObject<Env> {
       .one().maintainer_ton;
     const ton = balance === null ? (stored ?? '0') : balance.toString();
 
-    return (prices) => ({
+    return {
       address,
       ton,
       ...timeouts,
       state: STATE_TEXT[maintainerState(balance, timeoutReserve(feePricesOfMessage(prices)))]
-    });
+    };
   }
 
   // The Timeout count and the last Timeout of the maintainer wallet, from the wallet object (architecture.md,
@@ -275,13 +296,31 @@ export class ConsoleObject extends DurableObject<Env> {
     return this.env.TABLES as unknown as DurableObjectNamespace<TableObject>;
   }
 
-  // The seqno, the TON balance and the DGS balance of a test player wallet. The address of its jetton
-  // wallet comes from the getter of the jetton master one time.
-  private async readWallet(address: string): Promise<WalletMessage> {
-    const [{ seqno, balance }, jettonWallet] = await Promise.all([this.api.getWalletInformation(address), this.jettonWalletOf(address)]);
-    const dgs = await this.api.getJettonBalance(jettonWallet);
+  // The seqno, the TON balance and the DGS balance of each test player wallet: one request for the
+  // wallets and one for their jetton wallets. The address of each jetton wallet comes from the getter
+  // of the jetton master one time.
+  private async readWallets(addresses: readonly string[]): Promise<WalletMessage[]> {
+    if (addresses.length === 0) {
+      return [];
+    }
 
-    return { address, seqno, ton: balance.toString(), dgs: dgs.toString() };
+    const [states, owned] = await Promise.all([
+      this.api.getWalletStates(addresses),
+      Promise.all(addresses.map(async (address) => ({ address, jettonWallet: await this.jettonWalletOf(address) })))
+    ]);
+    const balances = await this.api.getJettonBalances(owned.map(({ jettonWallet }) => jettonWallet));
+
+    return owned.map(({ address, jettonWallet }) => {
+      const state = states.get(address);
+      const dgs = balances.get(jettonWallet);
+
+      return {
+        address,
+        seqno: state === undefined ? 0 : state.seqno,
+        ton: (state === undefined ? 0n : state.balance).toString(),
+        dgs: (dgs ?? 0n).toString()
+      };
+    });
   }
 
   private async jettonWalletOf(owner: string): Promise<string> {

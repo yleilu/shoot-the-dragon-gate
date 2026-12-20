@@ -163,7 +163,9 @@ describe('console object lobby', () => {
     fake.failingAddresses.add(LOBBY_RAW);
     const message = await nextRead(socket);
 
-    expect(message).toEqual(first);
+    // One request reads GameLobby and the maintainer wallet, so its failure also gives lost contact.
+    expect({ ...message, maintainer: first.maintainer }).toEqual(first);
+    expect(message.maintainer.state).toBe('lost contact');
   });
 
   test('architecture#4 a bounce whose failed table transaction is not indexed gets a null exit code at the 12th try', async () => {

@@ -1,16 +1,20 @@
 import { nowMs } from './clock';
-import { readFeePrices } from './reads';
+import { feePricesMessageOf } from './reads';
 import type { FeePricesMessage } from '@stdg/backend-api';
 import type { FeePrices } from '@stdg/contracts-ts/src/fees';
 import type { TonApi } from './ton-api';
 
-/** The fee prices are read at most one time each 60 s (architecture.md, *State message*). */
+/** Each fee price parameter is read at most one time each 60 s (architecture.md, *State message*). */
 export const FEE_PRICE_MAX_AGE_MS = 60_000;
 
-const STORAGE_KEY = 'feePrices';
+// Config parameters 21 and 25. The cache keeps each parameter apart, so a budget can spread their reads.
+const FEE_PARAMS = [21, 25] as const;
 
-interface CachedFeePrices {
-  readonly prices: FeePricesMessage;
+const storageKeyOf = (index: number): string => `feeParam${index}`;
+
+interface CachedParam {
+  /** The parameter cell as a base64 BOC. */
+  readonly cell: string;
   readonly readAtMs: number;
 }
 
@@ -32,21 +36,60 @@ export class FeePriceCache {
   }
 
   /**
-   * Gives the fee prices. It reads them from the chain only when the last read is 60 s old or older.
+   * Gives the fee prices with no wait for the request budget. It reads a parameter only when the cache
+   * does not hold it: the budget counts that read and never refuses it. A cached parameter comes from
+   * the cache at each age. `refresh` reads the old parameters.
    *
    * @returns The fee prices, each value as decimal text.
    */
   async get(): Promise<FeePricesMessage> {
-    const now = nowMs();
-    const cached = await this.storage.get<CachedFeePrices>(STORAGE_KEY);
-    if (cached !== undefined && now - cached.readAtMs < FEE_PRICE_MAX_AGE_MS) {
-      return cached.prices;
+    const cells: string[] = [];
+    for (const index of FEE_PARAMS) {
+      const cached = await this.storage.get<CachedParam>(storageKeyOf(index));
+      cells.push(cached === undefined ? await this.read(index, this.api.unpaced()) : cached.cell);
     }
 
-    const prices = await readFeePrices(this.api);
-    await this.storage.put(STORAGE_KEY, { prices, readAtMs: now } satisfies CachedFeePrices);
+    const [param21 = '', param25 = ''] = cells;
 
-    return prices;
+    return feePricesMessageOf(param21, param25);
+  }
+
+  /**
+   * Reads each parameter whose last read is 60 s old or older, one after the other, while the request
+   * budget has room. A parameter with no room stays old.
+   *
+   * @returns True when no parameter is 60 s old or older.
+   */
+  async refresh(): Promise<boolean> {
+    for (const index of FEE_PARAMS) {
+      const cached = await this.storage.get<CachedParam>(storageKeyOf(index));
+      if (cached !== undefined && nowMs() - cached.readAtMs < FEE_PRICE_MAX_AGE_MS) {
+        continue;
+      }
+      if (!this.api.hasRoom()) {
+        return false;
+      }
+
+      await this.read(index, this.api);
+    }
+
+    return true;
+  }
+
+  /** True when the cache holds a parameter whose last read is 60 s old or older, so `refresh` reads it. */
+  async isOld(): Promise<boolean> {
+    const now = nowMs();
+    const cached = await Promise.all(FEE_PARAMS.map((index) => this.storage.get<CachedParam>(storageKeyOf(index))));
+
+    return cached.some((param) => param !== undefined && now - param.readAtMs >= FEE_PRICE_MAX_AGE_MS);
+  }
+
+  private async read(index: number, api: TonApi): Promise<string> {
+    const readAtMs = nowMs();
+    const cell = await api.getConfigParam(index);
+    await this.storage.put(storageKeyOf(index), { cell, readAtMs } satisfies CachedParam);
+
+    return cell;
   }
 }
 

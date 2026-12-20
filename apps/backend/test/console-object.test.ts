@@ -38,6 +38,10 @@ const FEE_PRICES = {
 const BLOCK_TIME_PATH = '/api/v3/masterchainInfo';
 // The default alarm margin of a table object before 20 lag samples exist.
 const DEFAULT_ALARM_MARGIN_MS = 1_500;
+const FEE_PRICE_MAX_AGE_MS = 60_000;
+const BUDGET_STEP_MS = 1_000;
+const CONSOLE_REQUESTS_PER_STEP = 4;
+const CONFIG_PATH = '/api/v2/getConfigParam';
 
 // The wallets that the console object keeps for its one channel.
 const channelWallets = (): Promise<unknown[]> =>
@@ -94,16 +98,36 @@ describe('console object', () => {
     expect(firstAlarm).toBe(FAKE_START_MS + READ_INTERVAL_MS);
     expect({ early, due }).toEqual({ early: 0, due: 1 });
     expect(second).toEqual(first);
-    // The second read needs no fee prices, no getter and no jetton wallet address: they stay from the first read.
-    expect(secondReadPaths.toSorted()).toEqual(
-      [
-        LOBBY_PATH,
-        LOBBY_PATH,
-        BLOCK_TIME_PATH,
-        ...WALLETS.map(() => '/api/v3/walletInformation'),
-        ...WALLETS.map(() => '/api/v3/jetton/wallets')
-      ].toSorted()
-    );
+    // The second read needs no fee prices, no getter and no jetton wallet address: they stay from the
+    // first read. One request reads GameLobby and the maintainer wallet, one the 5 wallets and one their jetton wallets.
+    expect(secondReadPaths.toSorted()).toEqual([LOBBY_PATH, BLOCK_TIME_PATH, '/api/v3/walletStates', '/api/v3/jetton/wallets'].toSorted());
+  });
+
+  test('architecture#4 the console read at the 60 s age of the fee prices reads no fee price, and the next 1 s step reads them with no console read', async () => {
+    setConsoleChain(fake, { nextIndex: 1, open: [0] });
+    const { socket } = await connectConsole();
+    for (let at = READ_INTERVAL_MS; at < FEE_PRICE_MAX_AGE_MS; at += READ_INTERVAL_MS) {
+      await nextRead(socket);
+    }
+
+    const before = fake.requests.length;
+    const read = await nextRead(socket);
+    const readPaths = fake.requests.slice(before).map(({ path }) => path);
+    const afterRead = fake.requests.length;
+    await advanceTo(FAKE_START_MS + FEE_PRICE_MAX_AGE_MS + BUDGET_STEP_MS, [consoleStub()]);
+
+    expect(read.feePrices).toEqual(FEE_PRICES);
+    expect(readPaths).toHaveLength(CONSOLE_REQUESTS_PER_STEP);
+    expect(readPaths).not.toContain(CONFIG_PATH);
+    expect(fake.requests.slice(afterRead).map(({ path }) => path)).toEqual([CONFIG_PATH, CONFIG_PATH]);
+  });
+
+  test('architecture#4 with fresh fee prices the console object sets no alarm for a fee price step', async () => {
+    setConsoleChain(fake, { nextIndex: 1, open: [0] });
+    await connectConsole();
+
+    expect(await consoleAlarm()).toBe(FAKE_START_MS + READ_INTERVAL_MS);
+    expect(await advanceTo(FAKE_START_MS + READ_INTERVAL_MS - 1, [consoleStub()])).toBe(0);
   });
 
   test('architecture#4 an open console channel with no hello yet gets a console message 5 s after it opened', async () => {

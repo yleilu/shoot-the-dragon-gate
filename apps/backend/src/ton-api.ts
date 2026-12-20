@@ -1,4 +1,5 @@
 import { Address } from '@ton/core';
+import type { RequestBudget } from './request-budget';
 
 // The client of the TON HTTP API (architecture.md, *TON HTTP API*). It uses toncenter API v3, and
 // API v2 for the one call that v3 does not have: a config parameter.
@@ -20,6 +21,23 @@ export interface AccountState {
   readonly data: string | null;
   readonly lastLt: bigint;
 }
+
+/** The seqno, the TON balance and the account status of a wallet. */
+export interface WalletState {
+  readonly seqno: number;
+  readonly balance: bigint;
+  readonly status: string;
+}
+
+const UNKNOWN_ACCOUNT: AccountState = { status: 'uninit', balance: 0n, code: null, data: null, lastLt: 0n };
+
+// Finds the entry of an address in a toncenter list. toncenter can write an address in another form
+// than the request, for example the raw form in upper case.
+const byAddress = <T extends { readonly address: string }>(entries: readonly T[]): ((address: string) => T | undefined) => {
+  const entryOf = new Map(entries.map((entry) => [Address.parse(entry.address).toRawString(), entry]));
+
+  return (address) => entryOf.get(Address.parse(address).toRawString());
+};
 
 export interface TonTransaction {
   readonly hash: string;
@@ -60,6 +78,8 @@ interface TonApiOptions {
   readonly baseUrl: string;
   readonly apiKey: string;
   readonly fetch: typeof fetch;
+  /** The request budget of the object that owns the client. A client with no budget is not paced. */
+  readonly budget?: RequestBudget;
 }
 
 interface RawTransaction {
@@ -122,16 +142,25 @@ const transactionOf = ({ hash, lt, now, in_msg: inMessage, out_msgs: outMessages
 
 /** Reads the chain through toncenter. Each method throws `TonApiError` on a failed request. */
 export class TonApi {
+  private readonly options: TonApiOptions;
   private readonly v3: string;
   private readonly v2: string;
   private readonly apiKey: string;
   private readonly fetch: typeof fetch;
+  private readonly budget: RequestBudget | null;
+  private readonly paced: boolean;
 
   /**
    * @param options - `baseUrl`: the base URL of API v3. It must end in `/v3`, else the constructor
    *   throws. `apiKey`: the toncenter API key. `fetch`: the fetch function for each request.
+   *   `budget`: the request budget of the owner. Each request takes one request of it, and a refused
+   *   request throws `BudgetSpentError` with no request.
+   * @param paced - False for a view whose requests the budget counts and never refuses.
    */
-  constructor(options: TonApiOptions) {
+  constructor(options: TonApiOptions, paced = true) {
+    this.options = options;
+    this.budget = options.budget ?? null;
+    this.paced = paced;
     this.v3 = options.baseUrl.replace(/\/+$/, '');
     if (!this.v3.endsWith(V3_SUFFIX)) {
       throw new Error(`The TON API URL must end in ${V3_SUFFIX}: ${options.baseUrl}`);
@@ -143,7 +172,24 @@ export class TonApi {
     this.fetch = options.fetch.bind(globalThis);
   }
 
+  /**
+   * A view of this client with the same budget, whose requests the budget counts and never refuses.
+   * For a read that cannot stop in the middle, such as the first start of an object.
+   */
+  unpaced(): TonApi {
+    return new TonApi(this.options, false);
+  }
+
+  /** True when the budget lets this client send one more request in the current step. */
+  hasRoom(): boolean {
+    return this.budget === null || !this.paced || this.budget.hasRoom();
+  }
+
   private async request<T>(url: string, init: RequestInit = {}): Promise<T> {
+    if (this.budget !== null) {
+      this.budget.take(this.paced);
+    }
+
     const headers = { 'X-API-Key': this.apiKey, ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }) };
     const response = await this.fetch(url, { ...init, headers }).catch((error: unknown) => {
       throw new TonApiError(`TON HTTP API request failed: ${String(error)}`, null);
@@ -155,8 +201,11 @@ export class TonApi {
     return (await response.json()) as T;
   }
 
-  private get<T>(path: string, params: Record<string, string>): Promise<T> {
-    return this.request<T>(`${this.v3}${path}?${new URLSearchParams(params).toString()}`);
+  // The params are pairs, so a list parameter such as `address` can repeat.
+  private get<T>(path: string, params: Record<string, string> | readonly (readonly [string, string])[]): Promise<T> {
+    const query = new URLSearchParams(Array.isArray(params) ? [...params] : Object.entries(params));
+
+    return this.request<T>(`${this.v3}${path}?${query.toString()}`);
   }
 
   private post<T>(path: string, body: unknown): Promise<T> {
@@ -170,27 +219,48 @@ export class TonApi {
    * @returns The state. An account that toncenter does not know reads as `uninit` with no code.
    */
   async getAccountState(address: string): Promise<AccountState> {
+    return (await this.getAccountStates([address])).get(address) ?? UNKNOWN_ACCOUNT;
+  }
+
+  /**
+   * Reads the states of several accounts with one request (`address` is a list parameter of
+   * `/accountStates`).
+   *
+   * @param addresses - The raw account addresses.
+   * @returns The state of each address, keyed by the address as the caller gave it. An account that
+   *   toncenter does not know reads as `uninit` with no code.
+   */
+  async getAccountStates(addresses: readonly string[]): Promise<Map<string, AccountState>> {
     const { accounts } = await this.get<{
       accounts: readonly {
+        address: string;
         status: AccountState['status'];
         balance: string;
         code_boc: string | null;
         data_boc: string | null;
         last_transaction_lt: string | null;
       }[];
-    }>('/accountStates', { address, include_boc: 'true' });
-    const account = accounts.at(0);
-    if (account === undefined) {
-      return { status: 'uninit', balance: 0n, code: null, data: null, lastLt: 0n };
-    }
+    }>('/accountStates', [...addresses.map((address) => ['address', address] as const), ['include_boc', 'true']]);
+    const found = byAddress(accounts);
 
-    return {
-      status: account.status,
-      balance: BigInt(account.balance),
-      code: account.code_boc,
-      data: account.data_boc,
-      lastLt: BigInt(account.last_transaction_lt ?? '0')
-    };
+    return new Map(
+      addresses.map((address) => {
+        const account = found(address);
+
+        return [
+          address,
+          account === undefined
+            ? UNKNOWN_ACCOUNT
+            : {
+                status: account.status,
+                balance: BigInt(account.balance),
+                code: account.code_boc,
+                data: account.data_boc,
+                lastLt: BigInt(account.last_transaction_lt ?? '0')
+              }
+        ];
+      })
+    );
   }
 
   /**
@@ -291,34 +361,70 @@ export class TonApi {
   }
 
   /**
-   * Reads the seqno and the TON balance of a wallet with one request.
+   * Reads the seqno, the TON balance and the account status of a wallet with one request.
    *
    * @param address - The wallet address.
-   * @returns The seqno (0 for a wallet with no seqno yet) and the TON balance.
+   * @returns The seqno (0 for a wallet with no seqno yet), the TON balance and the status.
    */
-  async getWalletInformation(address: string): Promise<{ readonly seqno: number; readonly balance: bigint }> {
-    const { seqno, balance } = await this.get<{ seqno: number | null; balance: string | null }>('/walletInformation', {
-      address,
-      use_v2: 'false'
-    });
+  async getWalletInformation(address: string): Promise<WalletState> {
+    const { seqno, balance, status } = await this.get<{ seqno: number | null; balance: string | null; status: string }>(
+      '/walletInformation',
+      { address, use_v2: 'false' }
+    );
 
-    return { seqno: seqno ?? 0, balance: BigInt(balance ?? '0') };
+    return { seqno: seqno ?? 0, balance: BigInt(balance ?? '0'), status };
   }
 
   /**
-   * Reads the balance of a jetton wallet.
+   * Reads the seqno, the TON balance and the status of several wallets with one request (`address`
+   * is a list parameter of `/walletStates`).
    *
-   * @param address - The address of the jetton wallet.
-   * @returns The balance, or 0 when the jetton wallet does not exist.
+   * @param addresses - The raw wallet addresses.
+   * @returns The state of each address, keyed by the address as the caller gave it. A wallet that
+   *   toncenter does not know reads as `uninit` with seqno 0 and no TON.
    */
-  async getJettonBalance(address: string): Promise<bigint> {
-    const { jetton_wallets: wallets } = await this.get<{ jetton_wallets: readonly { balance: string }[] }>(
-      '/jetton/wallets',
-      { address }
-    );
-    const wallet = wallets.at(0);
+  async getWalletStates(addresses: readonly string[]): Promise<Map<string, WalletState>> {
+    const { wallets } = await this.get<{
+      wallets: readonly { address: string; status: string; balance: string | null; seqno: number | null }[];
+    }>('/walletStates', addresses.map((address) => ['address', address] as const));
+    const found = byAddress(wallets);
 
-    return wallet === undefined ? 0n : BigInt(wallet.balance);
+    return new Map(
+      addresses.map((address) => {
+        const wallet = found(address);
+
+        return [
+          address,
+          wallet === undefined
+            ? { seqno: 0, balance: 0n, status: 'uninit' }
+            : { seqno: wallet.seqno ?? 0, balance: BigInt(wallet.balance ?? '0'), status: wallet.status }
+        ];
+      })
+    );
+  }
+
+  /**
+   * Reads the balances of several jetton wallets with one request (`address` is a list parameter of
+   * `/jetton/wallets`).
+   *
+   * @param addresses - The raw addresses of the jetton wallets.
+   * @returns The balance of each address, keyed by the address as the caller gave it. A jetton wallet
+   *   that does not exist has the balance 0.
+   */
+  async getJettonBalances(addresses: readonly string[]): Promise<Map<string, bigint>> {
+    const { jetton_wallets: wallets } = await this.get<{ jetton_wallets: readonly { address: string; balance: string }[] }>(
+      '/jetton/wallets',
+      [...addresses.map((address) => ['address', address] as const), ['limit', String(addresses.length)]]
+    );
+    const found = byAddress(wallets);
+
+    return new Map(
+      addresses.map((address) => {
+        const wallet = found(address);
+
+        return [address, wallet === undefined ? 0n : BigInt(wallet.balance)];
+      })
+    );
   }
 }
 
@@ -326,6 +432,8 @@ export class TonApi {
  * Builds the TON HTTP API client from the bindings of the Worker.
  *
  * @param env - The bindings: `TON_API_URL` and `TONCENTER_API_KEY`.
+ * @param budget - The request budget of the object that owns the client. With none, the client is not paced.
  * @returns The client. It sends each request through the global fetch.
  */
-export const tonApiOf = (env: Env): TonApi => new TonApi({ baseUrl: env.TON_API_URL, apiKey: env.TONCENTER_API_KEY, fetch });
+export const tonApiOf = (env: Env, budget?: RequestBudget): TonApi =>
+  new TonApi({ baseUrl: env.TON_API_URL, apiKey: env.TONCENTER_API_KEY, fetch, budget });

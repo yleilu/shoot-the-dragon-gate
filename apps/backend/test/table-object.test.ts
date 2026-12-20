@@ -27,6 +27,7 @@ const BOB = addressOf(0xb0);
 const READ_INTERVAL_MS = 2_000;
 const DEFAULT_ALARM_MARGIN_MS = 1_500;
 const FEE_PRICE_MAX_AGE_MS = 60_000;
+const BUDGET_STEP_MS = 1_000;
 const DEADLINE_S = FAKE_START_MS / 1000 + 60;
 const CONFIG_PATH = '/api/v2/getConfigParam';
 
@@ -203,7 +204,7 @@ describe('table object', () => {
     expect([fast, last].map(({ table }) => (table === null ? null : table.pot))).toEqual(['140', '140']);
   });
 
-  test('architecture#4 the table object reads the fee prices at most one time each 60 s', async () => {
+  test('architecture#4 the table object reads the fee prices at most one time each 60 s, in the 1 s step after the read that spent the request budget', async () => {
     await connect();
 
     expect(configReads(fake)).toBe(2);
@@ -212,7 +213,12 @@ describe('table object', () => {
 
     expect(configReads(fake)).toBe(2);
 
+    // The read takes the account and the block time: the budget step of 2 has no room for a parameter.
     await advanceTo(FAKE_START_MS + FEE_PRICE_MAX_AGE_MS, [tableStub()]);
+
+    expect(configReads(fake)).toBe(2);
+
+    await advanceTo(FAKE_START_MS + FEE_PRICE_MAX_AGE_MS + BUDGET_STEP_MS, [tableStub()]);
 
     expect(configReads(fake)).toBe(4);
   });

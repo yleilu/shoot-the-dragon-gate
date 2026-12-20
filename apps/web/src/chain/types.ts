@@ -154,6 +154,11 @@ export interface TableView {
   /** The result of the last `SetNextCards` to the table, or `null` before the first one. */
   readonly nextCardsResult: ActionResult | null;
   readonly lastTimeout: LastTimeout | null;
+  /**
+   * The state Timeout failing of the table, with the exit code of the last failed Timeout, or `null`.
+   * Testnet mode only: the maintainer field of the state message gives it (demo.md *Maintainer status*).
+   */
+  readonly timeoutFailing: { readonly exitCode: number } | null;
 }
 
 /** A table view of a table that is ready: it holds its config. */

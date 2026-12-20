@@ -38,6 +38,7 @@ const createTableView = (overrides: Partial<TableView> = {}): TableView => ({
   queueFiller: false,
   nextCardsResult: null,
   lastTimeout: null,
+  timeoutFailing: null,
   ...overrides,
 });
 

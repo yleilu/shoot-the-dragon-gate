@@ -15,9 +15,8 @@ import {
 import type { FeePrices } from '@stdg/contracts-ts';
 import { UNIT } from '../../game/format';
 import { CLIENT_VERSION } from '../../version';
+import { PLAYER_NAMES } from '../players';
 import { mintDgs } from './jetton';
-
-export const PLAYER_NAMES = ['Alice', 'Bob', 'Carol', 'Dave', 'Erin'] as const;
 
 // Start funding (demo.md *Chain connection*).
 const OPERATOR_TON = 1_000_000n * UNIT;

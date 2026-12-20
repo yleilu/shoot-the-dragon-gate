@@ -312,6 +312,7 @@ export const openTableView = async (
     queueFiller: false,
     nextCardsResult: null,
     lastTimeout: null,
+    timeoutFailing: null,
   };
 
   return readTableView(table, start, names);

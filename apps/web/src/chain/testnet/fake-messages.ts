@@ -1,0 +1,50 @@
+import type { ConsoleMessage, StateMessage, TableStateMessage } from '@stdg/backend-api';
+
+// The backend messages of the testnet tests. The unit tests and the browser tests share them, so this
+// file imports no JSON file: the browser test runner cannot load one.
+
+/** The fake time that each testnet test starts at. */
+export const START_MS = Date.parse('2026-12-19T12:00:00Z');
+
+/** The fee prices of a backend message. The reads of this task use no fee price. */
+export const FEE_PRICES: ConsoleMessage['feePrices'] = {
+  gas: { flatGasLimit: '100', flatGasPrice: '40000', gasPrice: '26214400' },
+  forward: { lumpPrice: '400000', bitPrice: '26214400', cellPrice: '2621440000' },
+};
+
+/** Two lobby tables, in the raw address form. */
+export const TABLE_A = `0:${'a'.repeat(64)}`;
+export const TABLE_B = `0:${'b'.repeat(64)}`;
+
+/** A console message with one lobby table, an ok maintainer and no wallet. */
+export const consoleMessage = (overrides: Partial<ConsoleMessage> = {}): ConsoleMessage => ({
+  kind: 'console',
+  blockTime: START_MS,
+  feePrices: FEE_PRICES,
+  maintainer: { address: `0:${'c'.repeat(64)}`, ton: '5000000000', timeoutsSent: 2, lastTimeout: null, state: 'ok' },
+  tables: [TABLE_A],
+  openResults: [],
+  wallets: [],
+  ...overrides,
+});
+
+/** The table state of a state message: no seat, no turn, round 1. */
+export const tableState = (overrides: Partial<TableStateMessage> = {}): TableStateMessage => ({
+  seats: [],
+  balances: [],
+  pot: '0',
+  roundId: '1',
+  turn: null,
+  ...overrides,
+});
+
+/** A state message of a ready table with `tableState()` and an empty maintainer field. */
+export const stateMessage = (overrides: Partial<StateMessage> = {}): StateMessage => ({
+  kind: 'state',
+  table: tableState(),
+  tableStatus: 'ready',
+  blockTime: START_MS,
+  feePrices: FEE_PRICES,
+  maintainer: { lastTimeout: null, timeoutFailing: null },
+  ...overrides,
+});

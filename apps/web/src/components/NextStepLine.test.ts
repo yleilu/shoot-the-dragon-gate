@@ -45,6 +45,7 @@ const createTable = (overrides: Partial<ReadyTableView> = {}): ReadyTableView =>
   queueFiller: false,
   nextCardsResult: null,
   lastTimeout: null,
+  timeoutFailing: null,
   ...overrides,
 });
 

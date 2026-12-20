@@ -33,10 +33,11 @@ struct (0x2c5f763e) SetNextCards {
 
 type TestTableMessage = TableMessage | SetNextCards
 
-// The root cell of TestGameTable: the three references of TableStorage and the next-card queue.
-// An empty cell is an empty queue.
+// The root cell of TestGameTable: the fields of TableStorage and the next-card queue. An empty
+// cell is an empty queue.
 struct TestTableStorage {
-    config: Cell<TableConfig>
+    origin: TableOrigin
+    config: Cell<TableConfig>?
     ledger: Cell<Ledger>
     game: Cell<GameState>
     nextCards: cell
@@ -46,6 +47,7 @@ struct TestTableStorage {
 fun TestTableStorage.fromState(state: TableState, nextCards: cell): TestTableStorage {
     val root = TableStorage.fromState(state);
     return {
+        origin: root.origin,
         config: root.config,
         ledger: root.ledger,
         game: root.game,
@@ -53,10 +55,10 @@ fun TestTableStorage.fromState(state: TableState, nextCards: cell): TestTableSto
     };
 }
 
-// The deploy data of TestGameTable: the three references of TableStorage and an empty queue
-// (contracts/test-table.md, Deploys).
-fun testTableInitialRoot(config: TableConfig): cell {
-    return TestTableStorage.fromState(TableState.initial(config), createEmptyCell()).toCell();
+// The deploy data of TestGameTable: the initial state and an empty queue (contracts/test-table.md,
+// Deploys).
+fun testTableInitialRoot(origin: TableOrigin): cell {
+    return TestTableStorage.fromState(TableState.initial(origin), createEmptyCell()).toCell();
 }
 
 // The 32 card values of the queue as one integer, first card in the highest 6 bits.
@@ -84,15 +86,16 @@ fun queuePick(shoe: Shoe, state: cell?): (int, cell?) {
     return (first, next.toCell());
 }
 
-// Checks in the order of test-table.md, SetNextCards: the start check, 1700, 1701, 1702, then
-// the TON. Then replaces the queue. An empty list stores an empty cell.
+// Checks in the order of test-table.md, SetNextCards: the address check, NotInitialized, 1700,
+// 1701, 1702, then the TON. Then replaces the queue. An empty list stores an empty cell.
 fun handleSetNextCards(
     in: TableInMessage,
     state: TableState,
     mutate nextCards: cell?,
     initialRoot: InitialRoot,
 ) {
-    runStartCheck(state.config, initialRoot);
+    checkInitialAddress(state.origin, initialRoot);
+    requireInitialized(state);
     val msg = SetNextCards.fromSlice(in.body);
     val queue = msg.cards.load();
     assert (queue.count <= MAX_NEXT_CARDS) throw TestTableError.QueueTooLong as int;

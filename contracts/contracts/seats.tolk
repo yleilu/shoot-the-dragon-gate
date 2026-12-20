@@ -97,11 +97,13 @@ fun GameState.runPotCheck(mutate self, pot: coins, blind: coins) {
 
 // The turn advance (contracts/table.md, Turn advance). Sends one UpkeepState event after each
 // round that starts and after the step that clears the turn.
+// Only an initialized table runs it, so the config is not null.
 fun advanceTurn(mutate state: TableState, mutate sourceState: cell?, pick: DrawPick) {
+    val config = state.config!;
     var game = state.game;
     while (true) {
         // Step 1.
-        if (game.seatCount() < state.config.minPlayers) {
+        if (game.seatCount() < config.minPlayers) {
             // Each caller clears the turn first, so no turn change happens here and no event is sent.
             game.turn = null;
             break;
@@ -111,7 +113,7 @@ fun advanceTurn(mutate state: TableState, mutate sourceState: cell?, pick: DrawP
         game.cursor = seatKey;
         var seat = game.seats.mustGet(seatKey);
         // Steps 3 and 4. A short turn moves no money, and no pot check follows it.
-        if (state.ledger.balanceOf(seat.player) < state.config.blind) {
+        if (state.ledger.balanceOf(seat.player) < config.blind) {
             if (seat.pendingSkip) {
                 game.removeSeat(seatKey);
                 emitSeatRemoved(seat.player, SeatRemovedReason.ShortTurn);
@@ -125,7 +127,7 @@ fun advanceTurn(mutate state: TableState, mutate sourceState: cell?, pick: DrawP
         // Step 5.
         seat.pendingSkip = false;
         if (!seat.paid) {
-            state.ledger.payToPot(seat.player, state.config.blind);
+            state.ledger.payToPot(seat.player, config.blind);
             seat.paid = true;
             emitBalanceChanged(
                 seat.player,
@@ -136,8 +138,8 @@ fun advanceTurn(mutate state: TableState, mutate sourceState: cell?, pick: DrawP
         }
         game.seats.set(seatKey, seat);
         // Step 6.
-        if (game.shoe.needsReshuffle(state.config.deckCount)) {
-            game.shoe = Shoe.full(state.config.deckCount);
+        if (game.shoe.needsReshuffle(config.deckCount)) {
+            game.shoe = Shoe.full(config.deckCount);
         }
         val gate1 = game.shoe.draw(mutate sourceState, pick);
         val gate2 = game.shoe.draw(mutate sourceState, pick);
@@ -147,7 +149,7 @@ fun advanceTurn(mutate state: TableState, mutate sourceState: cell?, pick: DrawP
         if (gatesAdjacent(gate1, gate2)) {
             game.turn = null;
             emitRoundEnded(game.roundId, seat.player, Outcome.Adjacent);
-            game.runPotCheck(state.ledger.pot, state.config.blind);
+            game.runPotCheck(state.ledger.pot, config.blind);
             emitUpkeepState(game.upkeepState());
             continue;
         }
@@ -156,7 +158,7 @@ fun advanceTurn(mutate state: TableState, mutate sourceState: cell?, pick: DrawP
             seatKey: seatKey,
             gate1: gate1,
             gate2: gate2,
-            deadline: blockchain.now() + state.config.turnTime,
+            deadline: blockchain.now() + config.turnTime,
         };
         emitUpkeepState(game.upkeepState());
         break;

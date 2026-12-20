@@ -7,8 +7,8 @@ import "@contracts/table-messages"
 import "@wrappers/TestGameTable.gen"
 import "@tests/helpers/table-setup"
 
-// Shoot limits. A table with p1 and p2 joined and the queue `cards`. The options set the address:
-// two tables with the same options are the same table.
+// Shoot limits. A table with p1 and p2 joined and the queue `cards`. The table index sets the
+// address: two tables with the same index are the same table.
 fun joinedTable(opts: TableOptions, cards: array<int>, players: int = 2): TestGameTable {
     val table = deployTestTable(opts);
     queueCards(table, cards);

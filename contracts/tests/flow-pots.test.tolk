@@ -71,7 +71,7 @@ get fun `test table-flow#2 the first turn charges one blind before the gate card
 }
 
 get fun `test table-flow#2 a Pass sends RoundEnded, then UpkeepState, then the blind of the next player`() {
-    val table = deployTestTable({ minPlayers: 2, turnTime: 153 });
+    val table = deployTestTable({ minPlayers: 2, tableIndex: 153 });
     queueCards(table, [3, 9, 28, 35]);
     joinPlayers(table, 2);
     val result = table.sendPass(player(1).address, { value: MIN_TON_PASS, bounce: true });

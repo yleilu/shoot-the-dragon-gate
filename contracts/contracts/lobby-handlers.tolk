@@ -18,11 +18,18 @@ enum LobbyError {
 // covers the worst path (tests/lobby.test.tolk): 45053 gas, measured with Acton 1.2.1
 const MIN_TON_OPEN_TABLE: coins = ton("0.03")
 
-// The address of a GameTable with `config` and the initial state: the hash of its state init.
-fun lobbyTableAddress(config: TableConfig): address {
-    return AutoDeployAddress {
-        stateInit: { code: gameTableCompiledCode(), data: tableInitialRoot(config) },
-    }.calculateAddress();
+// The state init of the GameTable of `tableIndex`: the origin of this lobby and the initial state
+// (contracts/lobby.md, Table address).
+fun lobbyTableState(tableIndex: int): ContractState {
+    return {
+        code: gameTableCompiledCode(),
+        data: tableInitialRoot({ lobby: contract.getAddress(), tableIndex: tableIndex }),
+    };
+}
+
+// The address of the GameTable of `tableIndex`. It depends only on the lobby and the index.
+fun lobbyTableAddress(tableIndex: int): address {
+    return AutoDeployAddress { stateInit: lobbyTableState(tableIndex) }.calculateAddress();
 }
 
 // The code of the first failed check of Open a table, steps 2 and 3, or null when all pass.
@@ -56,19 +63,24 @@ fun refuseOpen(opener: address, queryId: uint64, exitCode: int, received: coins)
     refusal.send(SEND_MODE_CARRY_ALL_BALANCE | SEND_MODE_IGNORE_ERRORS);
 }
 
-// Reserves the balance from before the message. Sends the rest with the state init of a new
-// GameTable and the body InitTable. `sendExcessesTo` is the opener, so the table returns the excess
-// of its wallet discovery to the opener. The deploy is bounceable, so a failed deploy comes back.
-fun deployTable(config: TableConfig, opener: address, received: coins) {
+// Reserves the balance from before the message. Sends the rest with the state init of the GameTable
+// of `tableIndex` and the body InitTable with `config`. The deploy is bounceable, so a failed
+// deploy comes back.
+fun deployTable(config: TableConfig, tableIndex: int, opener: address, received: coins) {
     reserveToncoinsOnBalance(
         excessReserve(contract.getOriginalBalance(), received),
         RESERVE_MODE_AT_MOST,
     );
     val deploy = createMessage({
         bounce: BounceMode.Only256BitsOfBody,
-        dest: { stateInit: { code: gameTableCompiledCode(), data: tableInitialRoot(config) } },
+        dest: { stateInit: lobbyTableState(tableIndex) },
         value: 0,
-        body: InitTable { sendExcessesTo: opener },
+        body: InitTable {
+            config: config.toCell(),
+            // WIP not final: docs/specs/contracts/table.md Init, tracked in P1 — the wallet reply returns its excess to sendExcessesTo, not through TableReady
+            sendExcessesTo: opener,
+            // WIP end: docs/specs/contracts/table.md Init
+        },
     });
     deploy.send(SEND_MODE_CARRY_ALL_BALANCE);
 }
@@ -78,7 +90,7 @@ fun deployTable(config: TableConfig, opener: address, received: coins) {
 // table address and sends the deploy.
 fun handleOpenTable(in: LobbyInMessage, mutate storage: LobbyStorage) {
     val msg = OpenTable.fromSlice(in.body, { throwIfOpcodeDoesNotMatch: 0xFFFF });
-    val config = storage.tableConfig(msg.params, storage.nextTableIndex);
+    val config = storage.tableConfig(msg.params);
     val error = openError(config, in.valueCoins);
     if (error != null) {
         refuseOpen(in.senderAddress, msg.queryId, error, in.valueCoins);
@@ -86,15 +98,16 @@ fun handleOpenTable(in: LobbyInMessage, mutate storage: LobbyStorage) {
     }
     val now = blockchain.now();
     storage.dropExpiredOpens(now);
+    val tableIndex = storage.nextTableIndex;
     val pending: PendingOpen = {
         opener: in.senderAddress,
         queryId: msg.queryId,
-        tableIndex: storage.nextTableIndex,
+        tableIndex: tableIndex,
         openedAt: now,
     };
-    storage.addPendingOpen(lobbyTableAddress(config), pending);
+    storage.addPendingOpen(lobbyTableAddress(tableIndex), pending);
     storage.nextTableIndex += 1;
-    deployTable(config, in.senderAddress, in.valueCoins);
+    deployTable(config, tableIndex, in.senderAddress, in.valueCoins);
 }
 
 // Reserves the balance from before the message. Sends the rest to the opener with

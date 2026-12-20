@@ -21,11 +21,11 @@ const V010: Version = {
 
 // The bounce of the InitTable deploy that the lobby sent to the table at `tableIndex`.
 fun bounceOfDeploy(lobby: GameLobby, tableIndex: int): SendResultList {
-    val table = openedTable(lobby, validParams(), tableIndex);
+    val table = openedTable(lobby, tableIndex);
     return deliverBounce(
         lobby,
         table.address,
-        InitTable { sendExcessesTo: opener().address }.toCell(),
+        initTableBody(TableOptions {}.config(), opener().address),
     );
 }
 
@@ -49,7 +49,7 @@ get fun `test lobby#1 when the deploy message bounces the lobby returns the fund
     expect(bounceRefundOf(result, lobby, opener().address).queryId).toEqual(OPEN_QUERY_ID);
     expect(testing.getAccountBalance(lobby.address) <= balanceBefore).toBeTrue();
     expect(
-        lobby.getPendingOpens().exists(openedTable(lobby, validParams(), 0).address),
+        lobby.getPendingOpens().exists(openedTable(lobby, 0).address),
     ).toBeFalse();
     expect(openOrderOf(lobby).exists(0)).toBeFalse();
 }
@@ -61,12 +61,12 @@ get fun `test lobby#1 a bounce does not change nextTableIndex and the next open 
     bounceOfDeploy(lobby, 0);
     expect(lobby.getNextTableIndex()).toEqual(2);
     val result = openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
-    val table2 = openedTable(lobby, validParams(), 2);
+    val table2 = openedTable(lobby, 2);
     expect(result).toHaveSuccessfulTx({ from: lobby.address, to: table2.address });
-    expect(table2.getConfig().origin.load().tableIndex).toEqual(2);
+    expect(table2.getOrigin().tableIndex).toEqual(2);
     expect(lobby.getNextTableIndex()).toEqual(3);
-    expect(table2.address == openedTable(lobby, validParams(), 0).address).toBeFalse();
-    expect(table2.address == openedTable(lobby, validParams(), 1).address).toBeFalse();
+    expect(table2.address == openedTable(lobby, 0).address).toBeFalse();
+    expect(table2.address == openedTable(lobby, 1).address).toBeFalse();
 }
 
 get fun `test lobby#1 a bounce after a later open refunds the opener of the bounced table`() {
@@ -78,10 +78,9 @@ get fun `test lobby#1 a bounce after a later open refunds the opener of the boun
     val result = bounceOfDeploy(lobby, 0);
     bounceRefundOf(result, lobby, openerA.address);
     val opens = lobby.getPendingOpens();
-    expect(opens.exists(openedTable(lobby, validParams(), 1).address)).toBeTrue();
+    expect(opens.exists(openedTable(lobby, 1).address)).toBeTrue();
     expect(
-        opens.get(openedTable(lobby, validParams(), 1).address).loadValue().opener ==
-            openerB.address,
+        opens.get(openedTable(lobby, 1).address).loadValue().opener == openerB.address,
     ).toBeTrue();
     expect(openOrderOf(lobby).exists(1)).toBeTrue();
 }
@@ -94,7 +93,7 @@ get fun `test lobby#1 a bounce from an address with no pending open changes noth
     val result = deliverBounce(
         lobby,
         testing.treasury("stranger").address,
-        InitTable { sendExcessesTo: opener().address }.toCell(),
+        initTableBody(TableOptions {}.config(), opener().address),
     );
     expect(result).toHaveSuccessfulTx({ to: lobby.address });
     expect(result.at(0).outMessages.size()).toEqual(0);

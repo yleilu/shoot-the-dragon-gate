@@ -15,8 +15,8 @@ get fun `test round#1 each adjacent gate pair ends the round with no move`() {
     val p2 = player(2).address;
     var rank = 0;
     while (rank <= 11) {
-        // A different turn time for each rank gives each table its own address.
-        val table = deployTestTable({ minPlayers: 2, turnTime: 60 + rank });
+        // A different table index for each rank gives each table its own address.
+        val table = deployTestTable({ minPlayers: 2, tableIndex: 60 + rank });
         // p1 gets the ranks `rank` and `rank + 1`. p2 gets the ranks 2 and 9 of suit 2.
         queueCards(table, [rank, rank + 1, 28, 35]);
         table.sendJoin(p1, { value: MIN_TON_JOIN, bounce: true });
@@ -59,7 +59,7 @@ get fun `test round#1 gates of rank 0 and 12 do not end the round`() {
 
 // A Shoot on the table. p1 is on turn with the gates `gate1` and `gate2`. The queue then holds
 // `hit` and the gates 28 and 35 (ranks 2 and 9) of p2. The bet is one blind, which is the pot.
-// The options set the address: two tables with the same options are the same table.
+// The table index sets the address: two tables with the same index are the same table.
 fun shootOnGates(
     opts: TableOptions,
     gate1: int,
@@ -138,7 +138,7 @@ get fun `test round#2 gates 3 and 9 and a hit card of rank 1 or 11 lose one bet`
     var index = 0;
     while (index < hitCards.size()) {
         val hit = hitCards.get(index);
-        val (table, result) = shootOnGates({ turnTime: 60 + index }, 3, 9, hit);
+        val (table, result) = shootOnGates({ tableIndex: 60 + index }, 3, 9, hit);
         expectShotEnded(
             table,
             result,
@@ -158,7 +158,7 @@ get fun `test round#2 gates 3 and 9 and a hit card of rank 3 or 9 lose two bets`
     var index = 0;
     while (index < hitCards.size()) {
         val hit = hitCards.get(index);
-        val (table, result) = shootOnGates({ turnTime: 70 + index }, 3, 9, hit);
+        val (table, result) = shootOnGates({ tableIndex: 70 + index }, 3, 9, hit);
         expectShotEnded(
             table,
             result,
@@ -206,7 +206,7 @@ get fun `test round#1 on gates of rank 0 and 12 the player on turn can shoot`() 
 
 get fun `test round#2 with gate ranks that differ the RoundEnded choice is null`() {
     // The Shoot holds the choice High. The table ignores it, so the event holds no choice.
-    val (table, result) = shootOnGates({ turnTime: 80 }, 3, 9, 18, Choice.High);
+    val (table, result) = shootOnGates({ tableIndex: 80 }, 3, 9, 18, Choice.High);
     expectShotEnded(
         table,
         result,
@@ -230,7 +230,7 @@ fun expectEqualGateShot(
     p1Balance: int,
     pot: int,
 ) {
-    val (table, result) = shootOnGates({ turnTime: 100 + salt }, 6, 19, hit, choice);
+    val (table, result) = shootOnGates({ tableIndex: 100 + salt }, 6, 19, hit, choice);
     expectShotEnded(
         table,
         result,
@@ -305,7 +305,7 @@ get fun `test round#3 equal gates 6 and a hit card of rank 6 lose three bets for
 }
 
 get fun `test round#3 a Shoot on equal gates with no choice fails with 1403 and changes nothing`() {
-    val table = deployTestTable({ turnTime: 110 });
+    val table = deployTestTable({ tableIndex: 110 });
     queueCards(table, [6, 19, 8, 28, 35]);
     table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
     table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
@@ -330,7 +330,7 @@ get fun `test round#3 a Shoot on equal gates with no choice fails with 1403 and 
 
 get fun `test round#7 equal aces with low succeed`() {
     // The aces 0 and 13. Low cannot win: a hit card of rank 5 loses 1×, rank 0 loses 3×.
-    val (table, result) = shootOnGates({ turnTime: 120 }, 0, 13, 5, Choice.Low);
+    val (table, result) = shootOnGates({ tableIndex: 120 }, 0, 13, 5, Choice.Low);
     expectShotEnded(
         table,
         result,
@@ -340,7 +340,7 @@ get fun `test round#7 equal aces with low succeed`() {
         8 * TEST_BLIND,
         3 * TEST_BLIND,
     );
-    val (table2, result2) = shootOnGates({ turnTime: 121 }, 0, 13, 26, Choice.Low);
+    val (table2, result2) = shootOnGates({ tableIndex: 121 }, 0, 13, 26, Choice.Low);
     expectShotEnded(
         table2,
         result2,
@@ -354,7 +354,7 @@ get fun `test round#7 equal aces with low succeed`() {
 
 get fun `test round#7 equal kings with high succeed`() {
     // The kings 12 and 25. High cannot win: a hit card of rank 5 loses 1×.
-    val (table, result) = shootOnGates({ turnTime: 130 }, 12, 25, 5, Choice.High);
+    val (table, result) = shootOnGates({ tableIndex: 130 }, 12, 25, 5, Choice.High);
     expectShotEnded(
         table,
         result,
@@ -366,8 +366,8 @@ get fun `test round#7 equal kings with high succeed`() {
     );
 }
 
-// Pass. p1 has the gates 3 and 9 (ranks differ) and p2 has the gates 28 and 35. The options set
-// the address: two tables with the same options are the same table.
+// Pass. p1 has the gates 3 and 9 (ranks differ) and p2 has the gates 28 and 35. The table index
+// sets the address: two tables with the same index are the same table.
 const PASS_CARDS = [3, 9, 28, 35]
 
 fun expectPassRejected(table: TestGameTable, from: address, exitCode: int) {
@@ -378,7 +378,7 @@ fun expectPassRejected(table: TestGameTable, from: address, exitCode: int) {
 }
 
 get fun `test round#5 a Pass moves no money and passes the turn`() {
-    val table = joinedTable({ turnTime: 150 }, PASS_CARDS);
+    val table = joinedTable({ tableIndex: 150 }, PASS_CARDS);
     val p1 = player(1).address;
     val p1Balance = table.getBalance(p1);
     val p2Balance = table.getBalance(player(2).address);
@@ -404,7 +404,7 @@ get fun `test round#5 a Pass moves no money and passes the turn`() {
 }
 
 get fun `test round#5 a Pass from a player who is not on turn fails with 1301 and changes nothing`() {
-    val table = joinedTable({ turnTime: 151 }, PASS_CARDS);
+    val table = joinedTable({ tableIndex: 151 }, PASS_CARDS);
     expectPassRejected(table, player(2).address, 1301);
     // A player with no seat is not on turn either.
     expectPassRejected(table, player(3).address, 1301);
@@ -415,7 +415,7 @@ get fun `test round#5 a Pass from a player who is not on turn fails with 1301 an
 }
 
 get fun `test round#5 a Pass from the maintainer fails and changes nothing`() {
-    val table = joinedTable({ turnTime: 152 }, PASS_CARDS);
+    val table = joinedTable({ tableIndex: 152 }, PASS_CARDS);
     expectPassRejected(table, maintainer().address, 1301);
     // Positive: the player on turn can pass.
     expect(

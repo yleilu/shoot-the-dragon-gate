@@ -10,7 +10,7 @@ import "@tests/helpers/table-setup"
 get fun `test table#1 a table that the lobby deploys has round id 0, a pot of 0, no seat, no turn, a full shoe and its table wallet`() {
     val lobby = deployLobby({ major: 0, minor: 1, patch: 0 });
     openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
-    val table = openedTable(lobby, validParams(), 0);
+    val table = openedTable(lobby, 0);
     val round = table.getRound();
     expect(round.roundId).toEqual(0);
     expect(round.turn == null).toBeTrue();

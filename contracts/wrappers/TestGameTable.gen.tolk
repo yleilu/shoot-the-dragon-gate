@@ -59,6 +59,7 @@ fun TestGameTable.deploy(self, from: address, config: SendParams = {}): SendResu
 fun TestGameTable.sendInitTable(
     self,
     from: address,
+    config_: TableConfig,
     sendExcessesTo: address,
     config: SendParams = {},
 ): SendResultList {
@@ -66,7 +67,10 @@ fun TestGameTable.sendInitTable(
         bounce: config.bounce,
         value: config.value,
         dest: self.address,
-        body: InitTable { sendExcessesTo },
+        body: InitTable {
+            config: config_.toCell(),
+            sendExcessesTo,
+        },
     });
     return net.send(from, genericMsg);
 }
@@ -228,7 +232,11 @@ fun TestGameTable.getVersion(self): (int, int, int) {
     return net.runGetMethod(self.address, "get_version");
 }
 
-fun TestGameTable.getConfig(self): TableConfig {
+fun TestGameTable.getOrigin(self): TableOrigin {
+    return net.runGetMethod(self.address, "get_origin");
+}
+
+fun TestGameTable.getConfig(self): TableConfig? {
     return net.runGetMethod(self.address, "get_config");
 }
 

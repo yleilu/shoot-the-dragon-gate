@@ -66,23 +66,9 @@ fun openTable(lobby: GameLobby, from: Treasury, params: TableParams, value: int)
     return lobby.sendAny(from.address, openBody(params), { value: value, bounce: true });
 }
 
-// The table that the lobby opens with `params` at `tableIndex`. The generated
-// `GameLobby.getTableAddress` passes `params` as one stack entry, but the getter takes its fields
-// as five entries. So this helper passes each field.
-fun openedTable(lobby: GameLobby, params: TableParams, tableIndex: int): GameTable {
-    val table: address = net.runGetMethod(
-        lobby.address,
-        "get_table_address",
-        [
-            params.blind,
-            params.turnTime,
-            params.deckCount,
-            params.minPlayers,
-            params.maxSeats,
-            tableIndex,
-        ],
-    );
-    return GameTable.fromAddress(table);
+// The table that the lobby opens at `tableIndex`.
+fun openedTable(lobby: GameLobby, tableIndex: int): GameTable {
+    return GameTable.fromAddress(lobby.getTableAddress(tableIndex));
 }
 
 // The values of all getters of the lobby. A rejection test compares them before and after.

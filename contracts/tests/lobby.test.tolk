@@ -27,16 +27,16 @@ get fun `test lobby#1 an open message with valid parameters deploys one GameTabl
     val lobby = deployLobby(V010);
     val params = validParams();
     val result = openTable(lobby, opener(), params, MIN_TON_OPEN_TABLE);
-    val table = openedTable(lobby, params, 0);
+    val table = openedTable(lobby, 0);
     expect(result).toHaveSuccessfulTx<InitTable>({ from: lobby.address, to: table.address });
     expect(isDeployed(table.address)).toBeTrue();
-    val config = table.getConfig();
+    val config = table.getConfig()!;
     expect(config.blind).toEqual(params.blind);
     expect(config.turnTime).toEqual(params.turnTime);
     expect(config.deckCount).toEqual(params.deckCount);
     expect(config.minPlayers).toEqual(params.minPlayers);
     expect(config.maxSeats).toEqual(params.maxSeats);
-    val origin = config.origin.load();
+    val origin = table.getOrigin();
     expect(origin.lobby == lobby.address).toBeTrue();
     expect(origin.tableIndex).toEqual(0);
     expect(config.jettonMaster == jettonMinter().address).toBeTrue();
@@ -49,14 +49,35 @@ get fun `test lobby#1 two open messages with the same parameters deploy two tabl
     val params = validParams();
     val first = openTable(lobby, opener(), params, MIN_TON_OPEN_TABLE);
     val second = openTable(lobby, opener(), params, MIN_TON_OPEN_TABLE);
-    val table0 = openedTable(lobby, params, 0);
-    val table1 = openedTable(lobby, params, 1);
+    val table0 = openedTable(lobby, 0);
+    val table1 = openedTable(lobby, 1);
     expect(table0.address == table1.address).toBeFalse();
     expect(first).toHaveSuccessfulTx({ from: lobby.address, to: table0.address });
     expect(second).toHaveSuccessfulTx({ from: lobby.address, to: table1.address });
-    expect(table0.getConfig().origin.load().tableIndex).toEqual(0);
-    expect(table1.getConfig().origin.load().tableIndex).toEqual(1);
+    expect(table0.getOrigin().tableIndex).toEqual(0);
+    expect(table1.getOrigin().tableIndex).toEqual(1);
     expect(lobby.getNextTableIndex()).toEqual(2);
+}
+
+get fun `test lobby#1 get_table_address of index 0, 1 and 2 gives the two opened tables and the next address`() {
+    val lobby = deployLobby(V010);
+    var other = validParams();
+    other.blind = 2 * TEST_BLIND;
+    val first = openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    val second = openTable(lobby, opener(), other, MIN_TON_OPEN_TABLE);
+    val table0 = openedTable(lobby, 0);
+    val table1 = openedTable(lobby, 1);
+    expect(first).toHaveSuccessfulTx<InitTable>({ from: lobby.address, to: table0.address });
+    expect(second).toHaveSuccessfulTx<InitTable>({ from: lobby.address, to: table1.address });
+    expect(table0.getConfig()!.blind).toEqual(TEST_BLIND);
+    expect(table1.getConfig()!.blind).toEqual(2 * TEST_BLIND);
+    // The address of index 2 is the hash of the origin of index 2 and the initial state.
+    val origin: TableOrigin = { lobby: lobby.address, tableIndex: 2 };
+    val next = GameTable.fromStorage(TableStorage.fromState(TableState.initial(origin)));
+    expect(lobby.getTableAddress(2) == next.address).toBeTrue();
+    expect(isDeployed(next.address)).toBeFalse();
+    val third = openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    expect(third).toHaveSuccessfulTx<InitTable>({ from: lobby.address, to: next.address });
 }
 
 // The TableOpenRefused that the lobby sent to `to` in the first transaction of `result`.
@@ -80,7 +101,7 @@ fun expectOpenRefused(params: TableParams, value: int, bounce: bool, exitCode: i
     val refusal = refusalOf(result, lobby, opener().address);
     expect(refusal.queryId).toEqual(OPEN_QUERY_ID);
     expect(refusal.exitCode).toEqual(exitCode);
-    expect(isDeployed(openedTable(lobby, params, 0).address)).toBeFalse();
+    expect(isDeployed(openedTable(lobby, 0).address)).toBeFalse();
     expect(testing.getAccountBalance(lobby.address) <= balanceBefore).toBeTrue();
     expect(lobby.snapshot()).toEqual(before);
 }
@@ -151,7 +172,7 @@ get fun `test lobby#1 an open with exactly its minimum TON deploys a table that 
     }
     testing.setNow(start + OPEN_BOUNCE_WINDOW + 1);
     val result = openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
-    val table = openedTable(lobby, validParams(), 4);
+    val table = openedTable(lobby, 4);
     val minter = jettonMinter();
     val open = result.findTransaction<OpenTable>({ to: lobby.address })!;
     expect(result).toHaveSuccessfulTx<ResponseWalletAddress>({ to: table.address });
@@ -168,7 +189,7 @@ get fun `test lobby#1 an open with exactly its minimum TON deploys a table that 
 get fun `test table#3 the wallet reply of a table that the lobby opened returns one ReturnExcessesBack to the opener and no message to the jetton master`() {
     val lobby = deployLobby(V010);
     val result = openTable(lobby, opener(), validParams(), grams("1"));
-    val table = openedTable(lobby, validParams(), 0);
+    val table = openedTable(lobby, 0);
     val minter = jettonMinter();
     expect(result).toHaveSuccessfulTx<ResponseWalletAddress>({ to: table.address });
     expect(excessReturnCount(result, table.address, opener().address)).toEqual(1);
@@ -188,7 +209,7 @@ get fun `test lobby#1 a message with an unknown opcode fails with 0xFFFF and cha
 get fun `test lobby#1 an open stores a pending open with the opener, the queryId and the time under the table address`() {
     val lobby = deployLobby(V010);
     openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
-    val found = lobby.getPendingOpens().get(openedTable(lobby, validParams(), 0).address);
+    val found = lobby.getPendingOpens().get(openedTable(lobby, 0).address);
     expect(found.isFound).toBeTrue();
     val pending = found.loadValue();
     expect(pending.opener == opener().address).toBeTrue();
@@ -197,7 +218,7 @@ get fun `test lobby#1 an open stores a pending open with the opener, the queryId
     expect(pending.openedAt).toEqual(testing.getNow());
     val order = openOrderOf(lobby).get(0);
     expect(order.isFound).toBeTrue();
-    expect(order.loadValue() == openedTable(lobby, validParams(), 0).address).toBeTrue();
+    expect(order.loadValue() == openedTable(lobby, 0).address).toBeTrue();
 }
 
 fun countOf<K, V>(entries: map<K, V>): int {
@@ -219,9 +240,9 @@ get fun `test lobby#1 an open removes a pending open older than the open bounce 
     testing.setNow(start + 1 + OPEN_BOUNCE_WINDOW);
     openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
     val opens = lobby.getPendingOpens();
-    expect(opens.exists(openedTable(lobby, validParams(), 0).address)).toBeFalse();
-    expect(opens.exists(openedTable(lobby, validParams(), 1).address)).toBeTrue();
-    expect(opens.exists(openedTable(lobby, validParams(), 2).address)).toBeTrue();
+    expect(opens.exists(openedTable(lobby, 0).address)).toBeFalse();
+    expect(opens.exists(openedTable(lobby, 1).address)).toBeTrue();
+    expect(opens.exists(openedTable(lobby, 2).address)).toBeTrue();
     val order = openOrderOf(lobby);
     expect(order.exists(0)).toBeFalse();
     expect(order.exists(1)).toBeTrue();
@@ -246,13 +267,13 @@ get fun `test lobby#1 an expired pending open with a larger table address than 4
     val lobby = deployLobby(V010);
     val start = testing.getNow();
     openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
-    val (_, expiredHash) = openedTable(lobby, validParams(), 0).address.getWorkchainAndHash();
+    val (_, expiredHash) = openedTable(lobby, 0).address.getWorkchainAndHash();
     testing.setNow(start + 1);
     var smaller = 0;
     var tableIndex = 1;
     while (smaller < 4) {
         openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
-        val (_, hash) = openedTable(lobby, validParams(), tableIndex).address.getWorkchainAndHash();
+        val (_, hash) = openedTable(lobby, tableIndex).address.getWorkchainAndHash();
         if (hash < expiredHash) {
             smaller += 1;
         }
@@ -260,7 +281,7 @@ get fun `test lobby#1 an expired pending open with a larger table address than 4
     }
     testing.setNow(start + OPEN_BOUNCE_WINDOW + 1);
     openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
-    val expired = openedTable(lobby, validParams(), 0).address;
+    val expired = openedTable(lobby, 0).address;
     expect(lobby.getPendingOpens().exists(expired)).toBeFalse();
     expect(openOrderOf(lobby).exists(0)).toBeFalse();
     expect(countOf(lobby.getPendingOpens())).toEqual(tableIndex);
@@ -298,7 +319,7 @@ get fun `test lobby#1 the expiry walk removes orphan openOrder entries, does not
     storage.nextTableIndex = 7;
     val lobby = deployLobbyWith(storage);
     val result = openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
-    val table = openedTable(lobby, validParams(), 7);
+    val table = openedTable(lobby, 7);
     expect(result).toHaveSuccessfulTx({ from: lobby.address, to: table.address });
     val order = openOrderOf(lobby);
     expect(order.exists(0)).toBeFalse();

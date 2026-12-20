@@ -7,6 +7,7 @@ import "@contracts/shoe"
 import "@contracts/table-storage"
 import "@wrappers/GameTable.gen"
 import "@wrappers/TestGameTable.gen"
+import "@tests/helpers/init-setup"
 import "@tests/helpers/table-setup"
 
 get fun `test cards#1 the rank of each card value is the value modulo 13`() {
@@ -90,47 +91,19 @@ get fun `test cards#2 a draw follows the seed so other seeds give other cards`()
     expect(differs).toBeTrue();
 }
 
-get fun `test cards#1 a direct deploy with 1 deck or 15 decks starts`() {
-    val one = newTestTable({ deckCount: 1 });
-    expect(
-        one.deploy(maintainer().address, { value: grams("1") }),
-    ).toHaveSuccessfulTx({ to: one.address });
-    expect(one.getShoe().cardsLeft).toEqual(52);
-    val fifteen = newTestTable({ deckCount: 15 });
-    expect(
-        fifteen.deploy(maintainer().address, { value: grams("1") }),
-    ).toHaveSuccessfulTx({ to: fifteen.address });
-    expect(fifteen.getShoe().cardsLeft).toEqual(780);
-    val gameOne = newGameTable({ deckCount: 1 }, TEST_SEED);
-    expect(
-        gameOne.deploy(maintainer().address, { value: grams("1") }),
-    ).toHaveSuccessfulTx({ to: gameOne.address });
-    val gameFifteen = newGameTable({ deckCount: 15 }, TEST_SEED);
-    expect(
-        gameFifteen.deploy(maintainer().address, { value: grams("1") }),
-    ).toHaveSuccessfulTx({ to: gameFifteen.address });
+get fun `test cards#1 an InitTable with 1 deck or 15 decks fills the shoe`() {
+    expectInitStarts({ deckCount: 1 });
+    expect(newTestTable({ deckCount: 1 }).getShoe().cardsLeft).toEqual(52);
+    expectInitStarts({ deckCount: 15, tableIndex: 1 });
+    expect(newTestTable({ tableIndex: 1 }).getShoe().cardsLeft).toEqual(780);
+    expect(newGameTable({ tableIndex: 1 }, TEST_SEED).getShoe().cardsLeft).toEqual(780);
 }
 
-fun expectDeckCountRejected(deckCount: int, minPlayers: int = 2) {
-    val test = newTestTable({ deckCount: deckCount, minPlayers: minPlayers });
-    expectDeployRejected(
-        test.deploy(maintainer().address, { value: grams("1") }),
-        test.address,
-        1000,
-    );
-    val game = newGameTable({ deckCount: deckCount, minPlayers: minPlayers }, TEST_SEED);
-    expectDeployRejected(
-        game.deploy(maintainer().address, { value: grams("1") }),
-        game.address,
-        1000,
-    );
-}
-
-get fun `test cards#1 a direct deploy with 0 decks or 16 decks fails with 1000 and changes nothing`() {
-    expectDeckCountRejected(0);
-    expectDeckCountRejected(16);
+get fun `test cards#1 an InitTable with 0 decks or 16 decks fails with 1000 and changes nothing`() {
+    expectInitFails({ deckCount: 0 }, 1000);
+    expectInitFails({ deckCount: 16 }, 1000);
     // The deck count is the first check: it wins over a bad minimum.
-    expectDeckCountRejected(0, 1);
+    expectInitFails({ deckCount: 0, minPlayers: 1 }, 1000);
 }
 
 // A 1-deck table with 2 players. The queue holds 15 rounds of gates with 2 different cards
@@ -211,17 +184,22 @@ fun gatesAfterTwoPasses(seed: int): array<int> {
 }
 
 // The gates of the first rounds of GameTable with the seed 42, from one recorded run. The seed
-// mixes the contract address, so a change of the contract code changes this list.
+// mixes the contract address, so a change of the contract code or of the deploy data changes
+// this list.
 fun recordedGatesOfSeed42(): array<int> {
     return [
-        11,
-        31,
+        25,
+        37,
+        44,
+        32,
+        9,
+        19,
+        17,
+        18,
         0,
-        33,
-        3,
-        4,
-        27,
-        6,
+        12,
+        40,
+        45,
     ];
 }
 

@@ -75,31 +75,19 @@ fun deployJetton(): JettonMinter {
     return minter;
 }
 
-// The deploy message of the lobby: the deploy data, with InitTable as the body
-// (contracts/jetton.md, Wallet discovery). The maintainer sends it and gets the excess.
-fun sendDeployWithInit(stateInit: ContractState): SendResultList {
-    val deploy = createMessage({
-        bounce: false,
-        value: grams("1"),
-        dest: { workchain: BASECHAIN, stateInit: stateInit },
-        body: InitTable { sendExcessesTo: maintainer().address },
-    });
-    return net.send(maintainer().address, deploy);
+// The lobby of the origin of the test tables, and the table index of the options.
+fun TableOptions.origin(self): TableOrigin {
+    return { lobby: testLobby().address, tableIndex: self.tableIndex };
 }
 
-// The deploy data of a table: the config of the options and the initial state of
-// contracts/table.md, Storage layout. The ledger is empty: the balances come from deposits.
-fun TableOptions.deployState(self): TableState {
-    var state = TableState.initial({
+// The config that the test lobby sends in the InitTable of the options.
+fun TableOptions.config(self): TableConfig {
+    return {
         version: {
             major: 0,
             minor: 1,
             patch: 0,
         },
-        origin: TableOrigin {
-            lobby: testLobby().address,
-            tableIndex: self.tableIndex,
-        }.toCell(),
         jettonMaster: jettonMinter().address,
         maintainer: maintainer().address,
         blind: self.blind,
@@ -107,25 +95,60 @@ fun TableOptions.deployState(self): TableState {
         deckCount: self.deckCount,
         minPlayers: self.minPlayers,
         maxSeats: self.maxSeats,
-    });
-    // A deck count outside 1 to 15 gets an empty shoe, because the counts of Shoe.full overflow
-    // uint208 at 16 decks. So the deploy data serializes, and start check item 1 rejects it.
-    if (self.deckCount < 1 || self.deckCount > 15) {
-        state.game.shoe = { cardsLeft: 0, counts: 0 };
-    }
-    return state;
+    };
 }
 
-// The table of the options, not deployed yet. A start-check test sends the deploy itself.
-fun newTestTable(opts: TableOptions): TestGameTable {
+// The InitTable body with `config`. The wallet reply returns its excess to `sendExcessesTo`.
+fun initTableBody(config: TableConfig, sendExcessesTo: address): cell {
+    return InitTable {
+        config: config.toCell(),
+        sendExcessesTo: sendExcessesTo,
+    }.toCell();
+}
+
+// `from` sends an InitTable with `config` and `value` TON to `table`. `table` is a TestGameTable
+// or a GameTable.
+fun sendInitTable<T>(table: T, from: address, config: TableConfig, value: int): SendResultList {
+    return table.sendAny(from, initTableBody(config, from), { value: value, bounce: true });
+}
+
+// The deploy message of the lobby: the deploy data, with InitTable as the body
+// (contracts/jetton.md, Wallet discovery). The test lobby sends it and gets the excess. The
+// InitTable must be accepted.
+fun sendDeployWithInit(stateInit: ContractState, config: TableConfig): SendResultList {
+    val deploy = createMessage({
+        bounce: false,
+        value: grams("1"),
+        dest: { workchain: BASECHAIN, stateInit: stateInit },
+        body: initTableBody(config, testLobby().address),
+    });
+    val result = net.send(testLobby().address, deploy);
+    expect(result).toHaveSuccessfulTx<InitTable>({ from: testLobby().address });
+    return result;
+}
+
+// The deploy data of a table: the initial state of contracts/table.md, Storage layout, with the
+// origin of the options. The config comes in InitTable, and the balances come from deposits.
+fun TableOptions.deployState(self): TableState {
+    return TableState.initial(self.origin());
+}
+
+// The TestGameTable with `state` as its deploy data and an empty queue, not deployed yet.
+fun testTableOfState(state: TableState): TestGameTable {
     testing.setRandomSeed(TEST_SEED);
-    val root = TableStorage.fromState(opts.deployState());
+    val root = TableStorage.fromState(state);
     return TestGameTable.fromStorage({
+        origin: root.origin,
         config: root.config,
         ledger: root.ledger,
         game: root.game,
         nextCards: createEmptyCell(),
     });
+}
+
+// The table of the options, not deployed yet. A start-check test sends the deploy itself.
+fun newTestTable(opts: TableOptions): TestGameTable {
+    return testTableOfState(opts.deployState());
 }
 
 fun newGameTable(opts: TableOptions, seed: int): GameTable {
@@ -135,7 +158,7 @@ fun newGameTable(opts: TableOptions, seed: int): GameTable {
 
 // The jetton master of `table`, read from its config.
 fun minterOf(table: TestGameTable): JettonMinter {
-    return JettonMinter.fromAddress(table.getConfig().jettonMaster);
+    return JettonMinter.fromAddress(table.getConfig()!.jettonMaster);
 }
 
 // Mints and deposits the balance of each funded player: p1..pN get `balance`, and player
@@ -155,7 +178,7 @@ fun fundPlayers<T>(table: T, minter: JettonMinter, opts: TableOptions) {
 fun deployTestTable(opts: TableOptions): TestGameTable {
     val minter = deployJetton();
     val table = newTestTable(opts);
-    sendDeployWithInit(table.stateInit!);
+    sendDeployWithInit(table.stateInit!, opts.config());
     fundPlayers(table, minter, opts);
     return table;
 }
@@ -163,14 +186,14 @@ fun deployTestTable(opts: TableOptions): TestGameTable {
 fun deployGameTable(opts: TableOptions, seed: int): GameTable {
     val minter = deployJetton();
     val table = newGameTable(opts, seed);
-    sendDeployWithInit(table.stateInit!);
+    sendDeployWithInit(table.stateInit!, opts.config());
     fundPlayers(table, minter, opts);
     return table;
 }
 
-// Deploys the jetton master, then a table with an empty deploy body. So the table has no table
-// wallet yet, and InitTable and ResponseWalletAddress pass their wallet checks.
-fun deployTableWithNoWallet(): TestGameTable {
+// Deploys the jetton master, then a table with an empty deploy body. So the table holds the
+// initial state: no config and no table wallet.
+fun deployTableWithNoConfig(): TestGameTable {
     deployJetton();
     val table = newTestTable({});
     expect(
@@ -179,14 +202,22 @@ fun deployTableWithNoWallet(): TestGameTable {
     return table;
 }
 
-// `from` sends an InitTable with `sendExcessesTo` to `table` in one transaction. The
-// RequestWalletAddress to the jetton master stays undelivered, so no reply comes.
+// A table with the config of the default options and no table wallet: the InitTable of the test
+// lobby waits for the reply of the jetton master. So ResponseWalletAddress passes its checks.
+fun deployTableWithNoWallet(): TestGameTable {
+    val table = deployTableWithNoConfig();
+    sendInitTableUndelivered(table, testLobby().address, testLobby().address);
+    return table;
+}
+
+// `from` sends an InitTable with the default config and `sendExcessesTo` to `table` in one
+// transaction. The RequestWalletAddress to the jetton master stays undelivered, so no reply comes.
 fun sendInitTableUndelivered(table: TestGameTable, from: address, sendExcessesTo: address) {
     val init = createMessage({
         bounce: true,
         value: grams("1"),
         dest: table.address,
-        body: InitTable { sendExcessesTo: sendExcessesTo },
+        body: initTableBody(TableOptions {}.config(), sendExcessesTo),
     });
     val sent: SendResultList = BigArray<SendResult>.createFromArray(
         [testing.processSingleTraceStep(from, init)],
@@ -203,31 +234,6 @@ fun walletReplyBody(wallet: address?): cell {
     }.toCell();
 }
 
-// Expects that the deploy `result` failed with `exitCode`. The emulator keeps the account active
-// after a failed deploy. So a second message must fail with the same code: the bad config
-// never starts.
-fun expectDeployRejected(result: SendResultList, table: address, exitCode: int) {
-    expect(result).toHaveFailedTx({ to: table, exitCode: exitCode });
-    val topUp = createMessage({ bounce: true, value: grams("1"), dest: table });
-    expect(net.send(player(1).address, topUp)).toHaveFailedTx({ to: table, exitCode: exitCode });
-}
-
-// Deploys the table of the options on both builds. Both deploys must fail with `exitCode`.
-fun expectDeployFails(opts: TableOptions, exitCode: int) {
-    val test = newTestTable(opts);
-    expectDeployRejected(
-        test.deploy(maintainer().address, { value: grams("1") }),
-        test.address,
-        exitCode,
-    );
-    val game = newGameTable(opts, TEST_SEED);
-    expectDeployRejected(
-        game.deploy(maintainer().address, { value: grams("1") }),
-        game.address,
-        exitCode,
-    );
-}
-
 // The body of the event T that `from` sent, inline or in a reference. Fails when no such event exists.
 fun expectEvent<T>(result: SendResultList, from: address): T {
     val found = result.findExternalOutMessage<T>({ from: from });
@@ -239,7 +245,8 @@ fun expectEvent<T>(result: SendResultList, from: address): T {
 struct TableSnapshot {
     upkeep: UpkeepState
     version: (int, int, int)
-    config: TableConfig
+    origin: TableOrigin
+    config: TableConfig?
     tableWallet: address?
     ledger: LedgerView
     balances: map<address, coins>
@@ -253,6 +260,7 @@ fun TestGameTable.snapshot(self): TableSnapshot {
     return {
         upkeep: self.getUpkeepState(),
         version: self.getVersion(),
+        origin: self.getOrigin(),
         config: self.getConfig(),
         tableWallet: self.getTableWallet(),
         ledger: self.getLedger(),
@@ -305,6 +313,7 @@ fun GameTable.snapshot(self): TableSnapshot {
     return {
         upkeep: self.getUpkeepState(),
         version: self.getVersion(),
+        origin: self.getOrigin(),
         config: self.getConfig(),
         tableWallet: self.getTableWallet(),
         ledger: self.getLedger(),
@@ -334,9 +343,14 @@ fun nextCardsOf(values: array<int>): cell {
     }.toCell() as cell;
 }
 
+// The SetNextCards body with the queue `values`, first card first.
+fun setNextCardsBody(values: array<int>): cell {
+    return SetNextCards { cards: nextCardsOf(values) as Cell<NextCards> }.toCell();
+}
+
 // Sets the next-card queue of `table` to `values`, in the order of the draws.
 fun queueCards(table: TestGameTable, values: array<int>) {
-    val body = SetNextCards { cards: nextCardsOf(values) as Cell<NextCards> }.toCell();
+    val body = setNextCardsBody(values);
     expect(
         table.sendAny(maintainer().address, body, { value: grams("1"), bounce: true }),
     ).toHaveSuccessfulTx({ to: table.address });

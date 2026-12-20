@@ -46,12 +46,11 @@ get fun `test jetton#1 a second ResponseWalletAddress from the jetton master fai
     expect(table.snapshot()).toEqual(before);
 }
 
-get fun `test jetton#1 an InitTable after the table wallet is set fails with 1602 and changes nothing`() {
+get fun `test jetton#1 an InitTable after the table wallet is set fails with 1009 and changes nothing`() {
     val table = deployTestTable({});
     val before = table.snapshot();
-    val body = InitTable { sendExcessesTo: player(1).address }.toCell();
-    val result = table.sendAny(player(1).address, body, { value: grams("1"), bounce: true });
-    expect(result).toHaveFailedTx({ from: player(1).address, to: table.address, exitCode: 1602 });
+    val result = sendInitTable(table, testLobby().address, TableOptions {}.config(), grams("1"));
+    expect(result).toHaveFailedTx({ from: testLobby().address, to: table.address, exitCode: 1009 });
     expect(result).toNotHaveTx<RequestWalletAddress>({ from: table.address });
     expect(table.snapshot()).toEqual(before);
 }
@@ -67,20 +66,24 @@ get fun `test jetton#1 a ResponseWalletAddress with no wallet address sets nothi
     expect(reply).toHaveSuccessfulTx({ to: table.address });
     expect(eventsOf<TableWalletSet>(reply, table.address)).toBeEmpty();
     expect(table.snapshot()).toEqual(before);
-    // A new InitTable asks again, and the reply sets the table wallet.
-    val retry = table.sendAny(
-        player(1).address,
-        InitTable { sendExcessesTo: player(1).address }.toCell(),
+    // The wallet discovery has no retry: a new InitTable fails with 1009.
+    val retry = sendInitTable(table, testLobby().address, TableOptions {}.config(), grams("1"));
+    expect(retry).toHaveFailedTx({ to: table.address, exitCode: 1009 });
+    expect(table.getTableWallet() == null).toBeTrue();
+    // Positive: a reply with a wallet address sets the table wallet.
+    val setting = table.sendAny(
+        jettonMinter().address,
+        walletReplyBody(walletOf(table.address)),
         { value: grams("1"), bounce: true },
     );
-    expect(retry).toHaveSuccessfulTx<ResponseWalletAddress>({ to: table.address });
+    expect(setting).toHaveSuccessfulTx({ to: table.address });
     expect(table.getTableWallet()! == walletOf(table.address)).toBeTrue();
 }
 
 get fun `test table#2 the table sends TableWalletSet when it stores the table wallet`() {
     deployJetton();
     val table = newTestTable({});
-    val result = sendDeployWithInit(table.stateInit!);
+    val result = sendDeployWithInit(table.stateInit!, TableOptions {}.config());
     val event = expectEvent<TableWalletSet>(result, table.address);
     expect(event.wallet == walletOf(table.address)).toBeTrue();
     expect(event.wallet == table.getTableWallet()!).toBeTrue();

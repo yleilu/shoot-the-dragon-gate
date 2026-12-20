@@ -87,8 +87,8 @@ fun GameLobby.getNextTableIndex(self): int {
     return net.runGetMethod(self.address, "get_next_table_index");
 }
 
-fun GameLobby.getTableAddress(self, params: TableParams, tableIndex: int): address {
-    return net.runGetMethod(self.address, "get_table_address", [params, tableIndex]);
+fun GameLobby.getTableAddress(self, index: int): address {
+    return net.runGetMethod(self.address, "get_table_address", [index]);
 }
 
 fun GameLobby.getPendingOpens(self): map<address, PendingOpen> {

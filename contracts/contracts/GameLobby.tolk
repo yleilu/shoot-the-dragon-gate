@@ -38,9 +38,8 @@ get fun get_next_table_index(): int {
     return LobbyStorage.fromCell(contract.getData()).nextTableIndex;
 }
 
-get fun get_table_address(params: TableParams, tableIndex: int): address {
-    val storage = LobbyStorage.fromCell(contract.getData());
-    return lobbyTableAddress(storage.tableConfig(params, tableIndex));
+get fun get_table_address(index: int): address {
+    return lobbyTableAddress(index);
 }
 
 get fun get_pending_opens(): map<address, PendingOpen> {

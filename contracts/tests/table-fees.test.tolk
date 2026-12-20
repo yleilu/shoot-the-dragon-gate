@@ -50,24 +50,14 @@ get fun `test table#3 an accepted Leave returns the excess to the payer with Ret
     expectExcessReturned(tableWithSeat(), player(1).address, leaveBody(), MIN_TON_LEAVE);
 }
 
-// An empty list passes the checks of SetNextCards, so only the TON check can fail.
-fun setNextCardsBody(): cell {
-    return SetNextCards {
-        cards: NextCards {
-            count: 0,
-            values: beginCell().storeUint(0, 192).endCell().beginParse() as bits192,
-        }.toCell(),
-    }.toCell();
-}
-
 get fun `test table#3 SetNextCards with 1 nanoton less than its minimum fails with 1100 and changes nothing`() {
     val table = deployTestTable({});
-    expectTonFloor(table, player(1).address, setNextCardsBody(), MIN_TON_SET_NEXT_CARDS);
+    expectTonFloor(table, player(1).address, setNextCardsBody([]), MIN_TON_SET_NEXT_CARDS);
 }
 
 get fun `test table#3 an accepted SetNextCards returns the excess to the payer with ReturnExcessesBack`() {
     val table = deployTestTable({});
-    expectExcessReturned(table, player(1).address, setNextCardsBody(), MIN_TON_SET_NEXT_CARDS);
+    expectExcessReturned(table, player(1).address, setNextCardsBody([]), MIN_TON_SET_NEXT_CARDS);
 }
 
 // A Shoot of one blind. The gate ranks differ, so the choice is not needed.

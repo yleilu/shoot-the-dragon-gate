@@ -16,10 +16,6 @@ import "@wrappers/TestGameTable.gen"
 import "@tests/helpers/money-setup"
 import "@tests/helpers/table-setup"
 
-fun setNextCardsBody(values: array<int>): cell {
-    return SetNextCards { cards: nextCardsOf(values) as Cell<NextCards> }.toCell();
-}
-
 // The nextCards reference of the stored root cell. Test helper: the table has no queue getter.
 fun queueOf(table: TestGameTable): cell {
     val account = testing.getAccountState(table.address)!;
@@ -94,7 +90,7 @@ get fun `test test-table#2 SetNextCards with a card value of 52 fails with 1701 
 get fun `test test-table#2 SetNextCards with a card that the shoe does not hold fails with 1702`() {
     val one = deployTestTable({ deckCount: 1 });
     expectCardsRejected(one, [4, 4], 1702);
-    val two = deployTestTable({ deckCount: 2 });
+    val two = deployTestTable({ deckCount: 2, tableIndex: 1 });
     expect(sendCards(two, [4, 4])).toHaveSuccessfulTx({ to: two.address });
     expect(queueOf(two).hash()).toEqual(nextCardsOf([4, 4]).hash());
 }

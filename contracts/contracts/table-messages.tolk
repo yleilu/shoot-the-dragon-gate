@@ -2,6 +2,7 @@
 // Each opcode and each event id is the CRC-32 of the struct name.
 import "@jetton/contracts/messages"
 import "rules"
+import "table-storage"
 
 // The fields of the InMessage that the handlers read. Tolk maps the InMessage fields to TVM
 // instructions, so a contract file cannot pass `in` to a shared function. It passes this struct.
@@ -17,9 +18,12 @@ struct TableBouncedMessage {
     bouncedBody: slice
 }
 
-// `sendExcessesTo` gets the excess TON of the wallet reply (contracts/table.md, Gas and fees).
+// The config of the table, from the lobby of the origin (contracts/table.md, Init).
 struct (0x2e0e02c5) InitTable {
+    config: Cell<TableConfig>
+    // WIP not final: docs/specs/contracts/table.md Init, tracked in P1 — the wallet reply returns its excess to sendExcessesTo, not through TableReady
     sendExcessesTo: address
+    // WIP end: docs/specs/contracts/table.md Init
 }
 
 struct (0x885377e9) Join {}

@@ -1,5 +1,6 @@
 export * from './code';
 export * from './errors';
+export * from './fee-prices';
 export * from './fees';
 
 // The generated modules share type names, so each module also has a namespace export.

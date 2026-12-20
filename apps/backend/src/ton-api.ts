@@ -1,11 +1,13 @@
 // The client of the TON HTTP API (architecture.md, *TON HTTP API*). It uses toncenter API v3, and
 // API v2 for the one call that v3 does not have: a config parameter.
 
-/** One entry of a TVM stack, as toncenter writes it. A number is hex text, for example `0x1f`. */
-export interface StackEntry {
-  readonly type: 'num' | 'cell' | 'slice';
-  readonly value: string;
-}
+/**
+ * One entry of a TVM stack, as toncenter writes it. A number is hex text, for example `0x1f`. A cell
+ * and a slice are base64 BOCs.
+ */
+export type StackEntry =
+  | { readonly type: 'num' | 'cell' | 'slice'; readonly value: string }
+  | { readonly type: 'null' };
 
 export interface AccountState {
   readonly status: 'active' | 'uninit' | 'frozen' | 'nonexist';
@@ -23,6 +25,8 @@ export interface TonTransaction {
   /** The block time of the transaction, in Unix milliseconds. */
   readonly nowMs: number;
   readonly inMessageHash: string | null;
+  /** The body of each external out message, as a base64 BOC. A contract event is such a message. */
+  readonly events: readonly string[];
 }
 
 export interface GetMethodResult {
@@ -53,6 +57,10 @@ interface RawTransaction {
   readonly lt: string;
   readonly now: number;
   readonly in_msg: { readonly hash: string } | null;
+  readonly out_msgs: readonly {
+    readonly destination: string | null;
+    readonly message_content: { readonly body: string };
+  }[];
 }
 
 const V3_SUFFIX = '/v3';
@@ -60,11 +68,13 @@ const V3_SUFFIX = '/v3';
 // The most transactions that one read gets. toncenter allows up to 256 for each request.
 const TRANSACTION_PAGE = 256;
 
-const transactionOf = ({ hash, lt, now, in_msg: inMessage }: RawTransaction): TonTransaction => ({
+const transactionOf = ({ hash, lt, now, in_msg: inMessage, out_msgs: outMessages }: RawTransaction): TonTransaction => ({
   hash,
   lt: BigInt(lt),
   nowMs: now * 1000,
-  inMessageHash: inMessage === null ? null : inMessage.hash
+  inMessageHash: inMessage === null ? null : inMessage.hash,
+  // An external out message has no destination.
+  events: outMessages.filter(({ destination }) => destination === null).map(({ message_content: { body } }) => body)
 });
 
 /** Reads the chain through toncenter. Each method throws `TonApiError` on a failed request. */

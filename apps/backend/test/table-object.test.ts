@@ -1,0 +1,190 @@
+// The first import: it sets `globalThis.window` before a TON library loads.
+import '../src/window';
+import {
+  BalanceChanged,
+  BalanceChangedReason,
+  PotChanged
+} from '@stdg/contracts-ts/src/gen/GameTable.gen';
+import { reset, runInDurableObject } from 'cloudflare:test';
+import { env, exports } from 'cloudflare:workers';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { maintainerWalletOf } from '../src/wallet-object';
+import { advanceBy, advanceTo, FAKE_START_MS, useFakeClock } from './fake-clock';
+import { addTableTransaction, EMPTY_TABLE, setTableGetters } from './fake-table';
+import { useFakeTonApi } from './fake-ton-api';
+import { addressOf, closeSockets, openTableSocket } from './sockets';
+import { until } from './until';
+import type { FakeTableState } from './fake-table';
+import type { FakeTonApi } from './fake-ton-api';
+import type { StateMessage } from '@stdg/backend-api';
+
+const TABLE = addressOf(0x7a);
+const TABLE_RAW = TABLE.toRawString();
+const ALICE = addressOf(0xa1);
+const BOB = addressOf(0xb0);
+const READ_INTERVAL_MS = 2_000;
+const DEFAULT_ALARM_MARGIN_MS = 1_500;
+const FEE_PRICE_MAX_AGE_MS = 60_000;
+const DEADLINE_S = FAKE_START_MS / 1000 + 60;
+const CONFIG_PATH = '/api/v2/getConfigParam';
+
+const MAINTAINER = maintainerWalletOf(env.MAINTAINER_SECRET_KEY).wallet.address.toRawString();
+
+// `exports` gives a typed namespace of the own Durable Object class. `env.TABLES` has no class type.
+const tableStub = () => exports.TableObject.getByName(TABLE_RAW);
+
+const alarmOf = (): Promise<number | null> => runInDurableObject(tableStub(), (_, state) => state.storage.getAlarm());
+
+const turnOfAlice: FakeTableState = {
+  seats: [
+    { seatKey: 1, player: ALICE, timeoutCount: 0 },
+    { seatKey: 2, player: BOB, timeoutCount: 1 }
+  ],
+  balances: [[ALICE, 900n]],
+  pot: 100n,
+  roundId: 3n,
+  turn: { player: ALICE, gate1: 4, gate2: 9, deadlineS: DEADLINE_S }
+};
+
+const configReads = (fake: FakeTonApi): number => fake.requests.filter(({ path }) => path === CONFIG_PATH).length;
+
+// Opens the WebSocket of the table and reads the hello and the first state message.
+const connect = async () => {
+  const socket = await openTableSocket(TABLE);
+  await socket.next();
+  const first = (await socket.next()) as StateMessage;
+
+  return { socket, first };
+};
+
+describe('table object', () => {
+  let fake: FakeTonApi;
+
+  beforeEach(async () => {
+    await reset();
+    fake = useFakeTonApi();
+    useFakeClock(FAKE_START_MS);
+    setTableGetters(fake, TABLE_RAW, EMPTY_TABLE);
+    addTableTransaction(fake, TABLE_RAW, 10n);
+  });
+
+  afterEach(() => {
+    closeSockets();
+    vi.useRealTimers();
+  });
+
+  test('architecture#4 at its first start the table object reads the state from the getters, then folds the later events', async () => {
+    setTableGetters(fake, TABLE_RAW, turnOfAlice);
+    // The getters already hold the events up to lt 10, so a fold of this event would be a second application.
+    fake.transactions.splice(0, fake.transactions.length);
+    addTableTransaction(fake, TABLE_RAW, 10n, [PotChanged.toCell(PotChanged.create({ pot: 999n }))]);
+    const { socket, first } = await connect();
+    addTableTransaction(fake, TABLE_RAW, 12n, [
+      BalanceChanged.toCell(BalanceChanged.create({ player: BOB, balance: 50n, reason: BalanceChangedReason.Deposit })),
+      PotChanged.toCell(PotChanged.create({ pot: 150n }))
+    ]);
+    await advanceBy(READ_INTERVAL_MS, [tableStub()]);
+    const second = (await socket.next()) as StateMessage;
+
+    expect(first.table).toEqual({
+      seats: [
+        { seatKey: 1, player: ALICE.toRawString(), paid: true, pendingSkip: false, timeoutCount: 0 },
+        { seatKey: 2, player: BOB.toRawString(), paid: true, pendingSkip: false, timeoutCount: 1 }
+      ],
+      balances: [{ player: ALICE.toRawString(), balance: '900' }],
+      pot: '100',
+      roundId: '3',
+      turn: { seatKey: 1, player: ALICE.toRawString(), gate1: 4, gate2: 9, deadline: DEADLINE_S * 1000 }
+    });
+    expect(second.table).toMatchObject({
+      balances: [
+        { player: ALICE.toRawString(), balance: '900' },
+        { player: BOB.toRawString(), balance: '50' }
+      ],
+      pot: '150'
+    });
+  });
+
+  test('architecture#4 with one connected browser the table object reads about every 2 s and sends a state message after each read, and after the disconnect with no turn deadline it sets no alarm and makes no read', async () => {
+    const { socket, first } = await connect();
+
+    expect(await alarmOf()).toBe(FAKE_START_MS + READ_INTERVAL_MS);
+
+    fake.blockTimeMs = first.blockTime + READ_INTERVAL_MS;
+    const before = fake.requests.length;
+
+    expect(await advanceBy(READ_INTERVAL_MS, [tableStub()])).toBe(1);
+    expect(await socket.next()).toMatchObject({ kind: 'state', tableStatus: 'ready', blockTime: fake.blockTimeMs });
+    // The account of the table and the block time. The fee prices come from the cache.
+    expect(fake.requests.slice(before).map(({ path }) => path)).toEqual(['/api/v3/accountStates', '/api/v3/masterchainInfo']);
+    expect(await alarmOf()).toBe(FAKE_START_MS + 2 * READ_INTERVAL_MS);
+
+    socket.close();
+    await until(async () => (await alarmOf()) === null);
+    const afterClose = fake.requestCount;
+
+    expect(await advanceBy(10 * READ_INTERVAL_MS, [tableStub()])).toBe(0);
+    expect(fake.requestCount).toBe(afterClose);
+  });
+
+  test('architecture#4 with no connected browser and a pending turn deadline the table object makes no read until the alarm of the deadline', async () => {
+    setTableGetters(fake, TABLE_RAW, turnOfAlice);
+    await tableStub().wake(null);
+    const deadlineAlarm = DEADLINE_S * 1000 + DEFAULT_ALARM_MARGIN_MS;
+
+    expect(await alarmOf()).toBe(deadlineAlarm);
+
+    const before = fake.requests.length;
+
+    expect(await advanceTo(deadlineAlarm - 1, [tableStub()])).toBe(0);
+    expect(fake.requests).toHaveLength(before);
+    expect(await advanceTo(deadlineAlarm, [tableStub()])).toBe(1);
+    expect(fake.requests.slice(before).map(({ path }) => path)).toEqual(
+      expect.arrayContaining(['/api/v3/accountStates', '/api/v3/masterchainInfo'])
+    );
+  });
+
+  test('architecture#4 the state message holds the block time, the fee prices and a maintainer field with no address, no balance and no Timeout count, and the reads send no request for the maintainer wallet', async () => {
+    const { socket, first } = await connect();
+    await advanceBy(READ_INTERVAL_MS, [tableStub()]);
+    const second = (await socket.next()) as StateMessage;
+
+    [first, second].forEach((state) => {
+      expect(state).toMatchObject({
+        kind: 'state',
+        blockTime: fake.blockTimeMs,
+        feePrices: {
+          gas: { flatGasLimit: '100', flatGasPrice: '6667', gasPrice: '4369067' },
+          forward: { lumpPrice: '66667', bitPrice: '4369067', cellPrice: '436906667' }
+        }
+      });
+      expect(state.maintainer).toStrictEqual({ lastTimeout: null, timeoutFailing: null });
+    });
+    expect(fake.requests.filter(({ address }) => address === MAINTAINER)).toEqual([]);
+  });
+
+  test('architecture#4 the table object reads the fee prices at most one time each 60 s', async () => {
+    await connect();
+
+    expect(configReads(fake)).toBe(2);
+
+    await advanceTo(FAKE_START_MS + FEE_PRICE_MAX_AGE_MS - READ_INTERVAL_MS, [tableStub()]);
+
+    expect(configReads(fake)).toBe(2);
+
+    await advanceTo(FAKE_START_MS + FEE_PRICE_MAX_AGE_MS, [tableStub()]);
+
+    expect(configReads(fake)).toBe(4);
+  });
+
+  test('versioning#3 a table whose MINOR is lower than the MINOR of the backend is out of date and gets no table state', async () => {
+    setTableGetters(fake, TABLE_RAW, turnOfAlice, [0, 0, 5]);
+    const { socket, first } = await connect();
+    await advanceBy(READ_INTERVAL_MS, [tableStub()]);
+    const second = (await socket.next()) as StateMessage;
+
+    [first, second].forEach((state) => {
+      expect(state).toMatchObject({ kind: 'state', table: null, tableStatus: 'outOfDate', blockTime: fake.blockTimeMs });
+    });
+  });
+});

@@ -1,7 +1,11 @@
-import { Cell } from '@ton/core';
+import { Address, Cell, TupleReader } from '@ton/core';
 import { feePricesFromParams } from '@stdg/contracts-ts/src/fee-prices';
+import { GameTable } from '@stdg/contracts-ts/src/gen/GameTable.gen';
+import { EMPTY_COPY, withUpkeep } from './table-fold';
+import type { ContractProvider, TupleItem } from '@ton/core';
 import type { FeePricesMessage } from '@stdg/backend-api';
-import type { TonApi } from './ton-api';
+import type { TableCopy } from './table-fold';
+import type { StackEntry, TonApi } from './ton-api';
 
 /** A version as MAJOR, MINOR and PATCH. */
 export type Version = readonly [number, number, number];
@@ -15,7 +19,7 @@ export type Version = readonly [number, number, number];
  */
 export const readTableVersion = async (api: TonApi, address: string): Promise<Version> => {
   const { exitCode, stack } = await api.runGetMethod(address, 'get_version', []);
-  const [major, minor, patch] = stack.map(({ value }) => Number(BigInt(value)));
+  const [major, minor, patch] = stack.map((entry) => (entry.type === 'num' ? Number(BigInt(entry.value)) : undefined));
   if (exitCode !== 0 || major === undefined || minor === undefined || patch === undefined) {
     throw new Error(`get_version() of ${address} failed with exit code ${exitCode}`);
   }
@@ -48,4 +52,116 @@ export const readFeePrices = async (api: TonApi): Promise<FeePricesMessage> => {
       cellPrice: forward.cellPrice.toString()
     }
   };
+};
+
+const tupleItemOf = (entry: StackEntry): TupleItem => {
+  switch (entry.type) {
+    case 'num':
+      return {
+        type: 'int',
+        value: entry.value.startsWith('-') ? -BigInt(entry.value.slice(1)) : BigInt(entry.value)
+      };
+    case 'cell':
+      return { type: 'cell', cell: Cell.fromBase64(entry.value) };
+    case 'slice':
+      return { type: 'slice', cell: Cell.fromBase64(entry.value) };
+    case 'null':
+      return { type: 'null' };
+  }
+};
+
+const getMethodsOnly = (): never => {
+  throw new Error('The getter provider only runs get methods');
+};
+
+// A contract provider for the generated wrapper that runs each getter through the TON HTTP API.
+const getterProvider = (api: TonApi, address: string): ContractProvider => ({
+  get: async (name, args) => {
+    if (typeof name !== 'string' || args.length > 0) {
+      throw new Error('The getter provider runs only get methods with a name and no arguments');
+    }
+
+    const { exitCode, stack } = await api.runGetMethod(address, name, []);
+    if (exitCode !== 0) {
+      throw new Error(`${name}() of ${address} failed with exit code ${exitCode}`);
+    }
+
+    return { stack: new TupleReader(stack.map(tupleItemOf)) };
+  },
+  getState: getMethodsOnly,
+  external: getMethodsOnly,
+  internal: getMethodsOnly,
+  open: getMethodsOnly,
+  getTransactions: getMethodsOnly
+});
+
+// The most tries of a getter read whose account lt moves during the read. Provisional, not measured.
+const STABLE_LT_TRIES = 3;
+
+// Runs `read` between two reads of the last lt of the account. When the lt did not move, the result
+// of `read` is the state at that lt. So a later fold starts at the right transaction.
+const atStableLt = async <T>(api: TonApi, address: string, read: () => Promise<T>): Promise<{ value: T; lastLt: bigint }> => {
+  for (let tries = 0; tries < STABLE_LT_TRIES; tries += 1) {
+    const { lastLt: before } = await api.getAccountState(address);
+    const value = await read();
+    const { lastLt: after } = await api.getAccountState(address);
+    if (before === after) {
+      return { value, lastLt: after };
+    }
+  }
+
+  throw new Error(`The lt of ${address} moved during each of ${STABLE_LT_TRIES} getter reads`);
+};
+
+/**
+ * Reads the copy of a table from its getters, at its first start (architecture.md, *Table object*).
+ *
+ * @param api - The TON HTTP API client.
+ * @param address - The raw table address.
+ * @returns The copy. Its last applied lt is the lt of the getter state.
+ */
+export const readTableCopy = async (api: TonApi, address: string): Promise<TableCopy> => {
+  const table = GameTable.fromAddress(Address.parse(address));
+  const provider = getterProvider(api, address);
+  const {
+    value: [seats, balances, ledger, round],
+    lastLt
+  } = await atStableLt(api, address, () =>
+    Promise.all([table.getSeats(provider), table.getBalances(provider), table.getLedger(provider), table.getRound(provider)])
+  );
+  const { turn } = round;
+
+  return {
+    seats: [...seats]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([seatKey, seat]) => ({
+        seatKey: Number(seatKey),
+        player: seat.player.toRawString(),
+        paid: seat.paid,
+        pendingSkip: seat.pendingSkip,
+        timeoutCount: Number(seat.timeoutCount)
+      })),
+    balances: Object.fromEntries([...balances].map(([player, balance]) => [player.toRawString(), balance])),
+    pot: ledger.pot,
+    roundId: round.roundId,
+    playerOnTurn: turn === null ? null : turn.player.toRawString(),
+    turnDeadlineMs: turn === null ? null : Number(turn.deadline) * 1000,
+    gates: turn === null ? null : { gate1: Number(turn.gate1), gate2: Number(turn.gate2) },
+    lastLt
+  };
+};
+
+/**
+ * Reads only the upkeep values of a table from the upkeep getter. The upkeep interface is the same in
+ * each version, so this read also serves an out-of-date table (versioning.md, *Timeout across versions*).
+ *
+ * @param api - The TON HTTP API client.
+ * @param address - The raw table address.
+ * @returns A copy with no seat, no balance and no pot, and the upkeep values.
+ */
+export const readUpkeepCopy = async (api: TonApi, address: string): Promise<TableCopy> => {
+  const table = GameTable.fromAddress(Address.parse(address));
+  const { value, lastLt } = await atStableLt(api, address, () => table.getUpkeepState(getterProvider(api, address)));
+
+  return { ...withUpkeep(EMPTY_COPY, value), lastLt };
 };

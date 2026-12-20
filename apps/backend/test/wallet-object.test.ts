@@ -9,6 +9,7 @@ import { maintainerWalletOf, WALLET_OBJECT_NAME } from '../src/wallet-object';
 import { FAKE_START_MS, useFakeClock } from './fake-clock';
 import { useFakeTonApi } from './fake-ton-api';
 import { addressOf } from './sockets';
+import { until } from './until';
 import type { FakeTonApi } from './fake-ton-api';
 
 const { wallet: maintainerWallet } = maintainerWalletOf(env.MAINTAINER_SECRET_KEY);
@@ -51,23 +52,6 @@ const sentMessageOf = (boc: string): SentMessage => {
     value: value.coins,
     roundId: Timeout.fromSlice(action.outMsg.body.beginParse()).roundId
   };
-};
-
-// The longest wait for a condition of the fake TON API: a few seqno reads, inside the 5 s test timeout of vitest.
-const CONDITION_LIMIT_MS = 4_000;
-const CONDITION_CHECK_MS = 20;
-
-// Waits until `condition` holds. It uses the real `setTimeout`, so the fake clock does not move
-// (`vi.waitFor` moves the fake clock at each check).
-const until = async (condition: () => boolean): Promise<void> => {
-  const startedAt = performance.now();
-  while (!condition()) {
-    if (performance.now() - startedAt > CONDITION_LIMIT_MS) {
-      throw new Error(`The condition did not hold in ${CONDITION_LIMIT_MS} ms`);
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, CONDITION_CHECK_MS));
-  }
 };
 
 const sentMessages = (fake: FakeTonApi): SentMessage[] => fake.sentBocs.map(sentMessageOf);

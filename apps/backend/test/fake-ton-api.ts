@@ -24,6 +24,14 @@ export interface FakeTransaction {
   /** The block time of the transaction, in Unix milliseconds. */
   readonly nowMs: number;
   readonly inMessageHash: string | null;
+  /** The body of each external out message (each event) as a base64 BOC. */
+  readonly events?: readonly string[];
+}
+
+/** One request to the fake: its path and the account address that it names, or null. */
+export interface FakeRequest {
+  readonly path: string;
+  readonly address: string | null;
 }
 
 /** The fee prices of the default sandbox config (`packages/contracts-ts/src/fee-prices.test.ts`). */
@@ -70,7 +78,8 @@ const transactionJson = (transaction: FakeTransaction): Record<string, unknown> 
   hash: transaction.hash,
   lt: transaction.lt.toString(),
   now: Math.floor(transaction.nowMs / 1000),
-  in_msg: transaction.inMessageHash === null ? null : { hash: transaction.inMessageHash }
+  in_msg: transaction.inMessageHash === null ? null : { hash: transaction.inMessageHash },
+  out_msgs: (transaction.events ?? []).map((body) => ({ destination: null, message_content: { body } }))
 });
 
 /**
@@ -82,6 +91,8 @@ export class FakeTonApi {
   blockTimeMs = 1_766_300_000_000;
   feePrices: FeePrices = DEFAULT_FEE_PRICES;
   requestCount = 0;
+  /** Each request with a test API key, in the order of the requests. */
+  readonly requests: FakeRequest[] = [];
   readonly accounts = new Map<string, FakeAccount>();
   readonly transactions: FakeTransaction[] = [];
   /** The get methods of each address: address, then method name, then the result stack. */
@@ -131,12 +142,16 @@ export class FakeTonApi {
     this.setGetMethod(address, 'get_version', [num(BigInt(major)), num(BigInt(minor)), num(BigInt(patch))]);
   }
 
-  // Counts the request. Returns a 401 response when the request has no test API key.
-  private refuseWithoutKey(request: { readonly headers: Headers }): Response | null {
+  // Counts the request and logs it with `address`, else with the address of its query. Returns a 401
+  // response when the request has no test API key.
+  private refuseWithoutKey(request: { readonly url: string; readonly headers: Headers }, address: string | null = null): Response | null {
     this.requestCount += 1;
     if (request.headers.get('X-API-Key') !== FAKE_API_KEY) {
       return HttpResponse.json({ ok: false, error: 'API key does not exist' }, { status: 401 });
     }
+
+    const { pathname, searchParams } = new URL(request.url);
+    this.requests.push({ path: pathname, address: address ?? searchParams.get('address') ?? searchParams.get('account') });
 
     return null;
   }
@@ -190,12 +205,12 @@ export class FakeTonApi {
         return this.refuseWithoutKey(request) ?? HttpResponse.json({ transactions: found.map(transactionJson) });
       }),
       http.post(`${V3}/runGetMethod`, async ({ request }) => {
-        const refused = this.refuseWithoutKey(request);
+        const { address, method } = (await request.clone().json()) as { address: string; method: string };
+        const refused = this.refuseWithoutKey(request, address);
         if (refused !== null) {
           return refused;
         }
 
-        const { address, method } = (await request.json()) as { address: string; method: string };
         const stack = this.getMethods.get(address)?.get(method);
 
         return HttpResponse.json(

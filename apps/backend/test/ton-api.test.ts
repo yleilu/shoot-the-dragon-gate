@@ -29,9 +29,26 @@ describe('TON HTTP API client', () => {
       hash: 'h20',
       lt: 20n,
       nowMs: 1_766_300_000_000,
-      inMessageHash: 'm20'
+      inMessageHash: 'm20',
+      events: []
     });
     expect(await api.findTransactionByMessageHash('m99')).toBeNull();
+  });
+
+  test('architecture#4 the client gives the body of each external out message of a transaction as an event', async () => {
+    const fake = useFakeTonApi();
+    fake.transactions.push({
+      account: ACCOUNT,
+      hash: 'h1',
+      lt: 1n,
+      nowMs: 1_766_300_000_000,
+      inMessageHash: null,
+      events: ['ZXZlbnQx', 'ZXZlbnQy']
+    });
+
+    expect((await tonApiWith(FAKE_API_KEY).getTransactions(ACCOUNT, 0n)).map(({ events }) => events)).toEqual([
+      ['ZXZlbnQx', 'ZXZlbnQy']
+    ]);
   });
 
   test('architecture#4 the client reads an account with no state as uninit', async () => {

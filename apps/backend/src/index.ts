@@ -13,6 +13,9 @@ export { WalletObject } from './wallet-object';
 
 /** The close code and reason of a table WebSocket to a table that is not ready. */
 const NOT_READY_CLOSE = { code: 4000, reason: 'notReady' } as const;
+/** The close code and reason of a table WebSocket when the Worker cannot read the table, for example after a 429. */
+const READ_FAILED_CLOSE = { code: 4001, reason: 'readFailed' } as const;
+const HELLO: HelloMessage = { kind: 'hello', version: BACKEND_VERSION };
 const CONSOLE_OBJECT_NAME = 'console';
 const TABLE_PATH = /^\/tables\/([^/]+)$/;
 
@@ -27,9 +30,18 @@ const rawAddressOf = (text: string): string | null => {
 // Accepts the WebSocket in the Worker for a table that is not ready, sends the hello message and one
 // notReady state, and closes it. No table object exists for the table (versioning.md, *Checks of the
 // backend*, step 2).
+// Accepts a WebSocket in the Worker, sends the hello message and each message, and closes it.
+const closedSocket = (messages: readonly unknown[], close: { readonly code: number; readonly reason: string }): Response => {
+  const { 0: client, 1: server } = new WebSocketPair();
+  server.accept();
+  [HELLO, ...messages].forEach((message) => server.send(JSON.stringify(message)));
+  server.close(close.code, close.reason);
+
+  return new Response(null, { status: 101, webSocket: client });
+};
+
 const notReadySocket = async (api: TonApi): Promise<Response> => {
   const [blockTime, feePrices] = await Promise.all([api.getBlockTime(), readFeePrices(api)]);
-  const hello: HelloMessage = { kind: 'hello', version: BACKEND_VERSION };
   const state: StateMessage = {
     kind: 'state',
     table: null,
@@ -38,13 +50,8 @@ const notReadySocket = async (api: TonApi): Promise<Response> => {
     feePrices,
     maintainer: { lastTimeout: null, timeoutFailing: null }
   };
-  const { 0: client, 1: server } = new WebSocketPair();
-  server.accept();
-  server.send(JSON.stringify(hello));
-  server.send(JSON.stringify(state));
-  server.close(NOT_READY_CLOSE.code, NOT_READY_CLOSE.reason);
 
-  return new Response(null, { status: 101, webSocket: client });
+  return closedSocket([state], NOT_READY_CLOSE);
 };
 
 const tableSocket = async (request: Request, env: Env, addressText: string): Promise<Response> => {
@@ -54,8 +61,14 @@ const tableSocket = async (request: Request, env: Env, addressText: string): Pro
   }
 
   const api = tonApiOf(env);
-  if (isNotReady(await readTableVersion(api, address))) {
-    return notReadySocket(api);
+  try {
+    if (isNotReady(await readTableVersion(api, address))) {
+      return await notReadySocket(api);
+    }
+  } catch (error) {
+    console.error('The Worker could not read table %s: %o', address, error);
+
+    return closedSocket([], READ_FAILED_CLOSE);
   }
 
   return env.TABLES.getByName(address).fetch(request);

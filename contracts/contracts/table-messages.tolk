@@ -1,6 +1,7 @@
 // The message structs, the event structs and the union of the accepted messages.
 // Each opcode and each event id is the CRC-32 of the struct name.
 import "@jetton/contracts/messages"
+import "lobby-messages"
 import "rules"
 import "table-storage"
 
@@ -21,9 +22,6 @@ struct TableBouncedMessage {
 // The config of the table, from the lobby of the origin (contracts/table.md, Init).
 struct (0x2e0e02c5) InitTable {
     config: Cell<TableConfig>
-    // WIP not final: docs/specs/contracts/table.md Init, tracked in P1 — the wallet reply returns its excess to sendExcessesTo, not through TableReady
-    sendExcessesTo: address
-    // WIP end: docs/specs/contracts/table.md Init
 }
 
 struct (0x885377e9) Join {}

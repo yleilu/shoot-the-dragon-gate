@@ -1,11 +1,14 @@
 // table#3 for the messages of the wallet discovery (contracts/jetton.md, Wallet discovery).
 // ResponseWalletAddress and a transfer notification have no TON check, so no 1-nanoton test.
+import "@stdlib/reflection"
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@acton/types/big_array"
+import "@acton/types/transaction"
 import "@contracts/fees"
 import "@contracts/getters"
+import "@contracts/lobby-messages"
 import "@contracts/table-messages"
 import "@contracts/table-storage"
 import "@wrappers/JettonMinter.gen"
@@ -19,7 +22,7 @@ get fun `test table#3 an InitTable with 1 nanoton less than its minimum fails wi
     expectTonFloor(
         table,
         testLobby().address,
-        initTableBody(TableOptions {}.config(), testLobby().address),
+        initTableBody(TableOptions {}.config()),
         MIN_TON_INIT_TABLE,
     );
     // The exact minimum also pays the reply of the jetton master.
@@ -66,7 +69,7 @@ get fun `test table#3 an accepted InitTable sends its remaining TON with one Req
         bounce: true,
         value: MIN_TON_INIT_TABLE + grams("1"),
         dest: table.address,
-        body: initTableBody(TableOptions {}.config(), lobby),
+        body: initTableBody(TableOptions {}.config()),
     });
     val step = testing.processSingleTraceStep(lobby, init);
     val result: SendResultList = BigArray<SendResult>.createFromArray([step]);
@@ -80,24 +83,33 @@ get fun `test table#3 an accepted InitTable sends its remaining TON with one Req
     expect(balanceAfter + storageFeeOf(result, table.address) >= balanceBefore).toBeTrue();
 }
 
-// A direct InitTable from the lobby of the origin names player 2 in sendExcessesTo. The
-// ResponseWalletAddress of the jetton master returns its excess to player 2. The jetton master refuses ReturnExcessesBack,
+// The number of TableReady messages that `table` sent to the test lobby in `result`.
+fun tableReadyCount(result: SendResultList, table: address): int {
+    return internalMessageCount(
+        result,
+        table,
+        testLobby().address,
+        reflect.serializationPrefixOf<TableReady>().0,
+    );
+}
+
+// A direct InitTable from the lobby of the origin. The ResponseWalletAddress of the jetton master
+// sends its excess with TableReady to that lobby. The jetton master refuses ReturnExcessesBack,
 // so the table sends it no message other than the RequestWalletAddress.
-get fun `test table#3 a direct InitTable with sendExcessesTo set to A returns the excess of the wallet reply to A and sends no message to the jetton master`() {
+get fun `test table#3 a direct InitTable from the lobby of the origin gets one TableReady to that lobby with the TON of the wallet reply, and no message to the jetton master`() {
     val table = deployTableWithNoConfig();
     val minter = jettonMinter();
-    val payer = player(2).address;
     val result = table.sendAny(
         testLobby().address,
-        initTableBody(TableOptions {}.config(), payer),
+        initTableBody(TableOptions {}.config()),
         { value: grams("1"), bounce: true },
     );
     expect(result).toHaveSuccessfulTx<ResponseWalletAddress>({ to: table.address });
     expect(table.getTableWallet()! == minter.getWalletAddress(table.address)).toBeTrue();
-    expect(excessReturnCount(result, table.address, payer)).toEqual(1);
-    expect(result).toHaveTx<ReturnExcessesBack>({
+    expect(tableReadyCount(result, table.address)).toEqual(1);
+    expect(result).toHaveTx<TableReady>({
         from: table.address,
-        to: payer,
+        to: testLobby().address,
         bounce: false,
         value: carriesMostOfTheTon,
     });
@@ -109,27 +121,26 @@ get fun `test table#3 a direct InitTable with sendExcessesTo set to A returns th
 get fun `test table#3 an accepted ResponseWalletAddress keeps the TON balance of the table from before the message`() {
     val table = deployTableWithNoConfig();
     val minter = jettonMinter();
-    sendInitTableUndelivered(table, testLobby().address, player(2).address);
+    sendInitTableUndelivered(table, testLobby().address);
     val body = walletReplyBody(minter.getWalletAddress(table.address));
     val balanceBefore = testing.getAccountBalance(table.address);
     val result = table.sendAny(minter.address, body, { value: grams("1"), bounce: false });
     expect(result).toHaveSuccessfulTx({ to: table.address });
-    expect(excessReturnCount(result, table.address, player(2).address)).toEqual(1);
+    expect(tableReadyCount(result, table.address)).toEqual(1);
     val balanceAfter = testing.getAccountBalance(table.address);
     expect(balanceAfter + storageFeeOf(result, table.address) >= balanceBefore).toBeTrue();
 }
 
-// The table accepts one InitTable only. So the one wallet reply returns its excess to the payer of
-// the first InitTable, and the second InitTable changes nothing.
-get fun `test table#3 a second InitTable fails with 1009, and the one wallet reply returns its excess to the payer of the first InitTable`() {
+// The table accepts one InitTable only. So the second InitTable changes nothing, and the one
+// wallet reply sends one TableReady with the table index of the origin.
+get fun `test table#3 a second InitTable fails with 1009, and the one wallet reply sends one TableReady to the lobby of the origin`() {
     val table = deployTableWithNoConfig();
     val minter = jettonMinter();
-    val first = player(3).address;
-    sendInitTableUndelivered(table, testLobby().address, first);
+    sendInitTableUndelivered(table, testLobby().address);
     val before = table.snapshot();
     val second = table.sendAny(
         testLobby().address,
-        initTableBody(TableOptions {}.config(), player(4).address),
+        initTableBody(TableOptions {}.config()),
         { value: grams("1"), bounce: true },
     );
     expect(second).toHaveFailedTx({ to: table.address, exitCode: 1009 });
@@ -137,8 +148,9 @@ get fun `test table#3 a second InitTable fails with 1009, and the one wallet rep
     val body = walletReplyBody(minter.getWalletAddress(table.address));
     val reply = table.sendAny(minter.address, body, { value: grams("1"), bounce: false });
     expect(reply).toHaveSuccessfulTx({ to: table.address });
-    expect(excessReturnCount(reply, table.address, first)).toEqual(1);
-    expect(excessReturnCount(reply, table.address, player(4).address)).toEqual(0);
+    expect(tableReadyCount(reply, table.address)).toEqual(1);
+    val ready = reply.findTransaction<TableReady>({ to: testLobby().address })!;
+    expect(ready.loadBody<TableReady>().tableIndex).toEqual(0);
 }
 
 get fun `test table#3 the excess reserve is the TON balance from before the message, and 0 when a storage fee took more`() {

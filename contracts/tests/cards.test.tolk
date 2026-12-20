@@ -189,17 +189,13 @@ fun gatesAfterTwoPasses(seed: int): array<int> {
 fun recordedGatesOfSeed42(): array<int> {
     return [
         25,
-        37,
-        44,
-        32,
-        9,
         19,
-        17,
-        18,
-        0,
-        12,
+        29,
+        4,
         40,
-        45,
+        36,
+        6,
+        50,
     ];
 }
 

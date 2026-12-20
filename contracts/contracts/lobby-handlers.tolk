@@ -1,5 +1,8 @@
-// The handler of OpenTable (contracts/lobby.md, Open a table and Table address).
+// The handlers of OpenTable and TableReady (contracts/lobby.md, Open a table, Table address and
+// Table ready).
+import "@stdlib/reflection"
 import "@gen/GameTable.code"
+import "@jetton/contracts/messages"
 import "fees"
 import "lobby-messages"
 import "lobby-storage"
@@ -10,6 +13,7 @@ import "table-storage"
 // The error codes of the lobby (contracts/table.md, Error codes, group 1800).
 enum LobbyError {
     OpenTonTooLow = 1800
+    NotLobbyTable = 1801
 }
 
 // The open minimum: 1.5 times the bound, rounded up to 0.01 TON (see fees.tolk). The bound is the
@@ -66,7 +70,7 @@ fun refuseOpen(opener: address, queryId: uint64, exitCode: int, received: coins)
 // Reserves the balance from before the message. Sends the rest with the state init of the GameTable
 // of `tableIndex` and the body InitTable with `config`. The deploy is bounceable, so a failed
 // deploy comes back.
-fun deployTable(config: TableConfig, tableIndex: int, opener: address, received: coins) {
+fun deployTable(config: TableConfig, tableIndex: int, received: coins) {
     reserveToncoinsOnBalance(
         excessReserve(contract.getOriginalBalance(), received),
         RESERVE_MODE_AT_MOST,
@@ -75,12 +79,7 @@ fun deployTable(config: TableConfig, tableIndex: int, opener: address, received:
         bounce: BounceMode.Only256BitsOfBody,
         dest: { stateInit: lobbyTableState(tableIndex) },
         value: 0,
-        body: InitTable {
-            config: config.toCell(),
-            // WIP not final: docs/specs/contracts/table.md Init, tracked in P1 — the wallet reply returns its excess to sendExcessesTo, not through TableReady
-            sendExcessesTo: opener,
-            // WIP end: docs/specs/contracts/table.md Init
-        },
+        body: InitTable { config: config.toCell() },
     });
     deploy.send(SEND_MODE_CARRY_ALL_BALANCE);
 }
@@ -107,7 +106,7 @@ fun handleOpenTable(in: LobbyInMessage, mutate storage: LobbyStorage) {
     };
     storage.addPendingOpen(lobbyTableAddress(tableIndex), pending);
     storage.nextTableIndex += 1;
-    deployTable(config, tableIndex, in.senderAddress, in.valueCoins);
+    deployTable(config, tableIndex, in.valueCoins);
 }
 
 // Reserves the balance from before the message. Sends the rest to the opener with
@@ -140,11 +139,69 @@ fun handleLobbyBounce(in: LobbyBouncedMessage, mutate storage: LobbyStorage) {
     refundBouncedOpen(pending, in.valueCoins);
 }
 
-// An empty body adds TON for the storage fee, also the deploy of the lobby. Else the body must
-// be an OpenTable. An unknown opcode throws 0xFFFF.
+fun emitTableOpened(queryId: uint64, opener: address?, tableIndex: uint64, table: address) {
+    val event = createExternalLogMessage({
+        dest: createAddressNone(),
+        body: TableOpened {
+            queryId: queryId,
+            opener: opener,
+            tableIndex: tableIndex,
+            table: table,
+        },
+    });
+    event.send(SEND_MODE_REGULAR);
+}
+
+// Reserves the balance from before the message. Sends the rest to the opener with
+// ReturnExcessesBack and the queryId of the open. The mode ignores errors, so a failed refund
+// never fails the ready step.
+fun returnOpenExcess(pending: PendingOpen, received: coins) {
+    reserveToncoinsOnBalance(
+        excessReserve(contract.getOriginalBalance(), received),
+        RESERVE_MODE_AT_MOST,
+    );
+    val excess = createMessage({
+        bounce: BounceMode.NoBounce,
+        dest: pending.opener,
+        value: 0,
+        body: ReturnExcessesBack { queryId: pending.queryId },
+    });
+    excess.send(SEND_MODE_CARRY_ALL_BALANCE | SEND_MODE_IGNORE_ERRORS);
+}
+
+// The steps of Table ready. Only the table address of `tableIndex` passes the check (1801). After
+// the check, no step throws. With a pending open, removes it from both maps, sends TableOpened and
+// returns the excess to the opener. Else the pending open expired: sends TableOpened with no
+// opener and a queryId of 0, and keeps the TON.
+fun handleTableReady(in: LobbyInMessage, mutate storage: LobbyStorage) {
+    val msg = TableReady.fromSlice(in.body, { throwIfOpcodeDoesNotMatch: 0xFFFF });
+    assert (
+        in.senderAddress == lobbyTableAddress(msg.tableIndex)
+    ) throw LobbyError.NotLobbyTable as int;
+    val found = storage.pendingOpens.get(in.senderAddress);
+    if (!found.isFound) {
+        emitTableOpened(0, null, msg.tableIndex, in.senderAddress);
+        return;
+    }
+    val pending = found.loadValue();
+    storage.removePendingOpen(in.senderAddress, pending);
+    emitTableOpened(pending.queryId, pending.opener, msg.tableIndex, in.senderAddress);
+    returnOpenExcess(pending, in.valueCoins);
+}
+
+// An empty body adds TON for the storage fee, also the deploy of the lobby. Else the body must be
+// a TableReady or an OpenTable. An unknown opcode throws 0xFFFF.
 fun dispatchLobbyMessage(in: LobbyInMessage, mutate storage: LobbyStorage) {
     if (in.body.isEmpty()) {
         return;
     }
-    handleOpenTable(in, mutate storage);
+    assert (in.body.remainingBitsCount() >= 32) throw 0xFFFF;
+    val opcode = in.body.preloadUint(32);
+    if (opcode == reflect.serializationPrefixOf<TableReady>().0) {
+        handleTableReady(in, mutate storage);
+    } else if (opcode == reflect.serializationPrefixOf<OpenTable>().0) {
+        handleOpenTable(in, mutate storage);
+    } else {
+        throw 0xFFFF;
+    }
 }

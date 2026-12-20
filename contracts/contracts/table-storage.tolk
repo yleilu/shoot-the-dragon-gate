@@ -12,9 +12,6 @@ struct InFlightWithdraw {
 
 struct Ledger {
     tableWallet: address?         // null until the jetton master replies
-    // WIP not final: docs/specs/contracts/table.md Init, tracked in P1 — the wallet reply returns its excess to sendExcessesTo, not through TableReady
-    initPayer: address?           // the payer of the last accepted InitTable, null before the first
-    // WIP end: docs/specs/contracts/table.md Init
     balances: map<address, coins> // holds only balances above 0
     pot: coins
     acceptedTotal: coins          // sum of all accepted deposits
@@ -117,9 +114,6 @@ fun TableState.initial(origin: TableOrigin): TableState {
         config: null,
         ledger: {
             tableWallet: null,
-            // WIP not final: docs/specs/contracts/table.md Init, tracked in P1 — the wallet reply returns its excess to sendExcessesTo, not through TableReady
-            initPayer: null,
-            // WIP end: docs/specs/contracts/table.md Init
             balances: createEmptyMap<address, coins>(),
             pot: 0,
             acceptedTotal: 0,

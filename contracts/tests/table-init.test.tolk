@@ -39,7 +39,7 @@ get fun `test table#1 an InitTable from a sender that is not the lobby of the or
         bounce: true,
         value: grams("1"),
         dest: { workchain: BASECHAIN, stateInit: other.stateInit! },
-        body: initTableBody(TableOptions { tableIndex: 1 }.config(), player(1).address),
+        body: initTableBody(TableOptions { tableIndex: 1 }.config()),
     });
     val deployResult = net.send(player(1).address, deploy);
     expect(deployResult).toHaveFailedTx({ to: other.address, exitCode: 1008 });
@@ -85,7 +85,7 @@ get fun `test table#1 before init a Join, a Withdraw and a ResponseWalletAddress
     expect(testing.getAccountBalance(table.address) > balanceBefore).toBeTrue();
     expect(table.snapshot()).toEqual(before);
     // Positive: after an accepted InitTable, the same reply passes the check and sets the wallet.
-    sendInitTableUndelivered(table, testLobby().address, testLobby().address);
+    sendInitTableUndelivered(table, testLobby().address);
     val late = table.sendAny(jettonMinter().address, reply, { value: grams("1"), bounce: true });
     expect(late).toHaveSuccessfulTx({ to: table.address });
     expect(table.getTableWallet()! == walletOf(table.address)).toBeTrue();

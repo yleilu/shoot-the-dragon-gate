@@ -68,6 +68,21 @@ fun GameLobby.sendOpenTable(
     return net.send(from, genericMsg);
 }
 
+fun GameLobby.sendTableReady(
+    self,
+    from: address,
+    tableIndex: uint64,
+    config: SendParams = {},
+): SendResultList {
+    val genericMsg = createMessage({
+        bounce: config.bounce,
+        value: config.value,
+        dest: self.address,
+        body: TableReady { tableIndex },
+    });
+    return net.send(from, genericMsg);
+}
+
 /// Send message to the contract with a custom body cell
 fun GameLobby.sendAny(self, from: address, body: cell, config: SendParams = {}): SendResultList {
     val genericMsg = createMessage({

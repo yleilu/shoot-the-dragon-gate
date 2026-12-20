@@ -1,3 +1,4 @@
+import "@stdlib/reflection"
 import "@acton/emulation/network"
 import "@acton/emulation/testing"
 import "@acton/testing/expect"
@@ -6,14 +7,18 @@ import "@acton/types/transaction"
 import "@contracts/fees"
 import "@contracts/getters"
 import "@contracts/ledger"
+import "@contracts/lobby-messages"
+import "@contracts/lobby-storage"
 import "@contracts/table-messages"
 import "@contracts/table-storage"
+import "@wrappers/GameLobby.gen"
 import "@wrappers/GameTable.gen"
 import "@wrappers/JettonMinter.gen"
 import "@wrappers/TestGameTable.gen"
 import "@jetton/contracts/fees-management"
 import "@jetton/contracts/messages"
 import "@tests/helpers/fee-setup"
+import "@tests/helpers/lobby-setup"
 import "@tests/helpers/money-setup"
 import "@tests/helpers/table-setup"
 
@@ -78,6 +83,55 @@ get fun `test jetton#1 a ResponseWalletAddress with no wallet address sets nothi
     );
     expect(setting).toHaveSuccessfulTx({ to: table.address });
     expect(table.getTableWallet()! == walletOf(table.address)).toBeTrue();
+}
+
+const V010: Version = {
+    major: 0,
+    minor: 1,
+    patch: 0,
+}
+
+fun tableReadyOpcode(): int {
+    return reflect.serializationPrefixOf<TableReady>().0;
+}
+
+get fun `test jetton#1 after a deploy through the lobby the table sends one TableReady in the transaction that stores the table wallet`() {
+    val lobby = deployLobby(V010);
+    val result = openTable(lobby, opener(), validParams(), grams("1"));
+    val table = openedTable(lobby, 0);
+    val store = stepOf<ResponseWalletAddress>(result, table.address);
+    expect(eventsOf<TableWalletSet>(store, table.address).size()).toEqual(1);
+    expect(
+        internalMessageCount(store, table.address, lobby.address, tableReadyOpcode()),
+    ).toEqual(1);
+    expect(
+        internalMessageCount(result, table.address, lobby.address, tableReadyOpcode()),
+    ).toEqual(1);
+    expect(table.getTableWallet()! == walletOf(table.address)).toBeTrue();
+}
+
+// The wallet reply step of `table` in `result` sends one message: a TableReady with the table
+// index of the origin to `lobby`. It sends no message to the jetton master and no
+// ReturnExcessesBack.
+fun expectReplySendsOnlyTableReady(result: SendResultList, table: address, lobby: address) {
+    val store = stepOf<ResponseWalletAddress>(result, table);
+    expect(internalMessageCount(store, table, lobby, tableReadyOpcode())).toEqual(1);
+    expect(internalMessageCount(store, table, lobby, null)).toEqual(1);
+    expect(internalMessageCount(store, table, jettonMinter().address, null)).toEqual(0);
+    expect(excessReturnCount(store, table, lobby)).toEqual(0);
+    expect(excessReturnCount(store, table, opener().address)).toEqual(0);
+    val ready = result.findTransaction<TableReady>({ from: table, to: lobby })!;
+    expect(ready.loadBody<TableReady>().tableIndex).toEqual(0);
+}
+
+get fun `test table#3 the wallet reply sends one TableReady to the lobby of the origin with no message to the jetton master and no ReturnExcessesBack`() {
+    val lobby = deployLobby(V010);
+    val opened = openTable(lobby, opener(), validParams(), grams("1"));
+    expectReplySendsOnlyTableReady(opened, openedTable(lobby, 0).address, lobby.address);
+    // A direct deploy whose origin names the test lobby.
+    val table = newTestTable({});
+    val direct = sendDeployWithInit(table.stateInit!, TableOptions {}.config());
+    expectReplySendsOnlyTableReady(direct, table.address, testLobby().address);
 }
 
 get fun `test table#2 the table sends TableWalletSet when it stores the table wallet`() {

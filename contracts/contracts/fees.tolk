@@ -1,5 +1,6 @@
 import "@jetton/contracts/messages"
 // The minimum TON of each message and the excess return (contracts/table.md, Gas and fees).
+import "lobby-messages"
 import "table-errors"
 import "table-messages"
 
@@ -74,6 +75,23 @@ fun requestTableWallet(jettonMaster: address, received: coins) {
         },
     });
     request.send(SEND_MODE_CARRY_ALL_BALANCE);
+}
+
+// Reserves the balance from before the message. Sends the rest to `lobby` with TableReady and no
+// bounce (contracts/jetton.md, Wallet discovery, step 4). The lobby returns the excess to the
+// opener, so the jetton master gets no message.
+fun sendTableReady(lobby: address, tableIndex: uint64, received: coins) {
+    reserveToncoinsOnBalance(
+        excessReserve(contract.getOriginalBalance(), received),
+        RESERVE_MODE_AT_MOST,
+    );
+    val ready = createMessage({
+        bounce: BounceMode.NoBounce,
+        dest: lobby,
+        value: 0,
+        body: TableReady { tableIndex: tableIndex },
+    });
+    ready.send(SEND_MODE_CARRY_ALL_BALANCE);
 }
 
 // Reserves the balance from before the message. Sends the rest to the table wallet with the

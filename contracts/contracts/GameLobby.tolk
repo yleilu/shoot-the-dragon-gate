@@ -5,7 +5,7 @@ import "lobby-storage"
 
 contract GameLobby {
     storage: LobbyStorage
-    incomingMessages: OpenTable
+    incomingMessages: OpenTable | TableReady
 }
 
 fun onInternalMessage(in: InMessage) {

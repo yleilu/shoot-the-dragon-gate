@@ -98,29 +98,26 @@ fun TableOptions.config(self): TableConfig {
     };
 }
 
-// The InitTable body with `config`. The wallet reply returns its excess to `sendExcessesTo`.
-fun initTableBody(config: TableConfig, sendExcessesTo: address): cell {
-    return InitTable {
-        config: config.toCell(),
-        sendExcessesTo: sendExcessesTo,
-    }.toCell();
+// The InitTable body with `config`.
+fun initTableBody(config: TableConfig): cell {
+    return InitTable { config: config.toCell() }.toCell();
 }
 
 // `from` sends an InitTable with `config` and `value` TON to `table`. `table` is a TestGameTable
 // or a GameTable.
 fun sendInitTable<T>(table: T, from: address, config: TableConfig, value: int): SendResultList {
-    return table.sendAny(from, initTableBody(config, from), { value: value, bounce: true });
+    return table.sendAny(from, initTableBody(config), { value: value, bounce: true });
 }
 
 // The deploy message of the lobby: the deploy data, with InitTable as the body
-// (contracts/jetton.md, Wallet discovery). The test lobby sends it and gets the excess. The
+// (contracts/jetton.md, Wallet discovery). The test lobby sends it and gets the TableReady. The
 // InitTable must be accepted.
 fun sendDeployWithInit(stateInit: ContractState, config: TableConfig): SendResultList {
     val deploy = createMessage({
         bounce: false,
         value: grams("1"),
         dest: { workchain: BASECHAIN, stateInit: stateInit },
-        body: initTableBody(config, testLobby().address),
+        body: initTableBody(config),
     });
     val result = net.send(testLobby().address, deploy);
     expect(result).toHaveSuccessfulTx<InitTable>({ from: testLobby().address });
@@ -206,18 +203,18 @@ fun deployTableWithNoConfig(): TestGameTable {
 // lobby waits for the reply of the jetton master. So ResponseWalletAddress passes its checks.
 fun deployTableWithNoWallet(): TestGameTable {
     val table = deployTableWithNoConfig();
-    sendInitTableUndelivered(table, testLobby().address, testLobby().address);
+    sendInitTableUndelivered(table, testLobby().address);
     return table;
 }
 
-// `from` sends an InitTable with the default config and `sendExcessesTo` to `table` in one
-// transaction. The RequestWalletAddress to the jetton master stays undelivered, so no reply comes.
-fun sendInitTableUndelivered(table: TestGameTable, from: address, sendExcessesTo: address) {
+// `from` sends an InitTable with the default config to `table` in one transaction. The
+// RequestWalletAddress to the jetton master stays undelivered, so no reply comes.
+fun sendInitTableUndelivered(table: TestGameTable, from: address) {
     val init = createMessage({
         bounce: true,
         value: grams("1"),
         dest: table.address,
-        body: initTableBody(TableOptions {}.config(), sendExcessesTo),
+        body: initTableBody(TableOptions {}.config()),
     });
     val sent: SendResultList = BigArray<SendResult>.createFromArray(
         [testing.processSingleTraceStep(from, init)],

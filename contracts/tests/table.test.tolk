@@ -31,7 +31,6 @@ fun sumOfBalances(ledger: Ledger, players: array<address>): int {
 fun emptyLedger(): Ledger {
     return {
         tableWallet: null,
-        initPayer: null,
         balances: createEmptyMap<address, coins>(),
         pot: 0,
         acceptedTotal: 0,

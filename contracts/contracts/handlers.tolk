@@ -30,14 +30,12 @@ fun handleInitTable(
     requireTon(in, MIN_TON_INIT_TABLE);
     state.config = config;
     state.game.shoe = Shoe.full(config.deckCount);
-    // WIP not final: docs/specs/contracts/table.md Init, tracked in P1 — the wallet reply returns its excess to sendExcessesTo, not through TableReady
-    state.ledger.initPayer = msg.sendExcessesTo;
-    // WIP end: docs/specs/contracts/table.md Init
     requestTableWallet(config.jettonMaster, in.valueCoins);
 }
 
-// Checks in the order of table.md, Message checks. Stores the table wallet of the reply
-// (contracts/jetton.md, Wallet discovery, step 4).
+// Checks in the order of table.md, Message checks. Stores the table wallet of the reply and sends
+// TableReady to the lobby of the origin (contracts/jetton.md, Wallet discovery, step 4). A reply
+// with no wallet address sends nothing and keeps the TON.
 fun handleResponseWalletAddress(
     in: TableInMessage,
     mutate state: TableState,
@@ -50,13 +48,8 @@ fun handleResponseWalletAddress(
     if (msg.jettonWalletAddress != null) {
         state.ledger.tableWallet = msg.jettonWalletAddress;
         emitTableWalletSet(msg.jettonWalletAddress);
+        sendTableReady(state.origin.lobby, state.origin.tableIndex, in.valueCoins);
     }
-    // WIP not final: docs/specs/contracts/table.md Init, tracked in P1 — the wallet reply returns its excess to sendExcessesTo, not through TableReady
-    val payer = state.ledger.initPayer;
-    if (payer != null) {
-        returnExcess(payer, in.valueCoins);
-    }
-    // WIP end: docs/specs/contracts/table.md Init
 }
 
 // Checks in the order of table.md, Message checks. A null table wallet also fails the check.

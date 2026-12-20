@@ -11,9 +11,9 @@ import {
   TurnSkipped,
   UpkeepState
 } from '@stdg/contracts-ts/src/gen/GameTable.gen';
-import type { Slice } from '@ton/core';
+import type { Address, Slice } from '@ton/core';
+import type { LedgerView, RoundView, Seat } from '@stdg/contracts-ts/src/gen/GameTable.gen';
 import type { TableStateMessage, TurnMessage } from '@stdg/backend-api';
-import type { TonTransaction } from './ton-api';
 
 // The copy of the state of one table that the table object keeps (architecture.md, *Table object*).
 // The rules of each event come from `gameplay/table-flow.md` (*Turn start*, *Pot life*) and
@@ -74,6 +74,46 @@ export const EMPTY_COPY: TableCopy = {
   lastLt: 0n
 };
 
+/** The getter values of a table that give its copy (`contracts/table.md`, *Getters*). */
+export interface TableGetterValues {
+  /** `get_seats()`: seat key and seat. */
+  readonly seats: Iterable<readonly [bigint, Seat]>;
+  /** `get_balances()`: player and balance. */
+  readonly balances: Iterable<readonly [Address, bigint]>;
+  readonly ledger: LedgerView;
+  readonly round: RoundView;
+}
+
+/**
+ * Gives the copy of a table from its getter values, at its first start (architecture.md, *Table object*).
+ *
+ * @param values - The results of `get_seats()`, `get_balances()`, `get_ledger()` and `get_round()`.
+ * @param lastLt - The lt of the getter state.
+ * @returns The copy.
+ */
+export const tableCopyOf = ({ seats, balances, ledger, round }: TableGetterValues, lastLt: bigint): TableCopy => {
+  const { turn } = round;
+
+  return {
+    seats: [...seats]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([seatKey, seat]) => ({
+        seatKey: Number(seatKey),
+        player: seat.player.toRawString(),
+        paid: seat.paid,
+        pendingSkip: seat.pendingSkip,
+        timeoutCount: Number(seat.timeoutCount)
+      })),
+    balances: Object.fromEntries([...balances].map(([player, balance]) => [player.toRawString(), balance])),
+    pot: ledger.pot,
+    roundId: round.roundId,
+    playerOnTurn: turn === null ? null : turn.player.toRawString(),
+    turnDeadlineMs: turn === null ? null : Number(turn.deadline) * 1000,
+    gates: turn === null ? null : { gate1: Number(turn.gate1), gate2: Number(turn.gate2) },
+    lastLt
+  };
+};
+
 const DECODERS: readonly { readonly prefix: number; readonly decode: (slice: Slice) => TableEvent }[] = [
   UpkeepState,
   SeatAdded,
@@ -104,10 +144,10 @@ const eventOf = (boc: string): TableEvent | null => {
  * Reads the events of a transaction of the table. An event that changes no value of the copy, for
  * example `TableWalletSet`, is not in the result.
  *
- * @param transaction - The transaction, with the body of each event as a base64 BOC.
+ * @param transaction - The lt of the transaction and the body of each event as a base64 BOC, in the order of the sends.
  * @returns The lt and the events of the copy.
  */
-export const tableTransactionOf = ({ lt, events }: TonTransaction): TableTransaction => ({
+export const tableTransactionOf = ({ lt, events }: { readonly lt: bigint; readonly events: readonly string[] }): TableTransaction => ({
   lt,
   events: events.map(eventOf).filter((event) => event !== null)
 });

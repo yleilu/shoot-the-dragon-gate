@@ -1,7 +1,7 @@
 import { Address, Cell, TupleReader } from '@ton/core';
 import { feePricesFromParams } from '@stdg/contracts-ts/src/fee-prices';
 import { GameTable } from '@stdg/contracts-ts/src/gen/GameTable.gen';
-import { EMPTY_COPY, withUpkeep } from './table-fold';
+import { EMPTY_COPY, tableCopyOf, withUpkeep } from './table-fold';
 import type { ContractProvider, TupleItem } from '@ton/core';
 import type { FeePricesMessage } from '@stdg/backend-api';
 import type { TableCopy } from './table-fold';
@@ -129,26 +129,8 @@ export const readTableCopy = async (api: TonApi, address: string): Promise<Table
   } = await atStableLt(api, address, () =>
     Promise.all([table.getSeats(provider), table.getBalances(provider), table.getLedger(provider), table.getRound(provider)])
   );
-  const { turn } = round;
 
-  return {
-    seats: [...seats]
-      .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([seatKey, seat]) => ({
-        seatKey: Number(seatKey),
-        player: seat.player.toRawString(),
-        paid: seat.paid,
-        pendingSkip: seat.pendingSkip,
-        timeoutCount: Number(seat.timeoutCount)
-      })),
-    balances: Object.fromEntries([...balances].map(([player, balance]) => [player.toRawString(), balance])),
-    pot: ledger.pot,
-    roundId: round.roundId,
-    playerOnTurn: turn === null ? null : turn.player.toRawString(),
-    turnDeadlineMs: turn === null ? null : Number(turn.deadline) * 1000,
-    gates: turn === null ? null : { gate1: Number(turn.gate1), gate2: Number(turn.gate2) },
-    lastLt
-  };
+  return tableCopyOf({ seats, balances, ledger, round }, lastLt);
 };
 
 /**

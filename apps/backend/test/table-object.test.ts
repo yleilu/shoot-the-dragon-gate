@@ -3,7 +3,8 @@ import '../src/window';
 import {
   BalanceChanged,
   BalanceChangedReason,
-  PotChanged
+  PotChanged,
+  UpkeepState
 } from '@stdg/contracts-ts/src/gen/GameTable.gen';
 import { reset, runInDurableObject } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
@@ -17,6 +18,7 @@ import { until } from './until';
 import type { FakeTableState } from './fake-table';
 import type { FakeTonApi } from './fake-ton-api';
 import type { StateMessage } from '@stdg/backend-api';
+import type { TableCopy } from '../src/table-fold';
 
 const TABLE = addressOf(0x7a);
 const TABLE_RAW = TABLE.toRawString();
@@ -32,6 +34,9 @@ const MAINTAINER = maintainerWalletOf(env.MAINTAINER_SECRET_KEY).wallet.address.
 
 // `exports` gives a typed namespace of the own Durable Object class. `env.TABLES` has no class type.
 const tableStub = () => exports.TableObject.getByName(TABLE_RAW);
+
+const storedCopyOf = (): Promise<TableCopy | undefined> =>
+  runInDurableObject(tableStub(), (_, state) => state.storage.get<TableCopy>('copy'));
 
 const alarmOf = (): Promise<number | null> => runInDurableObject(tableStub(), (_, state) => state.storage.getAlarm());
 
@@ -161,6 +166,23 @@ describe('table object', () => {
       expect(state.maintainer).toStrictEqual({ lastTimeout: null, timeoutFailing: null });
     });
     expect(fake.requests.filter(({ address }) => address === MAINTAINER)).toEqual([]);
+  });
+
+  test('architecture#4 a read that ends after a later read stores no older copy, so the last applied lt does not decrease and the deadline alarm stays', async () => {
+    await tableStub().wake(null);
+    addTableTransaction(fake, TABLE_RAW, 12n, [PotChanged.toCell(PotChanged.create({ pot: 120n }))]);
+    const release = fake.holdNextTransactionRead();
+    const slowRead = tableStub().wake(null);
+    await until(() => fake.requests.some(({ path }) => path === '/api/v3/transactions'));
+    addTableTransaction(fake, TABLE_RAW, 14n, [
+      UpkeepState.toCell(UpkeepState.create({ roundId: 1n, playerOnTurn: ALICE, turnDeadline: BigInt(DEADLINE_S) }))
+    ]);
+    await tableStub().wake(null);
+    release();
+    await slowRead;
+
+    expect(await storedCopyOf()).toMatchObject({ lastLt: 14n, turnDeadlineMs: DEADLINE_S * 1000 });
+    expect(await alarmOf()).toBe(DEADLINE_S * 1000 + DEFAULT_ALARM_MARGIN_MS);
   });
 
   test('architecture#4 the table object reads the fee prices at most one time each 60 s', async () => {

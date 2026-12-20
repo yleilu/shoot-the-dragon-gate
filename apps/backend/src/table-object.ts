@@ -50,7 +50,6 @@ export const nextAlarmAt = ({ now, browsers, turnDeadlineMs }: AlarmInputs): num
   return times.length === 0 ? null : Math.min(...times);
 };
 
-// WIP not final: docs/specs/architecture.md Table object, tracked in M4 — no Timeout, no in-flight marker, no latency stats and no relay search yet
 /**
  * The table object of one GameTable (architecture.md, *Table object*). Its name is the raw address of
  * the table. It keeps a copy of the table state, reads the chain at the times of *Chain reads* and
@@ -167,9 +166,21 @@ export class TableObject extends DurableObject<Env> {
   private async readCopy(status: 'ready' | 'outOfDate'): Promise<TableCopy> {
     const stored = await this.ctx.storage.get<TableCopy>(COPY_KEY);
     const copy = stored === undefined ? await this.firstCopy(status) : await this.laterCopy(stored, status);
-    if (copy !== stored) {
-      await this.ctx.storage.put(COPY_KEY, copy);
+
+    return this.storeNewer(copy);
+  }
+
+  // Two reads can run at the same time: the object accepts a new call while a read waits for the TON
+  // HTTP API. A read that ends last can hold an older copy. So the object stores a copy only when its
+  // last applied lt is higher than the lt of the stored copy, and else gives the stored copy. The
+  // object runs no other call between the get and the put, so the check and the put are one step.
+  private async storeNewer(copy: TableCopy): Promise<TableCopy> {
+    const stored = await this.ctx.storage.get<TableCopy>(COPY_KEY);
+    if (stored !== undefined && stored.lastLt >= copy.lastLt) {
+      return stored;
     }
+
+    await this.ctx.storage.put(COPY_KEY, copy);
 
     return copy;
   }
@@ -202,4 +213,3 @@ export class TableObject extends DurableObject<Env> {
     }
   }
 }
-// WIP end: docs/specs/architecture.md Table object

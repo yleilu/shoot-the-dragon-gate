@@ -51,6 +51,24 @@ describe('TON HTTP API client', () => {
     ]);
   });
 
+  test('architecture#4 the client gives the events of a transaction in the order that the contract sent them, also when the response lists them in a different order', async () => {
+    const outMessage = (createdLt: string, body: string, destination: string | null = null) => ({
+      created_lt: createdLt,
+      destination,
+      message_content: { body }
+    });
+    const transaction = {
+      hash: 'h1',
+      lt: '100',
+      now: 1_766_300_000,
+      in_msg: null,
+      out_msgs: [outMessage('103', 'third'), outMessage('101', 'first'), outMessage('104', 'internal', ACCOUNT), outMessage('102', 'second')]
+    };
+    const api = new TonApi({ baseUrl: BASE_URL, apiKey: FAKE_API_KEY, fetch: async () => Response.json({ transactions: [transaction] }) });
+
+    expect((await api.getTransactions(ACCOUNT, 0n)).map(({ events }) => events)).toEqual([['first', 'second', 'third']]);
+  });
+
   test('architecture#4 the client reads an account with no state as uninit', async () => {
     useFakeTonApi();
 

@@ -79,7 +79,11 @@ const transactionJson = (transaction: FakeTransaction): Record<string, unknown> 
   lt: transaction.lt.toString(),
   now: Math.floor(transaction.nowMs / 1000),
   in_msg: transaction.inMessageHash === null ? null : { hash: transaction.inMessageHash },
-  out_msgs: (transaction.events ?? []).map((body) => ({ destination: null, message_content: { body } }))
+  out_msgs: (transaction.events ?? []).map((body, index) => ({
+    created_lt: (transaction.lt + BigInt(index) + 1n).toString(),
+    destination: null,
+    message_content: { body }
+  }))
 });
 
 /**
@@ -106,6 +110,21 @@ export class FakeTonApi {
   // The wallet seqno reads that wait for each other, and the count that releases them (see `releaseSeqnoReadsTogether`).
   private readonly heldSeqnoReads: (() => void)[] = [];
   private seqnoReadsToHold = 0;
+  // The hold of the next transaction read (see `holdNextTransactionRead`).
+  private transactionReadHold: Promise<void> | null = null;
+
+  /**
+   * Holds the answer of the next transaction read until the test calls the returned function. The
+   * answer holds the transactions at the time of the request.
+   */
+  holdNextTransactionRead(): () => void {
+    let release = (): void => {};
+    this.transactionReadHold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    return release;
+  }
 
   /**
    * Holds the next `count` wallet seqno reads, and answers all of them when the last one arrives. So
@@ -188,15 +207,25 @@ export class FakeTonApi {
           })
         );
       }),
-      http.get(`${V3}/transactions`, ({ request }) => {
+      http.get(`${V3}/transactions`, async ({ request }) => {
+        const refused = this.refuseWithoutKey(request);
+        if (refused !== null) {
+          return refused;
+        }
+
         const params = new URL(request.url).searchParams;
         const account = params.get('account') ?? '';
         const startLt = BigInt(params.get('start_lt') ?? '0');
         const found = this.transactions
           .filter((transaction) => transaction.account === account && transaction.lt >= startLt)
           .sort((a, b) => (a.lt < b.lt ? -1 : 1));
+        const hold = this.transactionReadHold;
+        this.transactionReadHold = null;
+        if (hold !== null) {
+          await hold;
+        }
 
-        return this.refuseWithoutKey(request) ?? HttpResponse.json({ transactions: found.map(transactionJson) });
+        return HttpResponse.json({ transactions: found.map(transactionJson) });
       }),
       http.get(`${V3}/transactionsByMessage`, ({ request }) => {
         const hash = new URL(request.url).searchParams.get('msg_hash');

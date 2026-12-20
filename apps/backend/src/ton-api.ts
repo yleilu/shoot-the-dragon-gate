@@ -58,6 +58,7 @@ interface RawTransaction {
   readonly now: number;
   readonly in_msg: { readonly hash: string } | null;
   readonly out_msgs: readonly {
+    readonly created_lt: string;
     readonly destination: string | null;
     readonly message_content: { readonly body: string };
   }[];
@@ -73,8 +74,12 @@ const transactionOf = ({ hash, lt, now, in_msg: inMessage, out_msgs: outMessages
   lt: BigInt(lt),
   nowMs: now * 1000,
   inMessageHash: inMessage === null ? null : inMessage.hash,
-  // An external out message has no destination.
-  events: outMessages.filter(({ destination }) => destination === null).map(({ message_content: { body } }) => body)
+  // An external out message has no destination. The created lt gives the order of the sends.
+  events: outMessages
+    .filter(({ destination }) => destination === null)
+    .map(({ created_lt: createdLt, message_content: { body } }) => ({ createdLt: BigInt(createdLt), body }))
+    .sort((a, b) => (a.createdLt < b.createdLt ? -1 : a.createdLt > b.createdLt ? 1 : 0))
+    .map(({ body }) => body)
 });
 
 /** Reads the chain through toncenter. Each method throws `TonApiError` on a failed request. */

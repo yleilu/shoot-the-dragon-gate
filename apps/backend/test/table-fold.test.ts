@@ -119,10 +119,7 @@ describe('table fold', () => {
   test('architecture#4 the fold reads each event of a transaction from its BOC and skips an event that changes no value of the copy', () => {
     const bocOf = (cell: { toBoc: () => Buffer }): string => cell.toBoc().toString('base64');
     const transaction = tableTransactionOf({
-      hash: 'h',
       lt: 8n,
-      nowMs: 0,
-      inMessageHash: null,
       events: [
         bocOf(TableWalletSet.toCell(TableWalletSet.create({ wallet: BOB }))),
         bocOf(PotChanged.toCell(PotChanged.create({ pot: 55n }))),

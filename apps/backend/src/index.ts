@@ -27,9 +27,6 @@ const rawAddressOf = (text: string): string | null => {
   }
 };
 
-// Accepts the WebSocket in the Worker for a table that is not ready, sends the hello message and one
-// notReady state, and closes it. No table object exists for the table (versioning.md, *Checks of the
-// backend*, step 2).
 // Accepts a WebSocket in the Worker, sends the hello message and each message, and closes it.
 const closedSocket = (messages: readonly unknown[], close: { readonly code: number; readonly reason: string }): Response => {
   const { 0: client, 1: server } = new WebSocketPair();
@@ -40,6 +37,9 @@ const closedSocket = (messages: readonly unknown[], close: { readonly code: numb
   return new Response(null, { status: 101, webSocket: client });
 };
 
+// Accepts the WebSocket in the Worker for a table that is not ready, sends the hello message and one
+// notReady state, and closes it. No table object exists for the table (versioning.md, *Checks of the
+// backend*, step 2).
 const notReadySocket = async (api: TonApi): Promise<Response> => {
   const [blockTime, feePrices] = await Promise.all([api.getBlockTime(), readFeePrices(api)]);
   const state: StateMessage = {

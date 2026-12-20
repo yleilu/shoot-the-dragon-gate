@@ -29,9 +29,11 @@ interface PlayerRowProps {
 }
 
 // demo.md *Reaction layout*: the result area has the same place and the same width in each row, so
-// a reaction of any length moves no other part of the row. The left part of the row wraps when it
-// has no room, and the right part keeps its place.
-const RESULT_AREA = 'w-[220px]';
+// a reaction of any length moves no other part of the row. The parts align at the top of the row, so
+// a taller reaction makes the row taller and moves no part down. The padding puts the first line of
+// the reaction level with the text of the buttons. The left part of the row wraps when it has no
+// room, and the right part keeps its place.
+const RESULT_AREA = 'w-[220px] pt-2';
 
 const POPOVER_ACTIONS: ReadonlySet<string> = new Set(['Deposit', 'Withdraw']);
 
@@ -72,7 +74,7 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse }:
     <div
       data-testid={seat === null ? `bench-row-${name}` : `seated-row-${name}`}
       className={cn(
-        'flex items-center gap-3.5 rounded-lg border px-4 py-2.5',
+        'flex items-start gap-3.5 rounded-lg border px-4 py-2.5',
         seat === null ? 'border-dashed' : 'bg-card',
         onTurn && 'border-[var(--acc-line)]',
       )}
@@ -98,7 +100,7 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse }:
         )}
         {seat !== null && table.skipMarks.has(name) ? <SkipMark needed={table.config.blind - balance} /> : null}
       </div>
-      <div className="flex shrink-0 items-center gap-3.5">
+      <div className="flex shrink-0 items-start gap-3.5">
         <BalancePopover
           testId={`wallet-balance-${name}`}
           label="wallet"

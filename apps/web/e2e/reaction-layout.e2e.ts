@@ -27,17 +27,30 @@ const boxOf = async (locator: Locator): Promise<Box> => {
   return box;
 };
 
-/** Gives the left edge of each balance popover trigger and each action button of the row of `name`. */
-const columnsOf = async (page: Page, name: string): Promise<Readonly<Record<string, number>>> => {
+/** Gives the box of each balance popover trigger and each action button of the row of `name`. */
+const partsOf = async (page: Page, name: string): Promise<Readonly<Record<string, Box>>> => {
   const row = playerRow(page, name);
   const parts: readonly (readonly [string, Locator])[] = [
     ['wallet', page.getByTestId(`wallet-balance-${name}`)],
     ['balance', page.getByTestId(`table-balance-${name}`)],
     ...ROW_ACTIONS.map((action) => [action, row.getByRole('button', { name: action, exact: true })] as const),
   ];
-  const lefts = await Promise.all(parts.map(async ([part, locator]) => [part, (await boxOf(locator)).x] as const));
+  const boxes = await Promise.all(parts.map(async ([part, locator]) => [part, await boxOf(locator)] as const));
 
-  return Object.fromEntries(lefts);
+  return Object.fromEntries(boxes);
+};
+
+/** Gives the left edge of each part of `partsOf`, to compare the columns of two rows. */
+const columnsOf = async (page: Page, name: string): Promise<Readonly<Record<string, number>>> =>
+  Object.fromEntries(Object.entries(await partsOf(page, name)).map(([part, { x }]) => [part, x]));
+
+/** Gives the box of each part of the row of `name` that is not the result area. */
+const rowPartsOf = async (page: Page, name: string): Promise<Readonly<Record<string, Box>>> => {
+  const row = playerRow(page, name);
+  const avatar = row.locator('[aria-hidden="true"]').first();
+  const label = row.getByText(name, { exact: true });
+
+  return { ...(await partsOf(page, name)), avatar: await boxOf(avatar), name: await boxOf(label) };
 };
 
 test.use({ viewport: VIEWPORT });
@@ -55,7 +68,7 @@ test('demo#8 a long refusal and balances of different lengths move no part of th
   await expect(page.getByTestId('wallet-balance-Carol')).toHaveAttribute('title', '199.000000001');
   await expect(page.getByTestId('wallet-balance-Erin')).toHaveText('wallet 0.00');
   await expect(page.getByTestId('table-balance-Erin')).toHaveText('balance 200.00');
-  const before = await columnsOf(page, 'Dave');
+  const before = await rowPartsOf(page, 'Dave');
 
   await rowAction(page, 'Dave', 'Join');
 
@@ -64,8 +77,8 @@ test('demo#8 a long refusal and balances of different lengths move no part of th
     why: 'The balance of Dave is 0.00 DGS. A Join needs one blind: 1.00 DGS.',
     fix: 'Deposit 1.00 DGS or more, then press Join.',
   });
+  expect(await rowPartsOf(page, 'Dave')).toEqual(before);
   const dave = await columnsOf(page, 'Dave');
-  expect(dave).toEqual(before);
   // Bob has no reaction. Alice is seated, with the short reaction "ok". Carol and Erin have
   // balances with other digit counts.
   for (const other of ['Bob', 'Alice', 'Carol', 'Erin']) {

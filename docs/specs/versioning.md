@@ -111,6 +111,15 @@ Serves intent 3.
 3. When the version of the table is 0.0.0, the table is not ready. The web client reports the table as not ready. It reports no mismatch and no out-of-date state, and it sends no message for the player to that table (`demo.md`, *Table not ready*).
 4. Else, when a MAJOR.MINOR value is not equal to the MAJOR.MINOR of the web client, the web client reports the mismatch to the player. It sends no message for the player to that table.
 
+### Backend API schema
+
+Serves intents 2 and 4.
+
+- The file `packages/backend-api/schema.json` holds the backend API schema. It is a JSON Schema of draft 2020-12.
+- The schema describes each request and each message of the backend API: the relay messages, the state messages and the console messages.
+- The hash of the backend API schema is the SHA-256 of the canonical JSON of the schema, in lower-case hex. The canonical JSON is the JSON text with the keys of each object in sorted order and no white space. So a change of only the white space or of the key order does not change the hash.
+- The TypeScript types of the backend API, in the backend and in the web client, follow the schema. A build step generates them from the schema, or a test checks them against the schema.
+
 ### CI check
 
 Serves intents 2, 3 and 4.
@@ -183,7 +192,3 @@ TestGameTable is not a production contract. CI computes no hash for it.
 - [ ] A backend test gives the table object a table whose MINOR is lower than the MINOR of the backend. The backend reports the table as out of date and sends no table state to a browser. After the turn deadline, the backend sends a Timeout to that table. (intent 3)
 - [ ] A web client test gives the web client a table whose `get_version()` returns 0.0.0. The lobby list entry and the table page of that table show the table state "not ready". The page shows no `-1 VersionMismatch` and no out-of-date report. Join, Leave, Shoot, Pass, Deposit and Withdraw of that table are disabled, and each hint shows "The table is not ready yet." The chain connection records no message. (intent 3)
 - [ ] A web client test gives the web client a backend version with a different MINOR. The web client reports the mismatch and sends no message to the table. (intent 3)
-
-## Open questions
-
-- What is the file of the backend API schema, and which format does it use?

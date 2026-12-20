@@ -528,6 +528,7 @@ Serves intent 1.
 - In testnet mode, the console stores the private keys of the 5 test player wallets in the `localStorage` of the browser. After a reload, the console reads the keys again, so the wallets stay the same. The tester sends testnet TON to each wallet one time.
 - In testnet mode, the lobby page shows a warning: these keys are test keys, and they must never hold real money. The lobby page also has an export of the keys and a clear of the keys. A clear removes the keys from `localStorage`. The console then creates 5 new test player wallets.
 - In testnet mode, the console holds no maintainer key.
+- In testnet mode, the 5 test player wallets and the maintainer wallet are wallets of the version v5r1. The relay accepts a BOC only to a wallet with the code of wallet v5r1 (`architecture.md`, *Player message relay*, check 1). Before the code uses a different wallet version, this spec must name that version.
 - A testnet key of the console never holds real funds.
 
 The test keys in `localStorage` are a known security limit. The README has a heading `## Known risks`. The text under that heading states this risk and the fix for a production version (principle 7). The fix: each real player uses an own wallet, for example through TON Connect, and the console never holds a key.

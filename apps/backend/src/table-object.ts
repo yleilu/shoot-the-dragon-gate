@@ -4,58 +4,26 @@ import { RelayedSearch } from './chain-search';
 import { nowMs } from './clock';
 import { FeePriceCache, feePricesOfMessage } from './fee-prices';
 import { alarmMarginMs } from './latency';
-import { isNotReady, readTableCopy, readTableVersion, readUpkeepCopy } from './reads';
-import { foldTransactions, tableStateOf, tableTransactionOf } from './table-fold';
-import {
-  countFailedTimeouts,
-  deadlineCheckAt,
-  failedTimeoutsOf,
-  nextAlarmAt,
-  READ_INTERVAL_MS,
-  SEARCH_INTERVAL_MS,
-  timeoutsStopped
-} from './timeout-schedule';
+import { COPY_KEY, FAILED_KEY, LAST_TIMEOUT_KEY, RETRY_KEY, TableReader } from './table-reader';
+import { deadlineCheckAt, nextAlarmAt, READ_INTERVAL_MS, SEARCH_INTERVAL_MS, timeoutsStopped } from './timeout-schedule';
 import { tonApiOf } from './ton-api';
 import { BACKEND_VERSION } from './version';
 import { maintainerWalletOf, WALLET_OBJECT_NAME } from './wallet-object';
 import type { Address } from '@ton/core';
-import type { HelloMessage, MaintainerField, StateMessage } from '@stdg/backend-api';
+import type { HelloMessage } from '@stdg/backend-api';
 import type { RelayedMessage } from './chain-search';
 import type { TableCopy } from './table-fold';
-import type { DeadlineRetry, FailedTimeout, FailedTimeouts, LastTimeout, StoredMarker } from './timeout-schedule';
+import type { DeadlineRetry, FailedTimeouts, LastTimeout, StoredMarker } from './timeout-schedule';
 import type { TonApi } from './ton-api';
 import type { WalletObject } from './wallet-object';
 
-/** The status of a table for the table object (versioning.md, *Checks of the backend*). */
-type TableStatus = StateMessage['tableStatus'];
-
-const COPY_KEY = 'copy';
-const STATUS_KEY = 'status';
 const MARKER_KEY = 'marker';
-const FAILED_KEY = 'failed';
-const LAST_TIMEOUT_KEY = 'lastTimeout';
-const RETRY_KEY = 'retry';
 const SAMPLES_KEY = 'samples';
 const READ_AT_KEY = 'readAt';
 
 // The table object keeps the latest block lag samples only, so the storage value stays small.
 // Provisional, not measured: 100 samples are 5 times the 20 samples that the 95th percentile needs.
 const MAX_LAG_SAMPLES = 100;
-
-const [BACKEND_MAJOR, BACKEND_MINOR] = BACKEND_VERSION.split('.').map(Number);
-
-const maintainerFieldOf = (
-  copy: TableCopy | undefined,
-  lastTimeout: LastTimeout | undefined,
-  failed: FailedTimeouts | undefined
-): MaintainerField => ({
-  lastTimeout:
-    lastTimeout === undefined
-      ? null
-      : { roundId: lastTimeout.roundId.toString(), sentAt: lastTimeout.sentAt, state: lastTimeout.state },
-  timeoutFailing:
-    copy !== undefined && failed !== undefined && timeoutsStopped(failed, copy.roundId) ? { exitCode: failed.lastExitCode } : null
-});
 
 /**
  * The table object of one GameTable (architecture.md, *Table object*). Its name is the raw address of
@@ -68,6 +36,7 @@ export class TableObject extends DurableObject<Env> {
   private readonly feePrices: FeePriceCache;
   private readonly relayed: RelayedSearch;
   private maintainerAddress: Address | null = null;
+  private tableReader: TableReader | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -92,6 +61,21 @@ export class TableObject extends DurableObject<Env> {
     }
 
     return this.maintainerAddress;
+  }
+
+  // The chain read of the table. It needs the table address, so it starts at the first use.
+  private get reader(): TableReader {
+    if (this.tableReader === null) {
+      this.tableReader = new TableReader({
+        storage: this.ctx.storage,
+        api: this.api,
+        feePrices: this.feePrices,
+        address: this.address,
+        maintainer: this.maintainer
+      });
+    }
+
+    return this.tableReader;
   }
 
   /** Accepts the WebSocket of a browser, sends the hello message, reads the chain and sends the state. */
@@ -336,7 +320,7 @@ export class TableObject extends DurableObject<Env> {
   private async refresh(): Promise<number | null> {
     await this.ctx.storage.put(READ_AT_KEY, nowMs());
     try {
-      const state = await this.read();
+      const state = await this.reader.read();
       const text = JSON.stringify(state);
       this.ctx.getWebSockets().forEach((socket) => socket.send(text));
 
@@ -345,115 +329,6 @@ export class TableObject extends DurableObject<Env> {
       console.error('The read of table %s failed: %o', this.address, error);
 
       return null;
-    }
-  }
-
-  private async read(): Promise<StateMessage> {
-    const tableStatus = await this.status();
-    if (tableStatus !== 'notReady') {
-      await this.readCopy(tableStatus);
-    }
-
-    const [blockTime, feePrices] = await Promise.all([this.api.getBlockTime(), this.feePrices.get()]);
-    // A later read can store a newer copy during the waits above. So the message takes the stored
-    // values after the last wait, and a read that ends last never sends an older state.
-    const [copy, lastTimeout, failed] = await Promise.all([
-      this.ctx.storage.get<TableCopy>(COPY_KEY),
-      this.ctx.storage.get<LastTimeout>(LAST_TIMEOUT_KEY),
-      this.ctx.storage.get<FailedTimeouts>(FAILED_KEY)
-    ]);
-
-    return {
-      kind: 'state',
-      table: copy !== undefined && tableStatus === 'ready' ? tableStateOf(copy) : null,
-      tableStatus,
-      blockTime,
-      feePrices,
-      maintainer: maintainerFieldOf(copy, lastTimeout, failed)
-    };
-  }
-
-  // Reads get_version() at the first start (versioning.md, *Checks of the backend*). A table of
-  // version 0.0.0 has no config yet, so the object keeps no status and reads the version again later.
-  private async status(): Promise<TableStatus> {
-    const stored = await this.ctx.storage.get<TableStatus>(STATUS_KEY);
-    if (stored !== undefined) {
-      return stored;
-    }
-
-    const version = await readTableVersion(this.api, this.address);
-    if (isNotReady(version)) {
-      return 'notReady';
-    }
-
-    const [major, minor] = version;
-    const status: TableStatus = major === BACKEND_MAJOR && minor === BACKEND_MINOR ? 'ready' : 'outOfDate';
-    await this.ctx.storage.put(STATUS_KEY, status);
-
-    return status;
-  }
-
-  // Reads the account of the table. When its last lt changed, reads the new transactions: it folds
-  // their events into the copy and finds the failed Timeouts (architecture.md, *Chain reads*). At the
-  // first start, reads the copy from the getters. An out-of-date table gets only its upkeep values,
-  // from the upkeep getter, and the table object reads no event of it.
-  private async readCopy(status: 'ready' | 'outOfDate'): Promise<void> {
-    const stored = await this.ctx.storage.get<TableCopy>(COPY_KEY);
-    if (stored === undefined) {
-      await this.storeNewer(status === 'ready' ? await readTableCopy(this.api, this.address) : await readUpkeepCopy(this.api, this.address), []);
-
-      return;
-    }
-
-    const { lastLt } = await this.api.getAccountState(this.address);
-    if (lastLt <= stored.lastLt) {
-      return;
-    }
-    if (status === 'outOfDate') {
-      await this.readUpkeep(stored);
-
-      return;
-    }
-
-    const transactions = await this.api.getTransactions(this.address, stored.lastLt);
-    await this.storeNewer(foldTransactions(stored, transactions.map(tableTransactionOf)), failedTimeoutsOf(transactions, this.maintainer));
-  }
-
-  // Reads the upkeep values first, then the transactions after the stored lt. The copy gets the lower
-  // of the upkeep lt and the lt of the last transaction read. So a transaction after the upkeep read,
-  // or after a full page, stays for the next read, and each failed Timeout counts one time.
-  private async readUpkeep(stored: TableCopy): Promise<void> {
-    const upkeep = await readUpkeepCopy(this.api, this.address);
-    const transactions = await this.api.getTransactions(this.address, stored.lastLt);
-    const lastReadLt = transactions.reduce((last, { lt }) => (lt > last ? lt : last), stored.lastLt);
-    const lastLt = upkeep.lastLt < lastReadLt ? upkeep.lastLt : lastReadLt;
-    const failures = failedTimeoutsOf(transactions, this.maintainer).filter(({ lt }) => lt <= lastLt);
-    await this.storeNewer({ ...upkeep, lastLt }, failures);
-  }
-
-  // Two reads can run at the same time: the object accepts a new call while a read waits for the TON
-  // HTTP API. A read that ends last can hold an older copy. So the object stores a copy only when its
-  // last applied lt is higher than the lt of the stored copy. With the copy, it counts each failed
-  // Timeout after the stored lt, so a failed Timeout counts one time only. The object runs no other
-  // call between the gets and the put, so the check and the put are one step.
-  private async storeNewer(copy: TableCopy, failures: readonly FailedTimeout[]): Promise<void> {
-    const [stored, failed, retry] = await Promise.all([
-      this.ctx.storage.get<TableCopy>(COPY_KEY),
-      this.ctx.storage.get<FailedTimeouts>(FAILED_KEY),
-      this.ctx.storage.get<DeadlineRetry>(RETRY_KEY)
-    ]);
-    if (stored !== undefined && copy.lastLt <= stored.lastLt) {
-      return;
-    }
-
-    const found = failures.filter(({ lt }) => stored === undefined || lt > stored.lastLt);
-    await this.ctx.storage.put<TableCopy | FailedTimeouts>({
-      [COPY_KEY]: copy,
-      [FAILED_KEY]: countFailedTimeouts(failed, copy.roundId, found)
-    });
-    // A retry time belongs to one turn deadline.
-    if (retry !== undefined && retry.deadlineMs !== copy.turnDeadlineMs) {
-      await this.ctx.storage.delete(RETRY_KEY);
     }
   }
 

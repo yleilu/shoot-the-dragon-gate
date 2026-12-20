@@ -16,11 +16,22 @@ enum LobbyError {
     NotLobbyTable = 1801
 }
 
-// The open minimum: 1.5 times the bound, rounded up to 0.01 TON (see fees.tolk). The bound is the
-// fees of the lobby step (it removes 4 expired pending opens and sends the deploy with the state
-// init) plus MIN_TON_INIT_TABLE, because the table rejects an InitTable with less TON.
-// covers the worst path (tests/lobby.test.tolk): 45053 gas, measured with Acton 1.2.1
-const MIN_TON_OPEN_TABLE: coins = ton("0.03")
+// The lobby step of an open (contracts/lobby.md, Terms, Open minimum): it removes 4 expired pending
+// opens and sends the deploy message.
+// worst path 26722 gas (tests/lobby.test.tolk), Acton 1.2.1
+const GAS_OPEN_TABLE: int = 27000
+// The bits and the cells of the deploy message with the state init and InitTable, less its root
+// cell, as the forward fee counts them. Measured 55793 bits and 112 cells (tests/lobby.test.tolk),
+// Acton 1.2.1.
+const DEPLOY_MESSAGE_BITS: int = 56000
+const DEPLOY_MESSAGE_CELLS: int = 115
+
+// The open minimum: 1.5 times the fees of the lobby step and the deploy message, plus the InitTable
+// minimum. The InitTable minimum already holds the factor 1.5, so it gets no second factor.
+fun openMinimum(): coins {
+    val lobbyStep = gasFee(GAS_OPEN_TABLE) + forwardFee(DEPLOY_MESSAGE_BITS, DEPLOY_MESSAGE_CELLS);
+    return withSafetyFactor(lobbyStep) + minTonInitTable();
+}
 
 // The state init of the GameTable of `tableIndex`: the origin of this lobby and the initial state
 // (contracts/lobby.md, Table address).
@@ -42,7 +53,7 @@ fun openError(config: TableConfig, value: coins): int? {
     if (error != null) {
         return error;
     }
-    if (value < MIN_TON_OPEN_TABLE) {
+    if (value < openMinimum()) {
         return LobbyError.OpenTonTooLow as int;
     }
     return null;

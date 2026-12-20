@@ -43,7 +43,7 @@ fun bounceRefundOf(result: SendResultList, lobby: GameLobby, to: address): Table
 
 get fun `test lobby#1 when the deploy message bounces the lobby returns the funds to the opener`() {
     val lobby = deployLobby(V010);
-    openUndelivered(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    openUndelivered(lobby, opener(), validParams(), openMinimum());
     val balanceBefore = testing.getAccountBalance(lobby.address);
     val result = bounceOfDeploy(lobby, 0);
     expect(bounceRefundOf(result, lobby, opener().address).queryId).toEqual(OPEN_QUERY_ID);
@@ -56,11 +56,11 @@ get fun `test lobby#1 when the deploy message bounces the lobby returns the fund
 
 get fun `test lobby#1 a bounce does not change nextTableIndex and the next open uses a new table index`() {
     val lobby = deployLobby(V010);
-    openUndelivered(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
-    openUndelivered(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    openUndelivered(lobby, opener(), validParams(), openMinimum());
+    openUndelivered(lobby, opener(), validParams(), openMinimum());
     bounceOfDeploy(lobby, 0);
     expect(lobby.getNextTableIndex()).toEqual(2);
-    val result = openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    val result = openTable(lobby, opener(), validParams(), openMinimum());
     val table2 = openedTable(lobby, 2);
     expect(result).toHaveSuccessfulTx({ from: lobby.address, to: table2.address });
     expect(table2.getOrigin().tableIndex).toEqual(2);
@@ -73,8 +73,8 @@ get fun `test lobby#1 a bounce after a later open refunds the opener of the boun
     val lobby = deployLobby(V010);
     val openerA = testing.treasury("opener A");
     val openerB = testing.treasury("opener B");
-    openUndelivered(lobby, openerA, validParams(), MIN_TON_OPEN_TABLE);
-    openUndelivered(lobby, openerB, validParams(), MIN_TON_OPEN_TABLE);
+    openUndelivered(lobby, openerA, validParams(), openMinimum());
+    openUndelivered(lobby, openerB, validParams(), openMinimum());
     val result = bounceOfDeploy(lobby, 0);
     bounceRefundOf(result, lobby, openerA.address);
     val opens = lobby.getPendingOpens();
@@ -87,7 +87,7 @@ get fun `test lobby#1 a bounce after a later open refunds the opener of the boun
 
 get fun `test lobby#1 a bounce from an address with no pending open changes nothing`() {
     val lobby = deployLobby(V010);
-    openUndelivered(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    openUndelivered(lobby, opener(), validParams(), openMinimum());
     val before = lobby.snapshot();
     val orderBefore = openOrderOf(lobby);
     val result = deliverBounce(
@@ -103,7 +103,7 @@ get fun `test lobby#1 a bounce from an address with no pending open changes noth
 
 get fun `test lobby#1 a second bounce of the same table changes nothing after the first refund`() {
     val lobby = deployLobby(V010);
-    openUndelivered(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    openUndelivered(lobby, opener(), validParams(), openMinimum());
     bounceOfDeploy(lobby, 0);
     val before = lobby.snapshot();
     val result = bounceOfDeploy(lobby, 0);

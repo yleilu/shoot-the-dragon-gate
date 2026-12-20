@@ -14,7 +14,7 @@ fun joinedTable(opts: TableOptions, cards: array<int>, players: int = 2): TestGa
     queueCards(table, cards);
     var i = 1;
     while (i <= players) {
-        table.sendJoin(player(i).address, { value: MIN_TON_JOIN, bounce: true });
+        table.sendJoin(player(i).address, { value: minTonJoin(), bounce: true });
         i += 1;
     }
     return table;

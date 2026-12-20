@@ -69,7 +69,7 @@ get fun `test table#1 a second InitTable from the lobby of the origin fails with
 get fun `test table#1 before init a Join, a Withdraw and a ResponseWalletAddress fail with 1007, and an empty body adds its TON`() {
     val table = deployTableWithNoConfig();
     val before = table.snapshot();
-    val join = table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    val join = table.sendJoin(player(1).address, { value: minTonJoin(), bounce: true });
     expect(join).toHaveFailedTx({ to: table.address, exitCode: 1007 });
     expect(table.snapshot()).toEqual(before);
     val withdraw = sendWithdraw(table, player(1).address, 0);

@@ -39,7 +39,7 @@ fun deliverWalletReply(table: GameTable): SendResultList {
 
 get fun `test lobby#1 an open with exactly the open minimum ends with TableOpened and a ReturnExcessesBack with the queryId of the open`() {
     val lobby = deployLobby(V010);
-    val result = openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    val result = openTable(lobby, opener(), validParams(), openMinimum());
     val table = openedTable(lobby, 0);
     expect(table.getTableWallet()! == jettonMinter().getWalletAddress(table.address)).toBeTrue();
     val event = tableOpenedOf(result, lobby);

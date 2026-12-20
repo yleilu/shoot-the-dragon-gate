@@ -19,13 +19,13 @@ fun expectShootRejected(
     exitCode: int,
 ) {
     val before = table.snapshot();
-    val result = table.sendShoot(from, bet, choice, { value: MIN_TON_SHOOT, bounce: true });
+    val result = table.sendShoot(from, bet, choice, { value: minTonShoot(), bounce: true });
     expect(result).toHaveFailedTx({ to: table.address, exitCode: exitCode });
     expect(table.snapshot()).toEqual(before);
 }
 
 fun expectShootAccepted(table: TestGameTable, from: address, bet: int, choice: Choice?) {
-    val result = table.sendShoot(from, bet, choice, { value: MIN_TON_SHOOT, bounce: true });
+    val result = table.sendShoot(from, bet, choice, { value: minTonShoot(), bounce: true });
     expect(result).toHaveSuccessfulTx({ to: table.address });
 }
 
@@ -129,6 +129,6 @@ get fun `test round#4 a Shoot when no turn waits fails with 1300`() {
     expect(table.getRound().turn == null).toBeTrue();
     expectShootRejected(table, player(1).address, TEST_BLIND, null, 1300);
     // Positive: with the second player, the turn waits and the same Shoot passes.
-    table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true });
     expectShootAccepted(table, player(1).address, TEST_BLIND, null);
 }

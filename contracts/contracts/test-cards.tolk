@@ -14,9 +14,13 @@ enum TestTableError {
     NotInShoe = 1702
 }
 
-// 1.5 times the fees of the worst path, rounded up to 0.01 TON (see fees.tolk).
-// covers the worst path (tests/table-fees.test.tolk): 53598 gas, measured with Acton 1.2.1
-const MIN_TON_SET_NEXT_CARDS: coins = ton("0.01")
+// worst path 42713 gas (tests/table-fees-gas.test.tolk), Acton 1.2.1
+const GAS_SET_NEXT_CARDS: int = 43000
+
+// The minimum TON of SetNextCards, with the method of fees.tolk.
+fun minTonSetNextCards(): coins {
+    return withSafetyFactor(gasFee(GAS_SET_NEXT_CARDS));
+}
 
 const MAX_NEXT_CARDS = 32
 
@@ -115,7 +119,7 @@ fun handleSetNextCards(
         shoe.takeValue(value);
         index += 1;
     }
-    requireTon(in, MIN_TON_SET_NEXT_CARDS);
+    requireTon(in, minTonSetNextCards());
     nextCards = queue.count == 0 ? createEmptyCell() : msg.cards as cell;
     returnExcess(in.senderAddress, in.valueCoins);
 }

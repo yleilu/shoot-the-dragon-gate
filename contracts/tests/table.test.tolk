@@ -155,8 +155,8 @@ get fun `test table#1 each getter returns the origin, the config of the InitTabl
 get fun `test table#2 the UpkeepState event equals get_upkeep_state`() {
     val table = deployTestTable({ minPlayers: 2 });
     queueCards(table, [2, 9]);
-    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
-    val result = table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(player(1).address, { value: minTonJoin(), bounce: true });
+    val result = table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true });
     val event = expectEvent<UpkeepState>(result, table.address);
     val upkeep = table.getUpkeepState();
     expect(event).toEqual(upkeep);
@@ -180,8 +180,8 @@ get fun `test table#2 two adjacent re-deals in one Join send one UpkeepState for
         ],
     );
     val p1 = player(1).address;
-    table.sendJoin(p1, { value: MIN_TON_JOIN, bounce: true });
-    val result = table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(p1, { value: minTonJoin(), bounce: true });
+    val result = table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true });
     expect(result).toHaveSuccessfulTx({ to: table.address });
     val seatAdded = reflect.serializationPrefixOf<SeatAdded>().0;
     val balance = reflect.serializationPrefixOf<BalanceChanged>().0;

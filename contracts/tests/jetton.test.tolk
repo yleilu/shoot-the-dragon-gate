@@ -158,7 +158,7 @@ get fun `test jetton#1 DEPOSIT_FORWARD_TON covers the notification handler of a 
 }
 
 // The worst path of a Withdraw: it also removes 4 withdraws in flight older than the bounce window.
-get fun `test jetton#2 the minimum TON of a Withdraw covers the handler, both jetton steps and both forward fees`() {
+get fun `test jetton#2 the gas of the Withdraw handler, the table wallet step and the receiver wallet step are each at most their constant`() {
     val table = deployTestTable({});
     val start = testing.getNow();
     repeat (4) {
@@ -167,7 +167,7 @@ get fun `test jetton#2 the minimum TON of a Withdraw covers the handler, both je
     }
     testing.setNow(start + WITHDRAW_BOUNCE_WINDOW + 1);
     val walletBefore = jettonBalanceOf(player(1).address);
-    val result = sendWithdraw(table, player(1).address, TEST_BLIND, MIN_TON_WITHDRAW);
+    val result = sendWithdraw(table, player(1).address, TEST_BLIND, minTonWithdraw());
     val handler = result.findTransaction<Withdraw>({ to: table.address })!;
     val tableWalletStep = result.findTransaction<AskToTransfer>({ to: walletOf(table.address) })!;
     val receiverStep = result.findTransaction<InternalTransferStep>({
@@ -187,6 +187,13 @@ get fun `test jetton#2 the minimum TON of a Withdraw covers the handler, both je
     } else {
         expect(info is TlbInternalMessage).toBeTrue();
     }
+    expect(handler.getUsedGas() <= GAS_WITHDRAW).toBeTrue();
+    expect(tableWalletStep.getUsedGas() <= GAS_TABLE_WALLET_STEP).toBeTrue();
+    expect(receiverStep.getUsedGas() <= GAS_RECEIVER_WALLET_STEP).toBeTrue();
+    // Out message 2 of the handler is AskToTransfer, after the events WithdrawSent and
+    // BalanceChanged.
+    expectMessageSizeAtMost(handler, 2, ASK_TO_TRANSFER_BITS, ASK_TO_TRANSFER_CELLS);
+    expectMessageSizeAtMost(tableWalletStep, 0, INTERNAL_TRANSFER_BITS, INTERNAL_TRANSFER_CELLS);
     val bound = stepFeesOf(handler) + stepFeesOf(tableWalletStep) + gasFeeOf(receiverStep);
-    expect(MIN_TON_WITHDRAW >= bound).toBeTrue();
+    expect(minTonWithdraw() >= bound).toBeTrue();
 }

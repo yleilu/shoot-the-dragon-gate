@@ -89,7 +89,7 @@ get fun `test jetton#2 a Withdraw from a sender outside the basechain fails with
 get fun `test jetton#2 a Withdraw with 1 nanoton less than its minimum fails with 1100, changes nothing and sends no AskToTransfer`() {
     val table = deployTestTable({});
     val before = table.snapshot();
-    val low = sendWithdraw(table, player(1).address, DEPOSIT, MIN_TON_WITHDRAW - 1);
+    val low = sendWithdraw(table, player(1).address, DEPOSIT, minTonWithdraw() - 1);
     expect(low).toHaveFailedTx({ to: table.address, exitCode: 1100 });
     expect(low).toNotHaveTx<AskToTransfer>({ from: table.address });
     expect(table.snapshot()).toEqual(before);
@@ -97,7 +97,7 @@ get fun `test jetton#2 a Withdraw with 1 nanoton less than its minimum fails wit
     // With exactly the minimum, both steps complete: the jetton wallet of the player receives
     // the amount.
     val walletBefore = jettonBalanceOf(player(1).address);
-    val exact = sendWithdraw(table, player(1).address, DEPOSIT, MIN_TON_WITHDRAW);
+    val exact = sendWithdraw(table, player(1).address, DEPOSIT, minTonWithdraw());
     expect(exact).toHaveSuccessfulTx({ to: table.address });
     expect(exact).toHaveSuccessfulTx<InternalTransferStep>({ to: walletOf(player(1).address) });
     expectLedgerBalanced(table);

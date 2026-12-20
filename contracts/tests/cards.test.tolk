@@ -120,10 +120,10 @@ fun tableWith26CardsLeft(): TestGameTable {
     }
     queueCards(table, cards);
     expect(
-        table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true }),
+        table.sendJoin(player(1).address, { value: minTonJoin(), bounce: true }),
     ).toHaveSuccessfulTx({ to: table.address });
     expect(
-        table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true }),
+        table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true }),
     ).toHaveSuccessfulTx({ to: table.address });
     var passes = 0;
     while (passes < 12) {
@@ -137,7 +137,7 @@ fun tableWith26CardsLeft(): TestGameTable {
 fun passOnTurn(table: TestGameTable) {
     val onTurn = table.getRound().turn!.player;
     expect(
-        table.sendPass(onTurn, { value: MIN_TON_PASS, bounce: true }),
+        table.sendPass(onTurn, { value: minTonPass(), bounce: true }),
     ).toHaveSuccessfulTx({ to: table.address });
 }
 
@@ -163,10 +163,10 @@ get fun `test cards#1 a 1-deck table reshuffles before a round that starts with 
 fun gatesAfterTwoPasses(seed: int): array<int> {
     val table = deployGameTable({}, seed);
     expect(
-        table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true }),
+        table.sendJoin(player(1).address, { value: minTonJoin(), bounce: true }),
     ).toHaveSuccessfulTx({ to: table.address });
     var gates = gatesOf(
-        table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true }),
+        table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true }),
         table.address,
     );
     var passes = 0;
@@ -174,7 +174,7 @@ fun gatesAfterTwoPasses(seed: int): array<int> {
         val onTurn = table.getRound().turn!.player;
         appendAll(
             mutate gates,
-            gatesOf(table.sendPass(onTurn, { value: MIN_TON_PASS, bounce: true }), table.address),
+            gatesOf(table.sendPass(onTurn, { value: minTonPass(), bounce: true }), table.address),
         );
         passes += 1;
     }
@@ -188,13 +188,11 @@ fun gatesAfterTwoPasses(seed: int): array<int> {
 // this list.
 fun recordedGatesOfSeed42(): array<int> {
     return [
-        25,
-        19,
-        29,
-        4,
-        40,
+        33,
+        39,
         36,
-        6,
+        8,
+        40,
         50,
     ];
 }

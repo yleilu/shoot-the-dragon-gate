@@ -27,7 +27,7 @@ fun handleInitTable(
     val config = msg.config.load();
     val error = config.firstError();
     assert (error == null) throw error!;
-    requireTon(in, MIN_TON_INIT_TABLE);
+    requireTon(in, minTonInitTable());
     state.config = config;
     state.game.shoe = Shoe.full(config.deckCount);
     requestTableWallet(config.jettonMaster, in.valueCoins);
@@ -92,7 +92,7 @@ fun handleWithdraw(
     val tableWallet = state.ledger.tableWallet;
     assert (tableWallet != null) throw TableError.WalletUnknown as int;
     assert (player.getWorkchain() == BASECHAIN) throw TableError.WrongWorkchain as int;
-    requireTon(in, MIN_TON_WITHDRAW);
+    requireTon(in, minTonWithdraw());
 
     val now = blockchain.now();
     state.ledger.dropStaleWithdraws(now);
@@ -114,7 +114,7 @@ fun handleJoin(
     assert (
         state.ledger.balanceOf(in.senderAddress) >= state.config!.blind
     ) throw TableError.JoinBelowBlind as int;
-    requireTon(in, MIN_TON_JOIN);
+    requireTon(in, minTonJoin());
     val seatKey = state.game.addSeat(in.senderAddress);
     emitSeatAdded(in.senderAddress, seatKey);
     if (state.game.turn == null && state.game.seatCount() == state.config!.minPlayers) {
@@ -133,7 +133,7 @@ fun handleLeave(
 ) {
     val seatKey = state.game.seatKeyOf(in.senderAddress);
     assert (seatKey != null) throw TableError.NotSeated as int;
-    requireTon(in, MIN_TON_LEAVE);
+    requireTon(in, minTonLeave());
     val onTurn = state.game.turn != null && state.game.turn.seatKey == seatKey!;
     if (onTurn) {
         state.game.turn = null;
@@ -169,7 +169,7 @@ fun handleShoot(
     assert (balance >= worstLoss) throw TableError.BalanceTooLow as int;
     val equalRanks = rankOf(turn.gate1) == rankOf(turn.gate2);
     assert (!equalRanks || msg.choice != null) throw TableError.ChoiceMissing as int;
-    requireTon(in, MIN_TON_SHOOT);
+    requireTon(in, minTonShoot());
 
     val hitCard = state.game.shoe.draw(mutate sourceState, pick);
     val result = shootResult(turn.gate1, turn.gate2, hitCard, msg.choice, msg.bet);
@@ -215,7 +215,7 @@ fun handlePass(
     var seat = state.game.seats.mustGet(turn.seatKey);
     assert (seat.player == in.senderAddress) throw TableError.NotOnTurn as int;
     assert (blockchain.now() < turn.deadline) throw TableError.TurnExpired as int;
-    requireTon(in, MIN_TON_PASS);
+    requireTon(in, minTonPass());
 
     seat.timeoutCount = 0;
     state.game.seats.set(turn.seatKey, seat);
@@ -240,7 +240,7 @@ fun handleTimeout(
     val turn = state.game.turn;
     assert (turn != null && msg.roundId == state.game.roundId) throw TableError.WrongRoundId as int;
     assert (blockchain.now() >= turn.deadline) throw TableError.TurnNotExpired as int;
-    requireTon(in, MIN_TON_TIMEOUT);
+    requireTon(in, minTonTimeout());
 
     var seat = state.game.seats.mustGet(turn.seatKey);
     seat.timeoutCount += 1;

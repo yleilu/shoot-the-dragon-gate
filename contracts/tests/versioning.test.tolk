@@ -11,7 +11,7 @@ import "@tests/helpers/lobby-setup"
 
 get fun `test versioning#3 get_version of a table returns the version that the lobby wrote in its InitTable`() {
     val lobby = deployLobby({ major: 0, minor: 7, patch: 3 });
-    val result = openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    val result = openTable(lobby, opener(), validParams(), openMinimum());
     val table = openedTable(lobby, 0);
     val init = result.findTransaction<InitTable>({ from: lobby.address, to: table.address })!;
     val written = init.loadInMsg<InitTable>().loadBody().config.load().version;

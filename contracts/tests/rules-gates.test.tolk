@@ -19,8 +19,8 @@ get fun `test round#1 each adjacent gate pair ends the round with no move`() {
         val table = deployTestTable({ minPlayers: 2, tableIndex: 60 + rank });
         // p1 gets the ranks `rank` and `rank + 1`. p2 gets the ranks 2 and 9 of suit 2.
         queueCards(table, [rank, rank + 1, 28, 35]);
-        table.sendJoin(p1, { value: MIN_TON_JOIN, bounce: true });
-        val result = table.sendJoin(p2, { value: MIN_TON_JOIN, bounce: true });
+        table.sendJoin(p1, { value: minTonJoin(), bounce: true });
+        val result = table.sendJoin(p2, { value: minTonJoin(), bounce: true });
         expect(result).toHaveSuccessfulTx({ to: table.address });
         // Only the two blinds moved.
         expect(table.getBalance(p1)).toEqual(10 * TEST_BLIND - TEST_BLIND);
@@ -46,8 +46,8 @@ get fun `test round#1 each adjacent gate pair ends the round with no move`() {
 get fun `test round#1 gates of rank 0 and 12 do not end the round`() {
     val table = deployTestTable({ minPlayers: 2 });
     queueCards(table, [0, 12]);
-    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
-    val result = table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(player(1).address, { value: minTonJoin(), bounce: true });
+    val result = table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true });
     expect(result).toHaveSuccessfulTx({ to: table.address });
     expect(eventsOf<RoundEnded>(result, table.address).size()).toEqual(0);
     val round = table.getRound();
@@ -72,13 +72,13 @@ fun shootOnGates(
         table,
         [gate1, gate2, hit, 28, 35],
     );
-    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
-    table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(player(1).address, { value: minTonJoin(), bounce: true });
+    table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true });
     val result = table.sendShoot(
         player(1).address,
         TEST_BLIND,
         choice,
-        { value: MIN_TON_SHOOT, bounce: true },
+        { value: minTonShoot(), bounce: true },
     );
     expect(result).toHaveSuccessfulTx({ to: table.address });
     return (table, result);
@@ -307,14 +307,14 @@ get fun `test round#3 equal gates 6 and a hit card of rank 6 lose three bets for
 get fun `test round#3 a Shoot on equal gates with no choice fails with 1403 and changes nothing`() {
     val table = deployTestTable({ tableIndex: 110 });
     queueCards(table, [6, 19, 8, 28, 35]);
-    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
-    table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(player(1).address, { value: minTonJoin(), bounce: true });
+    table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true });
     val before = table.snapshot();
     val result = table.sendShoot(
         player(1).address,
         TEST_BLIND,
         null,
-        { value: MIN_TON_SHOOT, bounce: true },
+        { value: minTonShoot(), bounce: true },
     );
     expect(result).toHaveFailedTx({ to: table.address, exitCode: 1403 });
     expect(table.snapshot()).toEqual(before);
@@ -323,7 +323,7 @@ get fun `test round#3 a Shoot on equal gates with no choice fails with 1403 and 
         player(1).address,
         TEST_BLIND,
         Choice.High,
-        { value: MIN_TON_SHOOT, bounce: true },
+        { value: minTonShoot(), bounce: true },
     );
     expect(ok).toHaveSuccessfulTx({ to: table.address });
 }
@@ -372,7 +372,7 @@ const PASS_CARDS = [3, 9, 28, 35]
 
 fun expectPassRejected(table: TestGameTable, from: address, exitCode: int) {
     val before = table.snapshot();
-    val result = table.sendPass(from, { value: MIN_TON_PASS, bounce: true });
+    val result = table.sendPass(from, { value: minTonPass(), bounce: true });
     expect(result).toHaveFailedTx({ to: table.address, exitCode: exitCode });
     expect(table.snapshot()).toEqual(before);
 }
@@ -383,7 +383,7 @@ get fun `test round#5 a Pass moves no money and passes the turn`() {
     val p1Balance = table.getBalance(p1);
     val p2Balance = table.getBalance(player(2).address);
     val pot = table.getLedger().pot;
-    val result = table.sendPass(p1, { value: MIN_TON_PASS, bounce: true });
+    val result = table.sendPass(p1, { value: minTonPass(), bounce: true });
     expect(result).toHaveSuccessfulTx({ to: table.address });
     // The blind that p1 paid at the turn start stays in the pot: it is the only cost.
     expect(pot).toEqual(TEST_BLIND);
@@ -410,7 +410,7 @@ get fun `test round#5 a Pass from a player who is not on turn fails with 1301 an
     expectPassRejected(table, player(3).address, 1301);
     // Positive: the player on turn passes the same check.
     expect(
-        table.sendPass(player(1).address, { value: MIN_TON_PASS, bounce: true }),
+        table.sendPass(player(1).address, { value: minTonPass(), bounce: true }),
     ).toHaveSuccessfulTx({ to: table.address });
 }
 
@@ -419,6 +419,6 @@ get fun `test round#5 a Pass from the maintainer fails and changes nothing`() {
     expectPassRejected(table, maintainer().address, 1301);
     // Positive: the player on turn can pass.
     expect(
-        table.sendPass(player(1).address, { value: MIN_TON_PASS, bounce: true }),
+        table.sendPass(player(1).address, { value: minTonPass(), bounce: true }),
     ).toHaveSuccessfulTx({ to: table.address });
 }

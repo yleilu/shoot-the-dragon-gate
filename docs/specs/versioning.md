@@ -33,7 +33,8 @@ This spec sets how the contracts, the backend and the web client carry a version
 - **Contract interface:** the messages, the getters and the events of a production contract (GameLobby and GameTable). The ABI that the Acton build writes for a contract describes its contract interface.
 - **Backend API:** each request and each message that the backend accepts from the web client or sends to it. This includes the requests to the relay, the state messages and the console messages (`architecture.md`).
 - **Release:** one set of builds and deploys that carries one version. A git tag marks each release.
-- **Out of date:** a table whose contract MAJOR.MINOR is not equal to the MAJOR.MINOR of the backend.
+- **Not ready:** a table whose `get_version()` returns 0.0.0. The table holds no config yet (`contracts/table.md`, *Getters*). The backend and the web client never report a version mismatch for a table that is not ready.
+- **Out of date:** a table whose contract MAJOR.MINOR is not equal to the MAJOR.MINOR of the backend. A table that is not ready is never out of date.
 - **Upkeep interface:** the part of the contract interface of GameTable that the backend uses to send a Timeout and to find an out-of-date table: the Timeout message, the upkeep getter, the upkeep event and the version getter `get_version`. The upkeep getter and the upkeep event give the player on turn, the turn deadline and the round id. The version getter gives MAJOR, MINOR and PATCH. `contracts/table.md` sets their names and fields.
 
 ### Scope
@@ -88,8 +89,9 @@ Serves intent 3.
 Serves intent 3.
 
 1. Before the backend serves a table, it reads the version of the table through the getter.
-2. When the contract MAJOR.MINOR equals the MAJOR.MINOR of the backend, the backend serves the table.
-3. Else the table is out of date. The backend reports the table as out of date to each browser of the table. For an out-of-date table, the backend sends each Timeout (see *Timeout across versions*) and stops each other service. It sends no table state to a browser, only the out-of-date report.
+2. When the version is 0.0.0, the table is not ready. The backend reports the table as not ready to the browser. It reports no out-of-date state and sends no table state. It keeps no table object for the table. A table with no config has no turn, so it needs no Timeout.
+3. Else, when the contract MAJOR.MINOR equals the MAJOR.MINOR of the backend, the backend serves the table.
+4. Else the table is out of date. The backend reports the table as out of date to each browser of the table. For an out-of-date table, the backend sends each Timeout (see *Timeout across versions*) and stops each other service. It sends no table state to a browser, only the out-of-date report.
 
 ### Timeout across versions
 
@@ -106,7 +108,7 @@ Serves intent 3.
 
 1. The web client reads the version of the backend from the first message of each WebSocket: the WebSocket of each table and the console channel.
 2. The web client reads the version of the table through the getter.
-3. When the version of the table is 0.0.0, the table holds no config yet (`contracts/table.md`, *Getters*). The web client reports the table as not ready. It reports no mismatch, and it sends no message for the player to that table.
+3. When the version of the table is 0.0.0, the table is not ready. The web client reports the table as not ready. It reports no mismatch and no out-of-date state, and it sends no message for the player to that table (`demo.md`, *Table not ready*).
 4. Else, when a MAJOR.MINOR value is not equal to the MAJOR.MINOR of the web client, the web client reports the mismatch to the player. It sends no message for the player to that table.
 
 ### CI check
@@ -179,7 +181,7 @@ TestGameTable is not a production contract. CI computes no hash for it.
 - [ ] A CI test on a release tag checks that the PATCH of the new tag is 0 when its MAJOR or its MINOR is greater than in the previous tag. (intent 2)
 - [ ] A test deploys GameTable through GameLobby. The getter of the table returns the version of the lobby. (intent 3)
 - [ ] A backend test gives the table object a table whose MINOR is lower than the MINOR of the backend. The backend reports the table as out of date and sends no table state to a browser. After the turn deadline, the backend sends a Timeout to that table. (intent 3)
-- [ ] A web client test gives the web client a table whose `get_version()` returns 0.0.0. The web client reports the table as not ready, reports no mismatch and sends no message to the table. (intent 3)
+- [ ] A web client test gives the web client a table whose `get_version()` returns 0.0.0. The lobby list entry and the table page of that table show the table state "not ready". The page shows no `-1 VersionMismatch` and no out-of-date report. Join, Leave, Shoot, Pass, Deposit and Withdraw of that table are disabled, and each hint shows "The table is not ready yet." The chain connection records no message. (intent 3)
 - [ ] A web client test gives the web client a backend version with a different MINOR. The web client reports the mismatch and sends no message to the table. (intent 3)
 
 ## Open questions

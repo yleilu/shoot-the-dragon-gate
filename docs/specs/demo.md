@@ -66,7 +66,7 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **Waiting screen:** an adjacent-gates card, a "Timed out" overlay or a removal screen. Each one waits for a click of the tester (see *On-turn card*).
 - **Removal screen:** the screen of the on-turn card that shows a seat removal at a turn start (see *On-turn card*).
 - **Skip mark:** the mark on the row of a seated player who has a pending skip (`gameplay/table-flow.md`, *Turn start*). See *Page layout*.
-- **Test handle:** the object that the chain connection of simulated mode gives the browser tests. A test reads the state through it. A test can also send `SetNextCards` through it, with no control of the page.
+- **Test handle:** the object that the chain connection of simulated mode gives the browser tests. A test reads the state through it. A test can also send `SetNextCards` through it, with no control of the page. A test can also stop each message of an open after the deploy message of the lobby, so that the lobby gets no reply from the table (see *Misuse cases*, case 42).
 - **Lag line:** the line at the top of the on-turn card that tells the tester that the card is behind the chain (see *On-turn card*).
 - **Test table:** the one TestGameTable that the chain connection of simulated mode deploys directly, with no lobby, when the simulated chain starts (see *Chain connection*).
 - **Lobby table:** a GameTable that GameLobby opened.
@@ -363,6 +363,9 @@ Serves intent 1.
 - The blind field follows the amount rules of *Reactions*.
 - The open message carries the open minimum of the lobby. The chain connection computes it with the method of `contracts/lobby.md`, *Terms*. The lobby uses this TON for the deploy (`contracts/lobby.md`, *Open a table*).
 - The console adds this TON to the open message by itself. The form shows no TON amount and no gas amount.
+- The open button waits for the result of the last open of the console: a `TableOpenRefused` message, a `TableDeployBounced` message or an event `TableOpened`, with the `queryId` of that open (see *Disabled controls*).
+- The expiry time of an open is the time of the open plus the open bounce window (`contracts/lobby.md`, *Terms*). In simulated mode, the chain connection reads the time of the open from the lobby transaction of the open. In testnet mode, it reads it from the open results of the console messages (`architecture.md`, *Console object*).
+- When the chain time passes the expiry time of the last open with no result, the console enables the open button again. The result line of the form shows the reaction `C8 OpenNoReply` (see *Reactions*).
 
 ### Timeout status
 
@@ -562,6 +565,7 @@ Each action that a control sends gets a visible result next to that control. No 
    - The code and its name, after the mark ⚠ (*Visual style*). For example: `⚠ 1203 JoinBelowBlind`.
    - The why line: "Why: ", then the why text of the code in *Error texts*.
    - The fix line: "Fix: ", then the fix text of the code in *Error texts*.
+5. When the last open of the console gets no result before its expiry time (*Open a table form*), the reaction shows the same three lines as a refusal, with the code `C8 OpenNoReply`.
 
 The console puts the current value in place of each value slot. A refused message changes nothing, so the console reads the values from the state after the refusal. A DGS amount shows in the format of the page. A time shows with hours, minutes and seconds, as in the status bar.
 
@@ -580,7 +584,7 @@ The reaction stays until the next action of the same row, card, popover or form.
 **Reaction layout.** A reaction of any length never moves the other parts of its row or its form:
 
 - The result area of each player row has the same fixed place and the same fixed width in each row. Long text wraps inside the result area. So the parts of all player rows, for example the balance popovers and the actions, line up in columns.
-- On a refusal, the result line of the Open a table form shows `TableOpenRefused`, the separator "·", the mark ⚠, the code and its name on one line, for example `TableOpenRefused · ⚠ 1005 BlindZero`. These parts never wrap apart. The why line and the fix line show below that line.
+- On a refusal, the result line of the Open a table form shows `TableOpenRefused`, the separator "·", the mark ⚠, the code and its name on one line, for example `TableOpenRefused · ⚠ 1005 BlindZero`. These parts never wrap apart. The why line and the fix line show below that line. The result line of `C8 OpenNoReply` has no `TableOpenRefused` and no separator, because the lobby sent no message.
 
 **Console refusals.** The console refuses an action before the send only for a value that no contract checks. So a console refusal never replaces a check of a contract (*Visual style*). The console has three kinds of console refusal:
 
@@ -596,6 +600,8 @@ The reaction stays until the next action of the same row, card, popover or form.
 The chain connection records no message for a console refusal.
 
 **Version mismatch.** The version check applies to each action of a player wallet: Join, Leave, Shoot, Pass, Deposit and Withdraw. Before each such send, the chain connection compares the MAJOR.MINOR of the table with the MAJOR.MINOR of the console (`versioning.md`, *Checks of the web client*). When they differ, it sends nothing and returns `-1 VersionMismatch`. The chain connection records no message.
+
+**Table not ready.** A table whose version is 0.0.0 is not ready (`versioning.md`, *Terms*). It is never a version mismatch and never out of date. The lobby list entry and the table page of that table show the table state "not ready". The console disables each action of a player wallet on that table (see *Disabled controls*). So the console sends no message of a player to it, and it needs no console refusal for it.
 
 Two sends have no version check:
 
@@ -619,6 +625,7 @@ This table holds one row for each code that an action of the console can cause. 
 - `<ton>`: the TON balance of the player wallet. `<action>`: the name of the action. `<messageTon>`: the TON of the message. `<need>`: `<messageTon>` plus the wallet fee reserve.
 - `<shown>`: the round id of the turn screen. `<round>`: the current round id of the table.
 - `<tableVersion>`: the MAJOR.MINOR of the table, from its version getter. `<consoleVersion>`: the MAJOR.MINOR of the console build (`versioning.md`, *Checks of the web client*).
+- `<expiry>`: the expiry time of the open (*Open a table form*).
 
 | Code | Name | From | Why | Fix |
 |---|---|---|---|---|
@@ -649,10 +656,11 @@ This table holds one row for each code that an action of the console can cause. 
 | C5 | `WalletTonLow` | console | `<player>` holds `<ton>` TON. The `<action>` needs `<need>` TON: `<messageTon>` TON for the message and 0.01 TON for the wallet fee. | Press "+10 TON" for `<player>` on the lobby page. |
 | C6 | `StaleScreen` | console | This screen shows round `<shown>`. The chain is at round `<round>`. | Read the current screen, then act again. |
 | C7 | `ZeroAmount` | console | The amount is 0 DGS. The `<action>` must move an amount greater than 0. | Type an amount greater than 0. |
+| C8 | `OpenNoReply` | console | The lobby got no reply from the table before the open expired at `<expiry>`. The table may stay without its jetton wallet. | Open a new table. |
 
 In testnet mode, the page has no faucet. So a fix text leaves out each faucet step. The fix text of `C5 WalletTonLow` is then "Send TON to `<address>`", with the address of the player wallet.
 
-The console reads the name of a code of the jetton wallet from `contracts/jetton/contracts/errors.tolk`. The name of each console code (`-1` and `C1` to `C7`) comes from this table. Each other name comes from *Error codes* of `contracts/table.md` and from `contracts/test-table.md`.
+The console reads the name of a code of the jetton wallet from `contracts/jetton/contracts/errors.tolk`. The name of each console code (`-1` and `C1` to `C8`) comes from this table. Each other name comes from *Error codes* of `contracts/table.md` and from `contracts/test-table.md`.
 
 No action of the console can cause the other codes of the contracts. The console adds the minimum TON to each message (`1100`, `1800`). Only the maintainer sends a Timeout (`1303`, `1304`, `1305`). The High or Low choice always has a value (`1403`). The form offers no turn time above 3600 s (`1006`). The next cards control sends at most 4 cards, each with a rank from A to K (`1700`, `1701`). When such a code shows, the reaction shows the code and its name, the why line "No action of the console causes this code." and the fix line "Report it as a defect, with the code."
 
@@ -669,7 +677,8 @@ Each control that the page disables has a hint. The hint shows when the pointer 
 | The Hit card select of the next cards control | The gate ranks are adjacent | "Adjacent gates draw no hit card. Pick gate ranks that are not adjacent to enable it." |
 | The button "Next cards…" | The page of a lobby table | "This table runs the production build, which has no next-card queue. Open the page of the test table to set the next cards." |
 | A stepper button of the Open a table form | The stepper is at the end of its range | "`<label>` stops at `<value>`, one step outside the values that the lobby accepts. Press the other button of the stepper." |
-| The open button of the Open a table form | An open waits for the reply of the lobby | "An open waits for the reply of the lobby. The reply enables the button." |
+| The open button of the Open a table form | The last open waits for its result, and its expiry time has not passed (*Open a table form*) | "An open waits for the reply of the lobby. The reply enables the button. With no reply, the expiry of the open at `<expiry>` enables it." |
+| Join, Leave, Shoot, Pass, Deposit and Withdraw of a table that is not ready | The version of the table is 0.0.0 (*Table not ready*) | "The table is not ready yet." |
 
 ### Misuse cases
 
@@ -720,6 +729,7 @@ Each row is one misuse case of a person at the console. "Refused" names the code
 | 39 | Next cards control | Send with a rank that the shoe no longer holds | Refused: `1702 NotInShoe`. |
 | 40 | Next cards control | A Hit card rank with adjacent gate ranks | Nothing changes. The Hit card select is disabled, and its hint shows. |
 | 41 | Each action of a player wallet | An action to a table whose MAJOR.MINOR differs from the MAJOR.MINOR of the console | Refused: `-1 VersionMismatch`. |
+| 42 | Open a table form | An open whose table sends no reply to the lobby before the expiry time of the open | No result arrives. After the expiry time, the result line shows `C8 OpenNoReply`, and the open button is enabled again. |
 
 ### Exceptions to full automation
 
@@ -816,5 +826,6 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] A misuse test of the Open a table form covers cases 30 to 37. For each refused case, the result line of the form shows the reaction with the values of the form, and the open log shows the same code and name. The table list gets no new entry. For case 35, the turn time select offers only 5 s, 15 s, 30 s and 60 s. For case 37, each stepper button at the end of its range is disabled, and its hint shows. (intent 8)
 - [ ] A misuse test of the next cards control covers cases 38 to 40. For case 39, the test table has 1 deck, and the rounds draw each card of rank 6 before the test presses Send with a rank 6. The message result shows `1702 NotInShoe` with the rank 6. (intent 8)
 - [ ] A misuse test covers case 41. The test starts the simulated chain with a test table whose MINOR is one above the MINOR of the console. A press of Join on a player row of that table shows `-1 VersionMismatch`, with both versions in the why line. The chain connection records no message, and the seats stay unchanged. (intent 8)
+- [ ] A misuse test covers case 42. Through the test handle, the test stops each message of an open after the deploy message of the lobby. While the expiry time of the open has not passed, the open button is disabled, and its hint shows the expiry time. Then the chain time control moves the chain time past the expiry time. The result line of the form shows `C8 OpenNoReply`, with the expiry time in the why line, and the open log shows the same code and name. The open button is enabled. (intent 8)
 - [ ] A misuse test reads the hint of each control of *Disabled controls* while it is disabled. Each hint shows its text, with the current values in its value slots. (intent 8)
 - [ ] A bun test reads the codes of the table of *Error texts* from this spec and the codes that the misuse tests check. It fails when a code of the table has no misuse test that shows it. (intent 8)

@@ -170,11 +170,13 @@ Serves intents 2 and 4.
 | Console object, read every 5 s with an open console channel | The maintainer wallet: 1. Each of the 5 test player wallets, its seqno and TON balance: 5. The DGS balance of each: 5. The account and the new transactions of GameLobby: 2. Total 13 | 2.6 each second |
 | Console object, fee prices | 2, at most one time each 60 s | 0.03 each second |
 
-At its first start, the console object also reads the lobby table list one time: 1 request for `get_next_table_index()` and 2 requests for each table index. This read is not in the table, because it does not repeat.
+At its first start, the console object also reads the lobby table list one time: 1 request for the account of GameLobby, 1 request for `get_next_table_index()` and 2 requests for each table index (see *Console object*). This read is not in the table, because it does not repeat.
+
+The relay check of a target that is not in the cache needs 3 requests, one time for that target (see *Player message relay*). After the check, the target is in the cache, so a later message to it needs no check request. This check is not in the table, because it does not repeat for a target.
 
 Only the console object reads the maintainer balance (see *State message*). The Timeout count comes from the wallet object, so it needs no request (see *Wallet object*). A relay send and a Timeout send are 1 request each.
 
-For the demo, with 2 tables with a connected browser, the console object, one Timeout in flight on each table and one relayed message, the estimate is about 2 × 1.5 + 2.6 + 3 × 0.03 + 3 × 0.33 = about 6.7 requests each second. This is less than the limit of 10 requests each second. Each further open console channel adds about 2 requests each second, so the demo opens one console at a time.
+For the demo, with 2 tables with a connected browser, the console object, one Timeout in flight on each table and one relayed message, the estimate is about 2 × 1.5 + 2.6 + 3 × 0.03 + 3 × 0.33 = about 6.7 requests each second. This is less than the limit of 10 requests each second. With one relay check of a new target in the same second, the estimate is about 6.7 + 3 = about 9.7 requests in that second. This is also less than the limit. Each further open console channel adds about 2 requests each second, so the demo opens one console at a time.
 
 ### Table object
 
@@ -342,7 +344,15 @@ The relay accepts a BOC only when each of these checks passes:
    - A table that GameLobby deployed.
    - The jetton wallet of the table jetton of that player wallet, with an `AskToTransfer` whose `transferRecipient` is a table that GameLobby deployed (a deposit, `contracts/jetton.md`).
 
-A table that GameLobby deployed is an address that equals `get_table_address(index)` of GameLobby for an index below `get_next_table_index()` (`contracts/lobby.md`, *Table address*). The relay checks this with these getters. The backend can keep the list of these addresses in a cache that the `TableOpened` events of GameLobby fill.
+A table that GameLobby deployed is an address that equals `get_table_address(index)` of GameLobby for an index below `get_next_table_index()` (`contracts/lobby.md`, *Table address*).
+
+The backend keeps the addresses of these tables in a cache. The `TableOpened` events of GameLobby and the getter list of `contracts/lobby.md`, *Table list*, fill the cache. A target in the cache passes the check with no request. For a target that is not in the cache, the relay does these steps, with one request for each getter:
+
+1. The relay reads `get_origin()` of the target (`contracts/table.md`, *Getters*). When the target has no account or no code, the check fails.
+2. The relay reads `get_table_address(origin.index)` of GameLobby. The address must equal the target.
+3. The relay reads `get_next_table_index()` of GameLobby. `origin.index` must be below this value.
+
+When both conditions pass, the relay adds the target to the cache. The relay never reads `get_table_address(index)` for each index to find a target. The request rate counts these 3 requests (see *TON HTTP API*, *Request rate*).
 
 So the relay is not an open relay. The table of a message is its destination table, or the `transferRecipient` of its deposit.
 
@@ -364,10 +374,16 @@ Each read gets these values through the TON HTTP API:
 
 - The TON balance of the maintainer wallet.
 - For each test player wallet of each open console channel: its seqno, its TON balance and the DGS balance of its jetton wallet. The console object reads the address of each jetton wallet one time, from the getter of the jetton master.
-- The new transactions of GameLobby, in the order of their `lt`. From them, the console object keeps the table of each event `TableOpened` in the lobby table list. It also keeps each `TableOpenRefused` and each `TableDeployBounced` message and each event `TableOpened`, with its `queryId` and its opener.
-
-At its first start, the console object reads the lobby table list with the getters of GameLobby and of each table, with the steps of `contracts/lobby.md`, *Table list*. Then it folds only the transactions of GameLobby after the last `lt` of GameLobby at that read. So the list comes from the getters, and the events of GameLobby only keep it current. The table address of an index never changes, so the console object reads `get_table_address(index)` one time for each index.
+- The new transactions of GameLobby, in the order of their `lt`. From them, the console object keeps the table of each event `TableOpened` in the lobby table list. It also keeps each `TableOpenRefused` and each `TableDeployBounced` message and each event `TableOpened`, with its `queryId` and its opener. For each open message of a test player wallet that passes all checks of the lobby, it keeps the `queryId` and the time of the open: the block time of that lobby transaction.
 - The fee prices: config parameters 21 and 25. The console object reads them at most one time each 60 s, and keeps the last values.
+
+At its first start, the console object makes the lobby table list in these steps:
+
+1. It reads the account of GameLobby and keeps its last `lt`.
+2. It reads the lobby table list with the getters of GameLobby and of each table, with the steps of `contracts/lobby.md`, *Table list*.
+3. It folds only the transactions of GameLobby after the `lt` of step 1. The fold skips the table of a `TableOpened` event when that table is already in the list.
+
+A table can open between step 1 and step 2. Then the getters give the table, and the fold also gives its `TableOpened` event, so step 3 skips it. So the list comes from the getters, and the events of GameLobby only keep it current. The table address of an index never changes, so the console object reads `get_table_address(index)` one time for each index.
 
 The console object also gets the Timeout count and the last Timeout of the maintainer wallet from the wallet object (see *Wallet object*).
 
@@ -377,7 +393,7 @@ Each console message holds these values:
 - The fee prices.
 - The maintainer status: the address and the TON balance of the maintainer wallet, the Timeout count, the last Timeout with its table, and the state of the maintainer. The state is ok, low, too low or lost contact. The states ok, low and too low follow the rule of `demo.md`, *Maintainer status*. The state is lost contact when the last read of the maintainer wallet through the TON HTTP API failed. The maintainer status has the same shape as the maintainer status that the chain connection of simulated mode gives (`demo.md`, *Maintainer status*). So the status bar of the console works in the same way in both modes.
 - The lobby table list: the address of each lobby table.
-- The open results: each `TableOpenRefused` and each `TableDeployBounced` message to a test player wallet of that channel, with its `queryId` and its exit code. Each event `TableOpened` whose opener is a test player wallet of that channel, with its `queryId` and its table address.
+- The open results: each `TableOpenRefused` and each `TableDeployBounced` message to a test player wallet of that channel, with its `queryId` and its exit code. Each event `TableOpened` whose opener is a test player wallet of that channel, with its `queryId` and its table address. Each open of a test player wallet of that channel that passed all checks of the lobby, with its `queryId` and its time of the open (`demo.md`, *Open a table form*).
 - For each test player wallet of that channel: its address, its seqno, its TON balance and its DGS balance.
 
 ### Known failure modes avoided

@@ -400,7 +400,7 @@ Serves intent 2 and `architecture.md` intent 4.
 | `get_shoe()` | `cardsLeft` and the full shoe size. |
 | `get_withdraws_in_flight()` | The map of the withdraws in flight. |
 
-Before the table accepts `InitTable`, each getter returns the values of the initial state. `get_config()` returns null, `get_version()` returns 0, 0 and 0, and `get_shoe()` returns a full shoe size of 0. A client reads the version 0.0.0 as a table that is not ready (`versioning.md`, *Checks of the web client*).
+Before the table accepts `InitTable`, each getter returns the values of the initial state. `get_config()` returns null, `get_version()` returns 0, 0 and 0, and `get_shoe()` returns a full shoe size of 0. A client reads the version 0.0.0 as a table that is not ready (`versioning.md`, *Terms*).
 
 The invariant fuzz tests read `get_balances()` and `get_ledger()` after each step (`testing.md`).
 

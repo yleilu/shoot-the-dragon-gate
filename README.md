@@ -186,7 +186,7 @@ CI fails in these cases:
 
 ### Versioning
 
-[`version.json`](version.json) holds one version for all components, and one hash for each interface: GameLobby, GameTable and the upkeep interface. The upkeep interface is the Timeout message, the upkeep getter and event, and `get_version`. It never changes across versions, so a maintainer can send a Timeout to a table of each version. The console sends no player action to a table with a different MAJOR.MINOR, and it shows `-1 VersionMismatch`.
+[`version.json`](version.json) holds one version for all components, and one hash for each interface: GameLobby, GameTable and the upkeep interface. The upkeep interface is the Timeout message, the upkeep getter and event, and `get_version`. It never changes across versions, so a maintainer can send a Timeout to a table of each version. The console sends no player action to a table with a different MAJOR.MINOR, and it shows `-1 VersionMismatch`. A table whose version is 0.0.0 holds no config yet. The console shows it as "not ready", not as a mismatch, and sends no player action to it.
 
 Before the first release tag `v0.1.0`, an interface change keeps the version. The CI version check then checks only the form of the version and the hashes. After that tag, an interface change must increase MINOR. The rules are in [`docs/specs/versioning.md`](docs/specs/versioning.md).
 

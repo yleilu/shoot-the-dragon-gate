@@ -30,6 +30,7 @@ struct TableOptions {
     blind: int = TEST_BLIND
     turnTime: int = 60
     tableIndex: int = 0
+    lobby: address? = null // the origin lobby; null means the test lobby treasury
     fundedPlayers: int = 10 // players p1..pN get `balance`
     balance: int = 10 * TEST_BLIND
     richPlayer: int = 0     // player p`richPlayer` gets `richBalance` in place of `balance`
@@ -77,7 +78,7 @@ fun deployJetton(): JettonMinter {
 
 // The lobby of the origin of the test tables, and the table index of the options.
 fun TableOptions.origin(self): TableOrigin {
-    return { lobby: testLobby().address, tableIndex: self.tableIndex };
+    return { lobby: self.lobby == null ? testLobby().address : self.lobby!, tableIndex: self.tableIndex };
 }
 
 // The config that the test lobby sends in the InitTable of the options.

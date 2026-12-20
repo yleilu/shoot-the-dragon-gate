@@ -12,6 +12,7 @@ import "@contracts/table-storage"
 import "@wrappers/GameLobby.gen"
 import "@wrappers/GameTable.gen"
 import "@wrappers/JettonMinter.gen"
+import "@wrappers/TestGameTable.gen"
 import "@jetton/contracts/messages"
 import "@tests/helpers/lobby-setup"
 import "@tests/helpers/money-setup"
@@ -104,6 +105,35 @@ get fun `test architecture#4 a TableReady from an address that is not the table 
     );
     expect(ready).toHaveSuccessfulTx({ to: lobby.address });
     expect(tableOpenedOf(ready, lobby).opener! == opener().address).toBeTrue();
+}
+
+// A TestGameTable that names this lobby as its origin runs InitTable and sends a real
+// TableReady(0), but its address is not the GameTable address of index 0.
+get fun `test architecture#4 a TableReady from a test table with the origin of the lobby fails with 1801 and changes nothing`() {
+    val lobby = deployLobby(V010);
+    deployJetton();
+    val impostor = newTestTable({ lobby: lobby.address, tableIndex: 0 });
+    expect(impostor.address == lobby.getTableAddress(0)).toBeFalse();
+    val before = lobby.snapshot();
+    val deploy = createMessage({
+        bounce: false,
+        value: grams("1"),
+        dest: { workchain: BASECHAIN, stateInit: impostor.stateInit! },
+        body: initTableBody(TableOptions {}.config()),
+    });
+    val result = net.send(lobby.address, deploy);
+    expect(result).toHaveSuccessfulTx<InitTable>({ to: impostor.address });
+    expect(result).toHaveFailedTx<TableReady>({
+        from: impostor.address,
+        to: lobby.address,
+        exitCode: 1801,
+    });
+    expect(tableOpenedEvents(result, lobby.address)).toBeEmpty();
+    expect(excessReturnCount(result, lobby.address, opener().address)).toEqual(0);
+    expect(lobby.snapshot()).toEqual(before);
+    // Positive: the GameTable of index 0 sends the same TableReady and the check passes.
+    val ok = openTable(lobby, opener(), validParams(), grams("1"));
+    expect(tableOpenedOf(ok, lobby).table == lobby.getTableAddress(0)).toBeTrue();
 }
 
 get fun `test architecture#4 a TableReady after the pending open expired sends TableOpened with no opener and a queryId of 0`() {

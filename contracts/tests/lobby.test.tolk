@@ -107,6 +107,26 @@ fun expectOpenRefused(params: TableParams, value: int, bounce: bool, exitCode: i
     expect(lobby.snapshot()).toEqual(before);
 }
 
+get fun `test lobby#1 an open message that fails a check does not change nextTableIndex`() {
+    val lobby = deployLobby(V010);
+    openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    expect(lobby.getNextTableIndex()).toEqual(1);
+    var bad = validParams();
+    bad.deckCount = 0;
+    expect(
+        openTable(lobby, opener(), bad, MIN_TON_OPEN_TABLE),
+    ).toHaveSuccessfulTx<TableOpenRefused>({ from: lobby.address, to: opener().address });
+    expect(lobby.getNextTableIndex()).toEqual(1);
+    expect(
+        openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE - 1),
+    ).toHaveSuccessfulTx<TableOpenRefused>({ from: lobby.address, to: opener().address });
+    expect(lobby.getNextTableIndex()).toEqual(1);
+    // Positive: an open that passes all checks takes index 1.
+    openTable(lobby, opener(), validParams(), MIN_TON_OPEN_TABLE);
+    expect(lobby.getNextTableIndex()).toEqual(2);
+    expect(isDeployed(openedTable(lobby, 1).address)).toBeTrue();
+}
+
 get fun `test lobby#1 an open message with a deck count of 0 deploys no table and returns the funds with 1000`() {
     var params = validParams();
     params.deckCount = 0;

@@ -84,8 +84,7 @@ const Stepper = ({ label, value, min, max, onChange }: StepperProps): React.JSX.
 /** The result line of the form: the reaction to the last open, and the query id of a sent open. */
 const OpenResultLine = ({ reaction, queryId }: { readonly reaction: Reaction; readonly queryId: bigint | null }): React.JSX.Element => (
   <div className="flex items-baseline gap-2.5 text-[13px]">
-    {reaction.kind === 'refused' && queryId !== null ? <span className="font-mono font-bold">TableOpenRefused ·</span> : null}
-    <ReactionLines reaction={reaction} testId="open-result" />
+    <ReactionLines reaction={reaction} testId="open-result" lead={reaction.kind === 'refused' && queryId !== null ? 'TableOpenRefused ·' : undefined} />
     {queryId === null ? null : <span className="ml-auto text-muted-foreground">query {queryId.toString()}</span>}
   </div>
 );

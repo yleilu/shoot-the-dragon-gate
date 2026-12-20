@@ -75,6 +75,10 @@ export const maintainerWalletOf = (secretKeyHex: string): MaintainerWallet => {
  * of the maintainer wallet, one at a time, so two tables never use the same seqno.
  */
 export class WalletObject extends DurableObject<Env> {
+  // True after a read found the wallet account active. An active account stays active, so later
+  // sends skip the account state read. A new instance reads it one time again.
+  private active = false;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec(`
@@ -104,7 +108,11 @@ export class WalletObject extends DurableObject<Env> {
     const address = wallet.address.toRawString();
     // A wallet that is not active gets its state init with the message. A wallet that became active
     // during the wait ignores the state init.
-    const { status } = await api.getAccountState(address);
+    if (!this.active) {
+      this.active = (await api.getAccountState(address)).status === 'active';
+    }
+
+    const withInit = !this.active;
     const { seqno, sentAt, expiresAt } = await this.reserveSeqno(() => api.getWalletSeqno(address));
     const transfer = wallet.createTransfer({
       seqno,
@@ -114,7 +122,7 @@ export class WalletObject extends DurableObject<Env> {
       messages: [internal({ to: Address.parse(table), value, bounce: true, body: Timeout.toCell(Timeout.create({ roundId })) })]
     });
     const boc = beginCell()
-      .store(storeMessage(external({ to: wallet.address, init: status === 'active' ? undefined : wallet.init, body: transfer })))
+      .store(storeMessage(external({ to: wallet.address, init: withInit ? wallet.init : undefined, body: transfer })))
       .endCell()
       .toBoc()
       .toString('base64');

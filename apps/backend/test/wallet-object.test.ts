@@ -21,6 +21,9 @@ const TIMEOUT_VALUE = 50_000_000n;
 // wait, the second seqno read.
 const WAITING_READS = 3;
 const EXPIRY_MS = 60_000;
+const ACCOUNT_PATH = '/api/v3/accountStates';
+
+const countOf = (fake: FakeTonApi, path: string): number => fake.requests.filter((request) => request.path === path).length;
 
 // `exports` gives a typed namespace of the own Durable Object class. `env.WALLET` has no class type.
 const wallet = () => exports.WalletObject.getByName(WALLET_OBJECT_NAME);
@@ -150,6 +153,26 @@ describe('wallet object', () => {
 
     expect(await next).toMatchObject({ seqno: 0, sentAt: FAKE_START_MS + EXPIRY_MS });
     expect(await wallet().stats()).toMatchObject({ timeoutCount: 1 });
+  });
+
+  test('architecture#2 after one read of an active maintainer wallet the next Timeout sends read no account state', async () => {
+    fake.accounts.set(MAINTAINER, { status: 'active', balance: 1_000_000_000n, code: null, data: null });
+    await sendTimeout(TABLE_A, 1n);
+    fake.seqnos.set(MAINTAINER, 1);
+    await sendTimeout(TABLE_B, 2n);
+    fake.seqnos.set(MAINTAINER, 2);
+    await sendTimeout(TABLE_A, 3n);
+
+    expect(countOf(fake, ACCOUNT_PATH)).toBe(1);
+    expect(fake.sentBocs).toHaveLength(3);
+  });
+
+  test('architecture#2 while the maintainer wallet is not active each Timeout send reads the account state', async () => {
+    await sendTimeout(TABLE_A, 1n);
+    fake.seqnos.set(MAINTAINER, 1);
+    await sendTimeout(TABLE_B, 2n);
+
+    expect(countOf(fake, ACCOUNT_PATH)).toBe(2);
   });
 
   test('architecture#2 a message of the maintainer wallet carries the v5r1 state init only while the wallet account is not active', async () => {

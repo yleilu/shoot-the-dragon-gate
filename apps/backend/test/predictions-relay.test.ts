@@ -270,6 +270,7 @@ describe('predictions of relayed messages', () => {
       const state = await stateWhere(socket, (candidate) => candidate.prediction !== null && !seatsOf(candidate).includes(PLAYER_RAW));
 
       expect(seatsOf(state)).toEqual([bob, alice]);
+      expectNoDrawValues(state.prediction as NonNullable<typeof state.prediction>, '3');
       expect(await storedOf(JOINS_KEY)).toEqual([]);
     });
 
@@ -283,6 +284,7 @@ describe('predictions of relayed messages', () => {
 
       expect(countOf(fake, SEARCH_PATH)).toBeGreaterThan(0);
       expect(seatsOf(state)).toEqual([bob, alice]);
+      expectNoDrawValues(state.prediction as NonNullable<typeof state.prediction>, '3');
       expect(await storedOf(JOINS_KEY)).toEqual([]);
       expect(state.refused).toEqual([{ sender: PLAYER_RAW, exitCode: BEFORE_TABLE_ERROR, hash: 'fake-hash-2' }]);
     });

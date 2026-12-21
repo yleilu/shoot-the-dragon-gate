@@ -57,6 +57,8 @@ This spec sets how the system splits the work between the contracts, the backend
 - **Console channel:** the WebSocket from a browser of the testnet console to the console object.
 - **Console message:** a message that the console object sends to each browser through the console channel (see *Console object*).
 - **Failed Timeout:** a Timeout that reached the table, whose transaction in the table failed with an exit code. It changed nothing (principle 6).
+- **Refused transaction:** a transaction of a table that failed with an exit code, whose incoming message came from a player. It changed nothing (principle 6).
+- **Recent events:** the latest events of a table that its table object folded (see *State message*).
 
 ### Components
 
@@ -164,19 +166,35 @@ Serves intents 2 and 4.
 
 | Source | Requests | Rate |
 |---|---|---|
-| Table object, read every 2 s with a connected browser | The account of the table, the new transactions and the block time: up to 3 | 1.5 each second |
+| Table object, read every 2 s with a connected browser | The account of the table and the block time: 2. The new transactions, when the last `lt` changed: 1. Total up to 3 | 1.5 each second |
 | Table object, fee prices | Config parameters 21 and 25: 2, at most one time each 60 s | 0.03 each second |
 | Table object, search every 3 s for a Timeout in flight or a relayed message | 1 for each search | 0.33 each second for each message |
-| Console object, read every 5 s with an open console channel | The maintainer wallet: 1. Each of the 5 test player wallets, its seqno and TON balance: 5. The DGS balance of each: 5. The account and the new transactions of GameLobby: 2. Total 13 | 2.6 each second |
+| Console object, read every 5 s with an open console channel | One batched read of the accounts of the maintainer wallet and GameLobby, one batched read of the test player wallets, one batched read of their jetton wallets, and the block time: 4. The new transactions of GameLobby, when its last `lt` changed: 1. Total up to 5 | 1 each second |
 | Console object, fee prices | 2, at most one time each 60 s | 0.03 each second |
+| Wallet object, each Timeout | The seqno of the maintainer wallet: 1, and 1 more each 1 s while the message before it waits (see *Wallet object*). The send: 1 | 2 or more for each Timeout |
 
-At its first start, the console object also reads the lobby table list one time: 1 request for the account of GameLobby, 1 request for `get_next_table_index()` and 2 requests for each table index (see *Console object*). This read is not in the table, because it does not repeat.
+The console object reads the wallets of all open console channels in the same batched reads. So a further open console channel adds no request to the read.
 
-The relay check of a target that is not in the cache needs 3 requests, one time for that target (see *Player message relay*). After the check, the target is in the cache, so a later message to it needs no check request. This check is not in the table, because it does not repeat for a target.
+These reads do not repeat at a fixed rate, so the table does not hold them:
 
-Only the console object reads the maintainer balance (see *State message*). The Timeout count comes from the wallet object, so it needs no request (see *Wallet object*). A relay send and a Timeout send are 1 request each.
+- **Worker, each connect of a table WebSocket:** `get_version()` of the table: 1. For a table that is not ready, also the block time and the fee prices: 3 (see *Backend messages*).
+- **Table object, first start:** `get_version()`: 1. For a ready table, also `get_config()`: 1, and the getters of the table copy between two reads of the account of the table: 6. When the `lt` of the account moves during the getters, the table object reads them again, up to 3 times (see *Table object*).
+- **Console object, first start:** the lobby table list: 1 request for the account of GameLobby, 1 request for `get_next_table_index()` and 2 requests for each table index (see *Console object*).
+- **Console object, each new test player wallet:** the address of its jetton wallet, from the getter of the jetton master: 1.
+- **Console object, each bounced deploy:** the trace of the bounce, for the exit code of the failed transaction of the table: 1 for each lookup, up to 12 lookups (see *Console object*).
+- **A failed getter of the lobby table list:** the account of the address of that getter: 1. When the address has no active account with code, the address holds no contract of this game.
+- **Relay, one time for each wallet or target:** the account of a player wallet, for the code check: 1. The address of the jetton wallet of a player wallet, for a deposit: 1. The check of a target that is not in the cache: 3 (see *Player message relay*). After a check, the cache holds the result, so a later message needs no check request.
+- **Relay send:** 1 for each relayed message.
 
-For the demo, with 2 tables with a connected browser, the console object, one Timeout in flight on each table and one relayed message, the estimate is about 2 × 1.5 + 2.6 + 3 × 0.03 + 3 × 0.33 = about 6.7 requests each second. This is less than the limit of 10 requests each second. With one relay check of a new target in the same second, the estimate is about 6.7 + 3 = about 9.7 requests in that second. This is also less than the limit. Each further open console channel adds about 2 requests each second, so the demo opens one console at a time.
+Only the console object reads the maintainer balance (see *State message*). The Timeout count comes from the wallet object, so it needs no request (see *Wallet object*).
+
+The demo has 2 tables with a connected browser, the console object, one Timeout in flight on each table and one relayed message. For it, the estimate is about 2 × 1.5 + 1 + 3 × 0.03 + 3 × 0.33 = about 5.1 requests each second. This is less than the limit of 10 requests each second.
+
+A first start can make a short burst above 10 requests in one second. For example, the first connect of the console makes about 38 requests. The backend accepts this burst. The retry of **Rate limit answer** below covers it.
+
+**Request budget.** Each table object has a budget of 2 requests in each 1 s step. The console object has a budget of 4 requests in each 1 s step. The budget counts each request of its object. Only the paced requests wait for the budget. A table object paces its fee prices and its searches (*Chain reads*, times 2 and 4). The console object paces its fee prices. When the budget of a step is spent, the object sends a paced request in a later step. The backend does not pace the reads of a first start.
+
+**Rate limit answer.** When the TON HTTP API answers a request with HTTP 429, the backend sends the same request again after a wait. The first wait is 1 s. Each next wait is two times the wait before it: 1 s, 2 s, 4 s and so on. The backend tries again until the request succeeds. Only the deadline of the caller stops the tries, for example the expiry time of a message. So each step of a flow finishes before the next step starts.
 
 ### Table object
 
@@ -205,7 +223,7 @@ A read of the chain has two steps:
 The table object reads the chain at these times only:
 
 1. **Connected browser:** while at least one browser of the table is connected, about every 2 s. After each read, it sends a state message to each browser of the table.
-2. **Relay:** each time the relay sends a message for an open table that the backend knows (see *Player message relay*, step 5), the relay wakes the table object with the hash and the expiry time of the message. The table object then looks for the transaction of that message by its hash every 3 s, until it finds the transaction or the expiry time passes. Then it reads the chain one time.
+2. **Relay:** each time the relay sends a message for an open table that the backend knows (see *Player message relay*, step 5), the relay wakes the table object with the hash and the expiry time of the message. Every 3 s, the table object then looks for the transaction of the table in the trace of that message. It finds the trace by the hash of the message. It stops when it finds that transaction or when the expiry time passes. Then it reads the chain one time.
 3. **Turn deadline:** when the alarm of a pending turn deadline fires (see *Timeout scheduling*).
 4. **Timeout in flight:** every 3 s while an in-flight marker exists (see *In-flight marker*). After the Timeout, the table object reads the new turn deadline.
 
@@ -252,9 +270,9 @@ The table object writes one in-flight marker for each Timeout that it sends. The
 The table object uses the marker as follows:
 
 1. Before a send, the table object reads the marker. When a marker for the current round id exists and its re-check time is in the future, the table object sends nothing.
-2. Until the re-check time, the table object looks for the transaction of the message by its hash every 3 s. When it finds the transaction, it removes the marker and reads the chain. When that read finds a failed Timeout, *Failed Timeouts* of *Timeout scheduling* applies.
+2. Until the re-check time, the table object looks every 3 s for the transaction of the table in the trace of the message. It finds the trace by the hash of the message. When it finds that transaction, it removes the marker. When the transaction succeeded, the state of the last Timeout becomes confirmed (see *State message*). Then the table object reads the chain. When that read finds a failed Timeout, *Failed Timeouts* of *Timeout scheduling* applies.
 3. After the re-check time, the table object reads the round from the chain. When the round changed, it removes the marker.
-4. When the round did not change, the table object reads the seqno of the maintainer wallet. When the seqno advanced past the seqno of the message, the message reached the chain. The table object removes the marker and runs *Timeout scheduling* again.
+4. When the round did not change, the table object reads the seqno of the maintainer wallet. When the seqno advanced past the seqno of the message, the message reached the chain. The table object removes the marker and runs *Timeout scheduling* again. The state of the last Timeout stays sent, because the table object did not find the transaction of the table.
 5. When the round did not change and the seqno did not advance, the message is lost. The table object asks the wallet object to sign the Timeout again, with the current seqno and a new expiry time. It writes a new marker.
 
 The search for the message stops at the re-check time. So a lost message never blocks a new send. The table object signs a Timeout again only after the expiry time passed. So the first message can never arrive after the second one is signed. A Timeout that the table object sends two times is still safe. The second Timeout fails the round id check and changes nothing.
@@ -308,18 +326,22 @@ The browser shows the countdown from the on-chain turn deadline. With each state
 
 ### State message
 
-Serves intents 2 and 4, and `demo.md` intents 3 and 6.
+Serves intents 2 and 4, and `demo.md` intents 3, 6, 7 and 8.
 
 Each state message holds these values:
 
 - The copy of the table state: the seats, the balances, the pot, the round id, the player on turn and the turn deadline.
+- The config of the table: the values of `get_config()`. The table object reads it one time, at its first start, when the table is ready. The config never changes after that. The config is null while the table is not ready, and for an out-of-date table.
+- The version of the table: MAJOR, MINOR and PATCH of `get_version()`. The table object reads it at its first start. The version is null while the table is not ready. An out-of-date table keeps its version, and its config is null.
 - The block time of the last read.
 - The fee prices of the basechain: config parameters 21 and 25 of the chain. The console computes the minimum TON of each message from them (`contracts/table.md`, *Gas and fees*). The table object reads them at most one time each 60 s, and keeps the last values.
+- The recent events of the table, in the order of their `lt`. The console reads the round history of the table page from them in testnet mode (`demo.md`, *Round area*, intent 7).
+- The refused transactions of the table. Each one holds its sender, its exit code and the hash of its message. For a message that the relay sent, the hash is the hash that the relay returned. The table object finds the transaction of the table in the trace of that message (*Chain reads*, time 2). The console matches a refused transaction to the action that sent it by this hash (`demo.md`, *Reactions*).
 - The maintainer field.
 
 The maintainer field holds only the values of this table:
 
-- The last Timeout to this table: its round id, its send time, and its state, sent or confirmed.
+- The last Timeout to this table: its round id, its send time, and its state, sent or confirmed. The state is confirmed only after the table object finds the successful transaction of the table for that Timeout. It looks for it in the trace of the message of the Timeout (*In-flight marker*, step 2). An advance of the seqno of the maintainer wallet does not make the state confirmed.
 - The state Timeout failing, after 3 failed Timeouts for the current round id of this table (see *Timeout scheduling*), with the exit code of the last failed Timeout. When the table object did not stop its Timeouts, the field holds no state.
 
 The maintainer field holds no address, no TON balance, no other state and no Timeout count of the maintainer wallet. The console message gives these values (see *Console object*). So the table object reads no value of the maintainer wallet for its state messages.
@@ -379,6 +401,8 @@ Each read gets these values through the TON HTTP API:
 - The new transactions of GameLobby, in the order of their `lt`. From them, the console object keeps the table of each event `TableOpened` in the lobby table list. It also keeps each `TableOpenRefused` and each `TableDeployBounced` message and each event `TableOpened`, with its `queryId` and its opener. For each open message of a test player wallet that passes all checks of the lobby, it keeps the `queryId` and the time of the open: the block time of that lobby transaction.
 - The fee prices: config parameters 21 and 25. The console object reads them at most one time each 60 s, and keeps the last values.
 
+**Exit code of a bounce.** The exit code of a `TableDeployBounced` comes from the failed transaction of the table in the trace of the bounce. When the TON HTTP API does not give that transaction yet, the console object stops its fold at that bounce. It looks again at its next read. When 60 s by block time passed since the bounce, or after 12 lookups, the console object folds the bounce with a null exit code.
+
 At its first start, the console object makes the lobby table list in these steps:
 
 1. It reads the account of GameLobby and keeps its last `lt`.
@@ -393,10 +417,21 @@ Each console message holds these values:
 
 - The block time of the last read.
 - The fee prices.
+- The address of GameLobby and the address of the jetton master, from the environment of the backend. The console reads these two addresses only from the console messages (`demo.md`, *Chain connection*).
 - The maintainer status: the address and the TON balance of the maintainer wallet, the Timeout count, the last Timeout with its table, and the state of the maintainer. The state is ok, low, too low or lost contact. The states ok, low and too low follow the rule of `demo.md`, *Maintainer status*. The state is lost contact when the last read of the maintainer wallet through the TON HTTP API failed. The maintainer status has the same shape as the maintainer status that the chain connection of simulated mode gives (`demo.md`, *Maintainer status*). So the status bar of the console works in the same way in both modes.
 - The lobby table list: the address of each lobby table.
 - The open results: each `TableOpenRefused` and each `TableDeployBounced` message to a test player wallet of that channel, with its `queryId` and its exit code. Each event `TableOpened` whose opener is a test player wallet of that channel, with its `queryId` and its table address. Each open of a test player wallet of that channel that passed all checks of the lobby, with its `queryId` and its time of the open (`demo.md`, *Open a table form*).
 - For each test player wallet of that channel: its address, its seqno, its TON balance and its DGS balance.
+
+### Backend messages
+
+Serves intent 4.
+
+- Each address in a message of the backend to a browser has the raw form `0:<hex>`: the workchain 0, a colon and the 64 hex digits of the account id.
+- The Worker closes a table WebSocket with one of these codes:
+  - **4000 `notReady`:** the table is not ready. The Worker first sends the hello message and one state message with a null version and a null config.
+  - **4001 `readFailed`:** the Worker could not read the version of the table.
+- After each close of a table WebSocket, the console opens it again 10 s later. So the console sees a table become ready.
 
 ### Known failure modes avoided
 
@@ -410,6 +445,7 @@ The design avoids these failures:
 - A wait time that the backend computes before any latency sample exists (NaN). The defaults apply until 20 samples exist.
 - A Timeout that the table always rejects and that the backend sends again with no end. The backend sends at most 3 failed Timeouts for each round id.
 - A deadline that the backend checks against a server clock. The backend checks the block time.
+- A 429 answer of the TON HTTP API that stops a flow in the middle. The backend sends the same request again with a growing wait (see *TON HTTP API*, **Rate limit answer**).
 
 ### Exceptions to full automation
 
@@ -420,7 +456,7 @@ These checks need a live Cloudflare deploy and testnet TON. The operator must lo
 - The block lag on a live deploy.
 - A full Timeout on testnet from a deployed backend.
 
-The automated tests run the backend in workerd with a fake TON HTTP API and a fake block time. They use no network (principle 5).
+The automated tests run the backend in workerd with a fake TON HTTP API and a fake block time. They use no network (principle 5). The one exception is the full-stack test of `demo.md`. It runs the backend on the local machine against a sandbox chain that answers as toncenter, with the real clock. A fixed random seed makes its results repeat (principle 5).
 
 ## Acceptance criteria
 
@@ -445,7 +481,7 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test gives a table object 19 samples of block lag. The alarm margin is 1.5 s. After the 20th sample, the alarm margin is the 95th percentile of the block lag of the samples plus 0.5 s. (intent 3)
 - [ ] A backend test connects one browser to a table object. The table object reads the fake TON HTTP API about every 2 s and sends a state message after each read. After the browser disconnects, with no pending turn deadline, the table object sets no alarm and makes no read. (intent 4)
 - [ ] A backend test with no connected browser and a pending turn deadline makes no read until the alarm of the turn deadline fires. (intent 4)
-- [ ] A backend test with a fake clock relays a message for an open table whose `TableOpened` event the backend knows, with no connected browser. The fake TON HTTP API applies the message 7 s after the relay. Every 3 s, the table object looks for the transaction of the message by its hash. After the fake API applies the message, the table object reads the chain one time. When the read finds a pending turn deadline, the table object sets its alarm to that turn deadline plus the alarm margin. (intent 4)
+- [ ] A backend test with a fake clock relays a message for an open table whose `TableOpened` event the backend knows, with no connected browser. The fake TON HTTP API applies the message 7 s after the relay. Every 3 s, the table object looks for the transaction of the table in the trace of the message. After the fake API applies the message, the table object reads the chain one time. When the read finds a pending turn deadline, the table object sets its alarm to that turn deadline plus the alarm margin. (intent 4)
 - [ ] A backend test with a fake clock relays a message that the fake TON HTTP API never applies. The table object stops its search when the expiry time of the message passes. Then it reads the chain one time, and with no pending turn deadline and no connected browser, it sets no alarm. (intent 4)
 - [ ] A backend test makes the fake TON HTTP API apply each Timeout of one round id as a failed Timeout with exit code 1100. After the third failed Timeout, the table object sends no fourth Timeout for that round id, also after the turn deadline. The maintainer field of the state message shows the state Timeout failing with exit code 1100. After the round id changes, the table object sends a Timeout again at the next turn deadline. (intent 2)
 - [ ] A backend test in workerd with a fake TON HTTP API and a fake clock opens one console channel and sends 5 player wallet addresses. The console object reads the fake API about every 5 s and sends one console message after each read. The message holds the block time, the fee prices, the maintainer status, the lobby table list, the open results, and the seqno, the TON balance and the DGS balance of each of the 5 wallets. The test uses no network. (intent 4, `demo.md` intent 6)
@@ -460,3 +496,13 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test sends to the relay a BOC with a Join to an address that the fake GameLobby gives as `get_table_address(5)`, while `get_next_table_index()` is 5. The relay sends nothing and returns an error. When `get_next_table_index()` is 6, the relay sends the same BOC. (intent 1)
 - [ ] A backend test reads a state message after one Timeout to the table. It holds the block time, the fee prices and the maintainer field with the last Timeout to this table. The maintainer field holds no address, no TON balance and no Timeout count. During the reads of the table object, the fake TON HTTP API receives no request for the maintainer wallet. (intent 4, `demo.md` intent 6)
 - [ ] A backend test gives the table object one transaction two times. The table object applies it one time, and the last applied `lt` does not decrease. (intent 4)
+- [ ] A backend test makes the fake TON HTTP API answer one request with HTTP 429 three times, and then answer it. The backend sends the same request 4 times, after waits of 1 s, 2 s and 4 s, and the read succeeds. (intent 4)
+- [ ] A backend test makes the fake TON HTTP API answer each send of a Timeout with HTTP 429. The wallet object stops its tries before the expiry time of the message, and it sends no request for that message after the expiry time. (intent 2)
+- [ ] A backend test starts a table object for a ready table. Each state message holds the config of `get_config()` and the version of `get_version()`. The fake TON HTTP API gets one `get_config()` request from that table object. For an out-of-date table, the state message holds the version and a null config. (intent 4)
+- [ ] A backend test connects a table WebSocket to a table whose `get_version()` gives 0.0.0. The browser gets the hello message and one state message with a null version and a null config, and the WebSocket closes with code 4000. When the read of `get_version()` fails, the WebSocket closes with code 4001. (intent 4)
+- [ ] A backend test folds a table transaction with the events of a round. The next state message holds these events in the order of their `lt`. (intent 4, `demo.md` intent 7)
+- [ ] A backend test relays a Join that the table refuses with exit code 1203. The next state message holds a refused transaction with the sender of the Join, the exit code 1203 and the hash that the relay returned. (intent 4, `demo.md` intent 8)
+- [ ] A backend test sends a Timeout. The fake TON HTTP API advances the seqno of the maintainer wallet, and the trace of the message holds no transaction of the table. The last Timeout of the state message stays sent. When the trace holds the successful transaction of the table, the last Timeout becomes confirmed. (intent 2)
+- [ ] A backend test sets the address of GameLobby and the address of the jetton master in the environment of the backend. Each console message holds both addresses in the raw form. (intent 4)
+- [ ] A backend test folds a `TableDeployBounced` whose trace never holds the failed transaction of the table. Before 60 s by the fake block time and before 12 lookups, the console message holds no result for that open. After that, the open result holds the bounce with a null exit code. (intent 4)
+- [ ] A backend test reads the addresses of each state message and each console message. Each address has the raw form `0:<hex>`. (intent 4)

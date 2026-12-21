@@ -52,7 +52,7 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **DGS:** the table jetton that the console uses (see `gameplay/money.md`).
 - **Start funding:** the TON and the DGS that the chain connection of simulated mode gives each player wallet, and the TON that it gives the maintainer wallet, when the simulated chain starts.
 - **Timeout reserve:** the TON that the maintainer wallet needs to send one Timeout. It is the minimum TON of a Timeout plus 0.01 TON for the fees of the maintainer wallet. The minimum TON of a Timeout follows the fee prices of the chain (`contracts/table.md`, *Gas and fees*). The 0.01 TON is a design value of the console.
-- **Maintainer status:** the address of the maintainer wallet, its TON balance, the number of Timeouts that it sent, its last Timeout, and its state: ok, low, too low, lost contact or Timeout failing (see *Maintainer status*).
+- **Maintainer status:** the address of the maintainer wallet, its TON balance, the number of Timeouts that it sent, its last Timeout, and its state: ok, low, too low, connecting, lost contact or Timeout failing (see *Maintainer status*).
 - **Player name:** the label that the console gives each player wallet. The page shows a player by this label.
 - **Wallet balance:** the DGS balance of the jetton wallet of a player wallet.
 - **On-turn card:** the card on a table page that follows the player on turn. It shows the readouts of that player and holds the bet controls, Pass and Shoot (see *On-turn card*).
@@ -102,8 +102,8 @@ Serves intents 2, 3, 5 and 6.
 - The simulated mode version holds the simulated maintainer (see *Simulated maintainer*).
 - After the deploy, the simulated mode version gives each player wallet its start funding. It adds 10 TON to the player wallet. It mints 200 DGS through the jetton master to the jetton wallet of that player. It also adds 1 TON to the maintainer wallet. A test can set a smaller TON amount for the maintainer wallet and for a player wallet. These amounts are design values of the console, not rules of the contracts.
 - The testnet mode version signs each player message in the browser and sends the signed BOC to the relay of the backend (`architecture.md`, *Player message relay*). It uses production GameTable contracts only (principle 3).
-- The testnet mode version reads the data of a table from the state messages of the table object of that table (`architecture.md`, *State message*), as `architecture.md` sets for a client. This includes the two Timeout values of the table (see *Timeout status*). From the maintainer field, it reads only the last Timeout of the table and the state Timeout failing. It reads the other parts of the maintainer status only from the console messages.
-- The testnet mode version reads the lobby table list, the open results, the maintainer status and the data of each player wallet (its seqno, its TON balance and its DGS balance) from the console messages (`architecture.md`, *Console object*). It opens the console channel when the console opens, and keeps it open on each page.
+- The testnet mode version reads the data of a table from the state messages of the table object of that table (`architecture.md`, *State message*), as `architecture.md` sets for a client. This includes the two Timeout values of the table (see *Timeout status*). From the maintainer field, it reads only the last Timeout of the table and the state Timeout failing. It reads the other parts of the maintainer status only from the console messages. From the recent events of the state messages, it reads the round history of the table page (*Round area*). From the refused transactions of the state messages, it reads the refusals of the actions of the console (see *Reactions*).
+- The testnet mode version reads the lobby table list, the open results, the maintainer status and the data of each player wallet (its seqno, its TON balance and its DGS balance) from the console messages (`architecture.md`, *Console object*). It opens the console channel when the console opens, and keeps it open on each page. It reads the address of GameLobby and the address of the jetton master only from the console messages. The console build holds no value for these two addresses.
 - The testnet mode version signs each message of a player wallet with the seqno of that wallet from the last console message, and with an expiry time 60 s after the signing. After a send, until the expiry time of the sent message passes, it uses the larger of that seqno and the seqno of the sent message plus 1.
 - Each version computes the minimum TON of each message with the method of `contracts/table.md`, *Gas and fees*. It uses the gas constants of `contracts/contracts/fees.tolk`, which `packages/contracts-ts` copies, and the fee prices of the chain. The simulated mode version reads the fee prices from the config of the simulated chain. The testnet mode version reads them from the console messages.
 
@@ -366,6 +366,7 @@ Serves intent 1.
 - The open button waits for the result of the last open of the console: a `TableOpenRefused` message, a `TableDeployBounced` message or an event `TableOpened`, with the `queryId` of that open (see *Disabled controls*).
 - The expiry time of an open is the time of the open plus the open bounce window (`contracts/lobby.md`, *Terms*). In simulated mode, the chain connection reads the time of the open from the lobby transaction of the open. In testnet mode, it reads it from the open results of the console messages (`architecture.md`, *Console object*).
 - When the chain time passes the expiry time of the last open with no result, the console enables the open button again. The result line of the form shows the reaction `C8 OpenNoReply` (see *Reactions*).
+- In testnet mode, a `TableDeployBounced` can have no exit code (`architecture.md`, *Console object*). Then the result line of the form shows the mark ⚠ and `TableDeployBounced`, with no code and no `TableOpenRefused`. The why line is "Why: The deploy of the table bounced. The backend could not read the exit code of the failed table transaction." The fix line is "Fix: Open a new table." The open log shows `TableDeployBounced` with no code.
 
 ### Timeout status
 
@@ -381,7 +382,7 @@ After the table confirms a Timeout, the turn already moved to the next player. S
 1. **Current turn:** "Timeout due at <time>" while a turn waits, or "no turn". The status bar reads the turn deadline from the contracts.
 2. **Last Timeout:** the state of the last Timeout of the table, "sent" or "confirmed", with its round id. Before the first Timeout of the table, the value is "none".
    - "sent": the maintainer sent the Timeout, and the table did not confirm it yet. The status bar reads the send state from the chain connection. In testnet mode, the chain connection reads it from the last Timeout of the maintainer field (`architecture.md`, *State message*). In simulated mode, it reads it from the simulated maintainer.
-   - "confirmed": the table accepted the Timeout. The status bar reads this from the contracts.
+   - "confirmed": the table accepted the Timeout. The status bar reads this from the contracts. In testnet mode, the chain connection reads it from the last Timeout of the maintainer field. The backend shows confirmed only after it found the transaction of the table for that Timeout (`architecture.md`, *In-flight marker*).
 
 The chain connection gives the status bar the two Timeout values and no send, in each mode. So the status bar code is the same in both modes (intent 3).
 
@@ -399,7 +400,8 @@ The status bar of the lobby page and of each table page shows the maintainer sta
   - **ok:** the balance is at least 10 times the Timeout reserve.
   - **low:** the balance is at least the Timeout reserve and less than 10 times the Timeout reserve.
   - **too low:** the balance is less than the Timeout reserve. The maintainer cannot send a Timeout.
-  - **lost contact:** testnet mode only. The backend could not read the maintainer wallet (`architecture.md`, *Console object*), or the console got no console message for 10 s. The 10 s is a design value of the console. The 10 s rule applies to the console channel, not to the state messages of a table.
+  - **connecting:** testnet mode only. The console got no console message yet. The status bar shows this state with no mark ⚠.
+  - **lost contact:** testnet mode only. The backend could not read the maintainer wallet (`architecture.md`, *Console object*), or 10 s passed with no console message. The 10 s start again at each console message, at each open of the console channel and at each connect attempt of the console channel. So a backend that never answers also gives lost contact. The 10 s is a design value of the console. The 10 s rule applies to the console channel, not to the state messages of a table.
   - **Timeout failing:** testnet mode, table page only. The table object stopped its Timeouts for the current round id after 3 failed Timeouts (`architecture.md`, *Timeout scheduling*). The status bar shows the exit code of the last failed Timeout. The chain connection reads this state from the maintainer field of the state message. It takes the place of each other state on that table page.
 
 The factor 10 is a design value of the console.
@@ -528,7 +530,7 @@ Serves intent 1.
 - In testnet mode, the console stores the private keys of the 5 test player wallets in the `localStorage` of the browser. After a reload, the console reads the keys again, so the wallets stay the same. The tester sends testnet TON to each wallet one time.
 - In testnet mode, the lobby page shows a warning: these keys are test keys, and they must never hold real money. The lobby page also has an export of the keys and a clear of the keys. A clear removes the keys from `localStorage`. The console then creates 5 new test player wallets.
 - In testnet mode, the console holds no maintainer key.
-- In testnet mode, the 5 test player wallets and the maintainer wallet are wallets of the version v5r1. The relay accepts a BOC only to a wallet with the code of wallet v5r1 (`architecture.md`, *Player message relay*, check 1). Before the code uses a different wallet version, this spec must name that version.
+- In testnet mode, the 5 test player wallets and the maintainer wallet are wallets of the version v5r1, with the wallet id of testnet: global id −3, workchain 0 and subwallet 0. The relay accepts a BOC only to a wallet with the code of wallet v5r1 (`architecture.md`, *Player message relay*, check 1). Before the code uses a different wallet version, this spec must name that version.
 - A testnet key of the console never holds real funds.
 
 The test keys in `localStorage` are a known security limit. The README has a heading `## Known risks`. The text under that heading states this risk and the fix for a production version (principle 7). The fix: each real player uses an own wallet, for example through TON Connect, and the console never holds a key.
@@ -582,6 +584,10 @@ The reaction shows in the area of the control that caused it:
 
 The reaction stays until the next action of the same row, card, popover or form.
 
+**Pending actions.** Each control of the table above shows a spinner from the press to the result of its action: the chain result or a refusal. During that time, the control is disabled. Its hint shows while it is disabled (*Disabled controls*). The open button shows the spinner until the reply of the lobby to the open (*Open a table form*), or until `C8 OpenNoReply`. The open log shows each open that waits for its result as a row with a spinner. These rules apply in both modes.
+
+**Refused transactions in testnet mode.** The relay returns the hash of each message that it sends. The state messages of a table hold the refused transactions of that table, each with the hash of its message (`architecture.md`, *State message*). When a refused transaction has the hash of the message of an action, the console matches it to that action. The reaction of that action then shows the refusal of the exit code of the transaction, as item 4 sets, in place of "ok".
+
 **Reaction layout.** A reaction of any length never moves the other parts of its row or its form:
 
 - The result area of each player row has the same fixed place and the same fixed width in each row. Long text wraps inside the result area. So the parts of all player rows, for example the balance popovers and the actions, line up in columns.
@@ -600,7 +606,11 @@ The reaction stays until the next action of the same row, card, popover or form.
 
 The chain connection records no message for a console refusal.
 
+**Relay results.** In testnet mode, the chain connection sends each signed message to the relay (*Chain connection*). When the relay refuses the message, the chain connection returns `R1 RelayRefused`, with the reason of the relay. When the chain connection cannot reach the relay, it returns `R2 BackendUnreachable`. The testnet codes of *Error texts* hold the rows of these codes.
+
 **Version mismatch.** The version check applies to each action of a player wallet: Join, Leave, Shoot, Pass, Deposit and Withdraw. Before each such send, the chain connection compares the MAJOR.MINOR of the table with the MAJOR.MINOR of the console (`versioning.md`, *Checks of the web client*). When they differ, it sends nothing and returns `-1 VersionMismatch`. The chain connection records no message.
+
+In testnet mode, the chain connection first compares the MAJOR.MINOR of the backend with the MAJOR.MINOR of the console. It reads the version of the backend from the hello message of the WebSocket of the table (`versioning.md`, *Checks of the web client*). When they differ, it sends nothing and returns `-1 BackendVersionMismatch`. The chain connection records no message.
 
 **Table not ready.** A table whose version is 0.0.0 is not ready (`versioning.md`, *Terms*). It is never a version mismatch and never out of date. The lobby list entry and the table page of that table show the table state "not ready". The console disables each action of a player wallet on that table (see *Disabled controls*). So the console sends no message of a player to it, and it needs no console refusal for it.
 
@@ -627,6 +637,7 @@ This table holds one row for each code that an action of the console can cause. 
 - `<shown>`: the round id of the turn screen. `<round>`: the current round id of the table.
 - `<tableVersion>`: the MAJOR.MINOR of the table, from its version getter. `<consoleVersion>`: the MAJOR.MINOR of the console build (`versioning.md`, *Checks of the web client*).
 - `<expiry>`: the expiry time of the open (*Open a table form*).
+- `<error>`: the reason that the relay returned. `<backendVersion>`: the MAJOR.MINOR of the backend, from its hello message.
 
 | Code | Name | From | Why | Fix |
 |---|---|---|---|---|
@@ -659,9 +670,17 @@ This table holds one row for each code that an action of the console can cause. 
 | C7 | `ZeroAmount` | console | The amount is 0 DGS. The `<action>` must move an amount greater than 0. | Type an amount greater than 0. |
 | C8 | `OpenNoReply` | console | The lobby got no reply from the table before the open expired at `<expiry>`. The table may stay without its jetton wallet. | Open a new table. |
 
+**Testnet codes.** These codes occur only in testnet mode. The misuse tests of simulated mode do not cover them. The browser tests of testnet mode with a fake backend cover them (*Acceptance criteria*).
+
+| Code | Name | From | Why | Fix |
+|---|---|---|---|---|
+| -1 | `BackendVersionMismatch` | console | The backend has version `<backendVersion>`. The console has version `<consoleVersion>`. The console sends no action of a player wallet through a backend with a different MAJOR.MINOR. | Use a backend of version `<consoleVersion>`. Or use a console build of version `<backendVersion>`. |
+| R1 | `RelayRefused` | relay | The relay of the backend refused the message: `<error>`. | Report it as a defect, with the reason. |
+| R2 | `BackendUnreachable` | console | The console could not reach the relay of the backend. | Check that the backend runs and that this browser has a network connection. Then act again. |
+
 In testnet mode, the page has no faucet. So a fix text leaves out each faucet step. The fix text of `C5 WalletTonLow` is then "Send TON to `<address>`", with the address of the player wallet.
 
-The console reads the name of a code of the jetton wallet from `contracts/jetton/contracts/errors.tolk`. The name of each console code (`-1` and `C1` to `C8`) comes from this table. Each other name comes from *Error codes* of `contracts/table.md` and from `contracts/test-table.md`.
+The console reads the name of a code of the jetton wallet from `contracts/jetton/contracts/errors.tolk`. The name of each code of the console and of the relay (`-1`, `C1` to `C8`, `R1` and `R2`) comes from the tables of this section. Each other name comes from *Error codes* of `contracts/table.md` and from `contracts/test-table.md`.
 
 No action of the console can cause the other codes of the contracts. The console adds the minimum TON to each message (`1100`, `1800`). Only the maintainer sends a Timeout (`1303`, `1304`, `1305`). The High or Low choice always has a value (`1403`). The form offers no turn time above 3600 s (`1006`). The next cards control sends at most 4 cards, each with a rank from A to K (`1700`, `1701`). When such a code shows, the reaction shows the code and its name, the why line "No action of the console causes this code." and the fix line "Report it as a defect, with the code."
 
@@ -679,7 +698,9 @@ Each control that the page disables has a hint. The hint shows when the pointer 
 | The button "Next cards…" | The page of a lobby table | "This table runs the production build, which has no next-card queue. Open the page of the test table to set the next cards." |
 | A stepper button of the Open a table form | The stepper is at the end of its range | "`<label>` stops at `<value>`, one step outside the values that the lobby accepts. Press the other button of the stepper." |
 | The open button of the Open a table form | The last open waits for its result, and its expiry time has not passed (*Open a table form*) | "An open waits for the reply of the lobby. The reply enables the button. With no reply, the expiry of the open at `<expiry>` enables it." |
+| The open button of the Open a table form | Testnet mode, before the first console message | "Connecting to the backend. The first console message enables this control." |
 | Join, Leave, Shoot, Pass, Deposit and Withdraw of a table that is not ready | The version of the table is 0.0.0 (*Table not ready*) | "The table is not ready yet." |
+| Join, Leave, Shoot, Pass, Deposit and Withdraw, and Send and Clear of the next cards control | Its action is pending (*Reactions*, **Pending actions**) | "The action of this button waits for its result. The result enables the button." |
 
 ### Misuse cases
 
@@ -740,7 +761,7 @@ Each acceptance criterion for simulated mode runs with no human step. It is an a
 
 The one exception in simulated mode is the visual layout and the look of the pages (*Page layout*, *Visual style*). A human checks them, because a test cannot judge whether a layout reads well. The rules of *Status bar* are not a part of this exception. An automated browser test checks them.
 
-A game in testnet mode needs testnet TON and a deployed backend. The operator must send TON to the wallets of the console one time, and to the maintainer wallet of the backend. So this check cannot run with no human step.
+A game in testnet mode needs testnet TON and a deployed backend. The operator must send TON to the wallets of the console one time, and to the maintainer wallet of the backend. So this check cannot run with no human step. The full-stack test of *Acceptance criteria* runs the testnet chain connection against a local backend and a sandbox chain with no human step. It does not replace the game on testnet.
 
 ## Acceptance criteria
 
@@ -830,3 +851,12 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] A misuse test covers case 42. Through the test handle, the test stops each message of an open after the deploy message of the lobby. While the expiry time of the open has not passed, the open button is disabled, and its hint shows the expiry time. Then the chain time control moves the chain time past the expiry time. The result line of the form shows `C8 OpenNoReply`, with the expiry time in the why line, and the open log shows the same code and name. The open button is enabled. (intent 8)
 - [ ] A misuse test reads the hint of each control of *Disabled controls* while it is disabled. Each hint shows its text, with the current values in its value slots. (intent 8)
 - [ ] A bun test reads the codes of the table of *Error texts* from this spec and the codes that the misuse tests check. It fails when a code of the table has no misuse test that shows it. (intent 8)
+- [ ] A full-stack test runs three parts on the local machine: the console in testnet mode, the backend of `apps/backend`, and the contracts of the Acton build on a `@ton/sandbox` chain. An adapter in front of the sandbox chain answers as toncenter. The test opens a table through the Open a table form, seats players and plays rounds. Then it lets one turn expire. The status bar shows the last Timeout as "sent" and then as "confirmed", and the turn moves to the next player. CI runs this test. The sandbox chain uses a fixed random seed, so the results repeat (principle 5). The test can use the real clock. (intent 3)
+- [ ] The same full-stack test checks that the round history of the table page shows an entry for each round that it plays, and that one action that the table refuses shows the reaction of its exit code in place of "ok". (intents 3, 7 and 8)
+- [ ] An automated browser test in testnet mode with a fake backend and a fake browser clock opens the console. Before the first console message, the status bar shows the maintainer state "connecting" with no mark ⚠. The open button is disabled, and its hint shows "Connecting to the backend. The first console message enables this control." With no console message, 10 s after the open of the console channel, the status bar shows the maintainer state "lost contact". (intent 6)
+- [ ] An automated browser test in testnet mode with a fake backend covers each row of the testnet codes of *Error texts*. The fake relay refuses a Join with a reason: the row shows `R1 RelayRefused` with that reason in the why line. The fake backend does not answer the relay: the row shows `R2 BackendUnreachable`. The hello message of the table WebSocket gives a backend version with a different MAJOR.MINOR: the row shows `-1 BackendVersionMismatch` with both versions in the why line. The chain connection records no message. Each reaction shows the code and its name, the why line and the fix line. (intent 8)
+- [ ] An automated browser test in testnet mode with a fake backend sends an open result `TableDeployBounced` with a null exit code. The result line of the form shows ⚠ `TableDeployBounced` with no code and no `TableOpenRefused`, and the why line and the fix line of *Open a table form*. The open log shows `TableDeployBounced` with no code. (intent 8)
+- [ ] An automated browser test in testnet mode with a fake backend presses Join. The fake relay returns a hash. The next state message holds a refused transaction with that hash and the exit code 1203. The result area of the row shows the reaction of `1203 JoinBelowBlind` in place of "ok". (intent 8)
+- [ ] An automated browser test in testnet mode with a fake backend sends state messages whose recent events hold a round, a skip and a seat removal. The round history shows one entry for each of them. (intent 7)
+- [ ] An automated browser test in each mode presses Join. Until the result of the Join, the Join button shows a spinner, it is disabled, and its hint shows. After the result, the button is enabled. The test presses the open button. Until the reply of the lobby, the open button shows a spinner. The open log shows the open as a row with a spinner. (intent 8)
+- [ ] A test of the testnet keys computes the address of each test player wallet as wallet v5r1 with global id −3, workchain 0 and subwallet 0. (intent 1)

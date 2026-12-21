@@ -202,7 +202,7 @@ A table gets its config from one message: `InitTable { config: Cell<TableConfig>
 3. The config of the message passes the config check (items 1 to 6 of *Start check*).
 4. The TON covers the minimum TON of an `InitTable` (`NotEnoughTon`).
 
-Before the table stores a config, it accepts only `InitTable` and a message with an empty body. Each other message fails with `NotInitialized` and changes nothing. `onBouncedMessage` ignores each bounce, because the table wallet is not known yet (`contracts/jetton.md`, *Failed withdraw*, step 1).
+Before the table stores a config, it accepts only two messages: an `InitTable` from the lobby of the origin, and a message with an empty body. An `InitTable` from a different sender fails with `NotLobby`. Each other message with a body fails with `NotInitialized` and changes nothing. This includes a message with an unknown opcode. `onBouncedMessage` ignores each bounce, because the table wallet is not known yet (`contracts/jetton.md`, *Failed withdraw*, step 1).
 
 **Why the sender check protects the parameters.** The address of a table depends only on its code and its origin (`contracts/lobby.md`, *Table address*). The config is not in the address, so the address does not protect the config. The sender check of item 1 protects it:
 
@@ -263,7 +263,7 @@ fun onInternalMessage(in: InMessage) {
 
 The table sends one message of its own to the lobby: `TableReady { tableIndex: uint64 }` (`contracts/lobby.md`, *Table ready*). Its opcode is the CRC-32 of its struct name.
 
-A message with an unknown opcode fails with code `0xFFFF` and changes nothing (principle 6).
+After the table stores a config, a message with an unknown opcode fails with code `0xFFFF` and changes nothing (principle 6). Before that, it fails with `NotInitialized` (see *Init*).
 
 ### Message checks
 
@@ -472,7 +472,7 @@ Serves intent 1.
 | Lobby | 1800 | `OpenTonTooLow` |
 | Lobby | 1801 | `NotLobbyTable` |
 
-The codes start at 1000, so they never collide with a TVM exit code or a code of the jetton. An unknown opcode throws `0xFFFF`. `contracts/test-table.md` adds the group 1700. The group 1800 belongs to GameLobby, not to GameTable. `TableError` holds no code of this group. The lobby sends code 1800 in its `TableOpenRefused` message (`contracts/lobby.md`, *Open a table*). Code 1801 is the exit code of a `TableReady` that the lobby rejects (`contracts/lobby.md`, *Table ready*).
+The codes start at 1000, so they never collide with a TVM exit code or a code of the jetton. An unknown opcode throws `0xFFFF` after the table stores a config, and `NotInitialized` before that (see *Init*). `contracts/test-table.md` adds the group 1700. The group 1800 belongs to GameLobby, not to GameTable. `TableError` holds no code of this group. The lobby sends code 1800 in its `TableOpenRefused` message (`contracts/lobby.md`, *Open a table*). Code 1801 is the exit code of a `TableReady` that the lobby rejects (`contracts/lobby.md`, *Table ready*).
 
 ### Gas and fees
 
@@ -486,6 +486,7 @@ Serves intent 3, `architecture.md` intent 2 and principle 6.
 - A client computes the same minimum TON with the same constants and the same fee prices before it sends a message (`demo.md`, *Chain connection*).
 - A **turn message** is a message that can run the turn advance: Join, Leave, Shoot, Pass and Timeout. No game rule limits a chain of rounds with adjacent gates in one turn message. The minimum TON of a turn message covers 5 rounds with adjacent gates in a row.
 - A longer chain can run out of gas. Then the transaction fails and changes nothing (principle 6). A retry of the message draws new cards.
+- The gas tests measure `GAS_OPEN_TABLE` (71000) and `GAS_READY_STEP` (17000) with 256 pending opens in the lobby, and `GAS_WITHDRAW` (58000) with 256 withdraws in flight. The gas of these paths grows with the number of these entries. Above 256 entries, the safety factor 1.5 may not cover the gas.
 - A message with less TON than its minimum fails with `NotEnoughTon` and changes nothing.
 - After the effects, the table reserves its TON balance from before the message. It sends the rest to the payer with the body `ReturnExcessesBack` of the jetton (`0xd53276db`). It sends this message with the mode that ignores errors, so a failed excess never fails the action. Withdraw, InitTable and the wallet reply are the exceptions, see below.
 - An `InitTable` sends its remaining TON with the `RequestWalletAddress` message of the wallet discovery (`contracts/jetton.md`, *Wallet discovery*, step 2), not back to the payer. The table must know its jetton wallet to check that a deposit is real. The jetton master pays the reply from this TON.

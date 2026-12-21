@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { DISABLED_HINTS, SHORT_TURN_TIME_HINT, TIME_READOUT_HINT, hintOf } from './hints';
+import { fillSlots } from './error-texts';
+import { DISABLED_HINTS, ESTIMATED_TIME_HINT, SHORT_TURN_TIME_HINT, TIME_READOUT_HINT, hintOf } from './hints';
 
 describe('hintOf', () => {
   test('demo#8 the hint of a quick step shows the step, its amount and the max bet', () => {
@@ -26,6 +27,14 @@ describe('hintOf', () => {
     );
     expect(SHORT_TURN_TIME_HINT).toBe(
       '5 s is too short in testnet mode. A waiting screen on the on-turn card can leave the next player too little time to act.',
+    );
+  });
+});
+
+describe('the estimated time hint', () => {
+  test('demo#14 the estimated time hint names the kind of the last predicted message that ends a round', () => {
+    expect(fillSlots(ESTIMATED_TIME_HINT, { kind: 'Timeout' })).toBe(
+      'Estimated from the send time of the Timeout plus the turn time. The round start on the chain sets the turn deadline.',
     );
   });
 });

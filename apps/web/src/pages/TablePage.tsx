@@ -144,8 +144,10 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
     );
   };
   const ready = isReady(table) ? table : null;
-  // The card shows a turn screen only when no waiting screen shows. Then the row shows no reaction of that screen.
-  const shownCardKey = notice === null && ready !== null && ready.turn !== null ? cardKey(address, ready.roundId, ready.turn.player) : null;
+  // The card shows a confirmed turn screen only when no waiting screen shows and the shown turn is not a predicted turn.
+  // Then the row shows no reaction of that screen.
+  const cardShowsTurn = notice === null && (predicted !== null || (shown !== null && shown.kind === 'confirmed'));
+  const shownCardKey = cardShowsTurn && ready !== null && ready.turn !== null ? cardKey(address, ready.roundId, ready.turn.player) : null;
   const stateArea =
     ready === null ? (
       <p data-testid="table-state" className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">

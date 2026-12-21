@@ -2,6 +2,7 @@ import { PendingMark } from '@/components/PendingMark';
 import { StaleValue } from '@/components/StaleValue';
 import { WaitingHeader } from '@/components/WaitingHeader';
 import { Button } from '@/components/ui/button';
+import { TIMEOUT_LABEL } from '@/game/card-wait';
 import type { OverlayState } from '@/game/card-wait';
 
 interface TimeoutOverlayProps {
@@ -58,7 +59,7 @@ export const TimeoutOverlay = ({ state, player, seatRemoved, roundId, stuck, sta
         {seatRemoved ? <p className="text-[13px]">{player} leaves the seat</p> : null}
         {pendingHint === null ? null : <PendingMark hint={pendingHint} stale={stale} testId="pending-card" />}
         <Button size="lg" className="mt-2 font-semibold" onClick={onNext}>
-          Timed out, next round
+          {TIMEOUT_LABEL}
         </Button>
       </>
     ) : null}

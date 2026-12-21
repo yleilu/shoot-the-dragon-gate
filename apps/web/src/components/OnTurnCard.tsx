@@ -8,12 +8,12 @@ import { CountdownTimer } from '@/components/CountdownTimer';
 import { Hint } from '@/components/Hint';
 import { OutcomeTiles } from '@/components/OutcomeTiles';
 import { PendingButton } from '@/components/PendingButton';
-import { PlayerName } from '@/components/PlayerName';
+import { PredictedTurnBody } from '@/components/PredictedTurnBody';
 import { ReactionLines } from '@/components/ReactionLines';
 import { RemovalNotice } from '@/components/RemovalNotice';
 import { TimeoutOverlay } from '@/components/TimeoutOverlay';
+import { Readout, TurnHeader } from '@/components/TurnParts';
 import { Button } from '@/components/ui/button';
-import { WalletValue } from '@/components/WalletValue';
 import { maxBet } from '@/game/bet';
 import { lagText, overlayState, stuckText } from '@/game/card-wait';
 import type { LagLine, OverlayState, WaitingScreen } from '@/game/card-wait';
@@ -21,7 +21,7 @@ import { rankOf } from '@/game/cards';
 import type { Countdown } from '@/game/countdown';
 import { formatDgs, formatDgsOrDash, playerLabel, playerNames } from '@/game/format';
 import { TIME_READOUT_HINT, hintOf } from '@/game/hints';
-import { pendingHint, shownSeats } from '@/game/prediction';
+import { pendingHint, shownSeats, shownTurn } from '@/game/prediction';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { actionReactionsAtom, cardKey, chainAtom, pendingAtom, pendingKey, pressAtom, pressResultAtom, trackPendingAtom, turnInputAtom } from '@/state/atoms';
@@ -64,23 +64,6 @@ interface TurnBodyProps extends OnTurnCardProps {
   readonly overlay: OverlayState;
 }
 
-interface ReadoutProps {
-  readonly label: string;
-  readonly testId: string;
-  readonly value: string;
-  /** True while the console did not read the value yet. The value is a dash then. */
-  readonly reading?: boolean;
-  /** True while the channel that gave the value is offline. */
-  readonly stale: boolean;
-}
-
-const Readout = ({ label, testId, value, reading = false, stale }: ReadoutProps): React.JSX.Element => (
-  <span>
-    {label}{' '}
-    <WalletValue testId={testId} text={value} reading={reading} stale={stale} className="text-foreground" />
-  </span>
-);
-
 const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, reaction, onAct, overlay }: TurnBodyProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const pending = useAtomValue(pendingAtom);
@@ -107,15 +90,7 @@ const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, 
 
   return (
     <>
-      <header inert={covered} className="flex items-center gap-2.5 border-b px-[18px] py-3.5">
-        <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-lg bg-[#d4d4d8] text-sm font-bold text-[#18181b]">
-          {playerLabel(turn.player, names).slice(0, 1)}
-        </span>
-        <span className="font-semibold">
-          <PlayerName testId="turn-player" player={turn.player} names={names} />&apos;s turn
-        </span>
-        <span className="font-mono text-xs text-muted-foreground">seat {place}</span>
-        <span className="flex-auto" />
+      <TurnHeader player={turn.player} names={names} place={place} inert={covered}>
         {countdown === null ? null : (
           // In testnet mode, the time readout has a hint (demo.md *On-turn card*, **Readouts**).
           <Hint text={snapshot.mode === 'testnet' ? TIME_READOUT_HINT : null}>
@@ -128,7 +103,7 @@ const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, 
             )}
           </Hint>
         )}
-      </header>
+      </TurnHeader>
       <div className="flex flex-auto flex-col gap-3.5 px-[18px] py-4">
         <div inert={covered} className="contents">
           <div className="flex justify-between font-mono text-xs text-muted-foreground">
@@ -236,9 +211,13 @@ export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStal
   const pressResult = useSetAtom(pressResultAtom);
   const { turn, roundId } = table;
   const names = playerNames(snapshot.players);
+  // The turn of the card: the confirmed turn while the overlay of a predicted Timeout waits, else the shown turn
+  // (demo.md *Predictions*, **Predicted Timeout**, step 1). Only a confirmed turn has a turn deadline and actions.
+  const shown = predicted !== null && turn !== null ? ({ kind: 'confirmed', turn } as const) : shownTurn(table);
+  const cardTurn = shown !== null && shown.kind === 'confirmed' ? shown.turn : null;
   // The reaction of the card lives in the store, so that it stays over a page change (demo.md *Reactions*).
   // The card reads only the key of its shown screen: its table, its round and the player on turn.
-  const shownCardKey = turn === null ? null : cardKey(table.address, roundId, turn.player);
+  const shownCardKey = cardTurn === null ? null : cardKey(table.address, roundId, cardTurn.player);
   const reactions = useAtomValue(actionReactionsAtom);
   const sent = shownCardKey === null ? undefined : reactions.get(shownCardKey);
   const reaction = sent === undefined ? null : sent.reaction;
@@ -256,7 +235,8 @@ export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStal
       },
     );
   };
-  const overlay = overlayState(turn, snapshot.chainTime, snapshot.maintainer, table.timeoutFailing, notice, predicted);
+  // The Timeout overlay never covers a predicted turn: it has no turn deadline (demo.md *Predictions*, **Predicted turn**).
+  const overlay = overlayState(cardTurn, snapshot.chainTime, snapshot.maintainer, table.timeoutFailing, notice, predicted);
   const acknowledge = (): void => {
     if (notice !== null) {
       onAcknowledge(notice.seq);
@@ -272,14 +252,18 @@ export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStal
       return notice.outcome === 'adjacent' ? <AdjacentNotice entry={notice} names={names} onNext={acknowledge} /> : <NoticeRound entry={notice} names={names} header={false} />;
     }
 
-    return turn === null || !isReady(table) ? (
-      <p className="m-auto p-6 text-sm text-muted-foreground">No turn</p>
+    if (shown === null || !isReady(table)) {
+      return <p className="m-auto p-6 text-sm text-muted-foreground">No turn</p>;
+    }
+
+    return shown.kind === 'predicted' ? (
+      <PredictedTurnBody table={table} snapshot={snapshot} turn={shown} countdown={countdown} tableStale={tableStale} consoleStale={consoleStale} />
     ) : (
       <TurnBody
         key={roundId.toString()}
         table={table}
         snapshot={snapshot}
-        turn={turn}
+        turn={shown.turn}
         countdown={countdown}
         tableStale={tableStale}
         consoleStale={consoleStale}
@@ -295,7 +279,7 @@ export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStal
       return playerLabel(notice.player, names);
     }
 
-    return turn === null ? '' : playerLabel(turn.player, names);
+    return cardTurn === null ? '' : playerLabel(cardTurn.player, names);
   };
 
   return (

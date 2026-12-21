@@ -197,3 +197,151 @@ test('demo#14 while the predicted Timeout overlay waits, the Next step line name
 
   await expect(page.getByTestId('next-step')).toHaveText('Bob\'s turn runs · ≈ 30 s left. Click "Timed out, next round" to go to it.');
 });
+
+// demo.md *Predictions*, **Predicted turn**: the turn screen of a predicted turn has no action.
+
+/**
+ * Clicks "Timed out, next round" over the predicted Timeout of Alice, sent at `SENT_AT`, 31 s after the start. The block
+ * time of the state message is the send time, so the chain time then moves with the browser clock.
+ */
+const clickPredictedTimeout = async (page: Page) => {
+  const seated = await seatThree(page);
+  await tick(page, 31);
+  seated.backend.sendState(TABLE_A, threeSeatedState(seated.three, { blockTime: SENT_AT, prediction: timeoutOfAlice(seated.three, SENT_AT) }));
+  await nextRound(page).click();
+
+  return seated;
+};
+
+test('demo#14 after the click the card shows the predicted turn of Bob with no action', async ({ page }) => {
+  const { backend } = await clickPredictedTimeout(page);
+  const card = onTurnCard(page);
+
+  await expect(card.getByTestId('turn-player')).toHaveText('Bob');
+  await expect(card.getByTestId('pending-card')).toHaveText('pending');
+  // The estimated deadline is the send time plus the turn time of 30 s, at the chain time of the send.
+  await expect(card.getByTestId('readout-deadline')).toHaveText('≈ 30 s left');
+  await expect(card.getByTestId('readout-deadline').locator('xpath=ancestor::*[@data-hint][1]')).toHaveAttribute(
+    'data-hint',
+    'Estimated from the send time of the Timeout plus the turn time. The round start on the chain sets the turn deadline.',
+  );
+  await expect(card.getByTestId('readout-balance')).toHaveText('5.00');
+  await expect(card.getByTestId('readout-pot')).toHaveText('3.00');
+  await expect(card).toContainText('Waits for the chain to start this turn. The round start gives the gate cards and enables the bet controls, Pass and Shoot.');
+  await expect(overlay(page)).toHaveCount(0);
+  await expect(cardButton(page, 'Pass')).toHaveCount(0);
+  await expect(cardButton(page, 'Shoot')).toHaveCount(0);
+  await expect(card.locator('[data-testid^="card-face"]')).toHaveCount(0);
+  await expect(card.getByRole('slider')).toHaveCount(0);
+  await expect(card.getByRole('radio')).toHaveCount(0);
+  await expect(card).not.toContainText('Alice');
+  await expect(page.getByTestId('next-step')).toHaveText('Wait for the chain to start the turn of Bob.');
+  expect(backend.relayed).toEqual([]);
+});
+
+test('demo#14 a prediction with no shown turn gives No turn', async ({ page }) => {
+  const { backend, three } = await seatThree(page);
+  const { alice, bob } = three;
+  // Alice and Bob are seated, and Alice has one Timeout. Her second Timeout removes her seat, so one seat is too few for a turn.
+  const confirmed = (overrides = {}) =>
+    threeSeatedState(three, {
+      table: tableState({
+        seats: [seatOf(alice, 1, { timeoutCount: 1 }), seatOf(bob, 2)],
+        balances: [alice, bob].map((player) => ({ player, balance: '5000000000' })),
+        pot: '2000000000',
+        turn: { seatKey: 1, player: alice, gate1: 3, gate2: 9, deadline: START_MS + 30_000 },
+      }),
+      ...overrides,
+    });
+  backend.sendState(TABLE_A, confirmed());
+  await expect(page.getByTestId('bench-row-Carol')).toBeVisible();
+  await tick(page, 31);
+  const prediction = predictionField({
+    table: {
+      seats: [seatOf(bob, 2)],
+      balances: [alice, bob].map((player) => ({ player, balance: '5000000000' })),
+      pot: '2000000000',
+      roundId: '1',
+      turn: null,
+    },
+    messages: [{ kind: 'timeout', hash: 'h1', roundId: '1', player: alice, sentAt: SENT_AT, endsRound: true }],
+  });
+  backend.sendState(TABLE_A, confirmed({ prediction }));
+  await expect(overlay(page)).toContainText('Alice leaves the seat');
+
+  await nextRound(page).click();
+
+  await expect(onTurnCard(page)).toHaveText('No turn');
+  await expect(overlay(page)).toHaveCount(0);
+  await expect(onTurnCard(page).getByTestId('turn-player')).toHaveCount(0);
+  await expect(onTurnCard(page).getByTestId('readout-deadline')).toHaveCount(0);
+});
+
+test('demo#14 the estimated countdown stops at ≈ 0 s', async ({ page }) => {
+  await clickPredictedTimeout(page);
+  // The positive case: the estimated countdown runs before the estimated deadline.
+  await expect(onTurnCard(page).getByTestId('readout-deadline')).toHaveText('≈ 30 s left');
+
+  await tick(page, 40);
+
+  await expect(onTurnCard(page).getByTestId('readout-deadline')).toHaveText('≈ 0 s left');
+  await expect(page.getByTestId('seated-row-Bob').getByTestId('turn-label')).toHaveText('on turn · ≈ 0 s left');
+  await expect(overlay(page)).toHaveCount(0);
+});
+
+test('demo#14 the confirmed RoundStarted of Bob gives the normal turn screen', async ({ page }) => {
+  const { backend, three } = await clickPredictedTimeout(page);
+  await expect(cardButton(page, 'Pass')).toHaveCount(0);
+
+  backend.sendState(TABLE_A, confirmedTimeout(three));
+
+  await expect(cardButton(page, 'Pass')).toBeEnabled();
+  await expect(cardButton(page, 'Shoot')).toBeEnabled();
+  // The deadline of the state message is 31 s after the chain time.
+  await expect(onTurnCard(page).getByTestId('readout-deadline')).toHaveText('31 s left');
+  await expect(onTurnCard(page).getByTestId('pending-card')).toHaveCount(0);
+});
+
+test('demo#13 a card Pass moves the card to the predicted turn at once', async ({ page }) => {
+  const { backend, three } = await seatThree(page);
+  const { alice, bob, carol } = three;
+  await expect(onTurnCard(page).getByTestId('turn-player')).toHaveText('Alice');
+
+  await cardButton(page, 'Pass').click();
+  await expect.poll(() => backend.hashes).toEqual(['00']);
+  const passOfAlice = predictionField({
+    table: {
+      seats: [seatOf(alice, 1), seatOf(bob, 2), seatOf(carol, 3)],
+      balances: [alice, bob, carol].map((player) => ({ player, balance: '5000000000' })),
+      pot: '3000000000',
+      roundId: '1',
+      turn: { seatKey: 2, player: bob, gate1: null, gate2: null, deadline: null },
+    },
+    messages: [{ kind: 'pass', hash: '00', roundId: '1', player: alice, sentAt: START_MS, endsRound: true }],
+  });
+  backend.sendState(TABLE_A, threeSeatedState(three, { prediction: passOfAlice }));
+
+  await expect(onTurnCard(page).getByTestId('turn-player')).toHaveText('Bob');
+  await expect(onTurnCard(page).getByTestId('pending-card')).toHaveText('pending');
+  await expect(overlay(page)).toHaveCount(0);
+  await expect(page.getByTestId('row-card-Alice')).toContainText('Pass (card)');
+  await expect(page.getByTestId('row-card-result-Alice')).toHaveText('sending');
+
+  backend.sendState(
+    TABLE_A,
+    threeSeatedState(three, {
+      table: tableState({
+        seats: [seatOf(alice, 1), seatOf(bob, 2), seatOf(carol, 3)],
+        balances: [alice, bob, carol].map((player) => ({ player, balance: '5000000000' })),
+        pot: '3000000000',
+        roundId: '2',
+        turn: { seatKey: 2, player: bob, gate1: 2, gate2: 11, deadline: START_MS + 31_000 },
+      }),
+      events: [startedRound({ lt: 10, roundId: 1, player: alice, gate1: 3, gate2: 9 }), { ...startedRound({ lt: 11, roundId: 2, player: bob, gate1: 2, gate2: 11 }), hash: '00' }],
+    }),
+  );
+
+  await expect(page.getByTestId('row-card-result-Alice')).toHaveText('ok');
+  await expect(cardButton(page, 'Pass')).toBeEnabled();
+  expect(await pendingIds(page)).toEqual([]);
+});

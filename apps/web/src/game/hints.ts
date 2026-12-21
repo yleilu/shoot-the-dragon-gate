@@ -27,6 +27,13 @@ export const DISABLED_HINTS = {
 export const TIME_READOUT_HINT =
   'A message reaches the chain some seconds after the press. A Shoot or a Pass close to the turn deadline can get 1302 TurnExpired.';
 
+/**
+ * The hint of the time readout of a predicted turn (demo.md *Predictions*, **Predicted turn**). `<kind>` is the kind of
+ * the last predicted message that ends a round.
+ */
+export const ESTIMATED_TIME_HINT =
+  'Estimated from the send time of the <kind> plus the turn time. The round start on the chain sets the turn deadline.';
+
 /** The hint of the turn time choice 5 s in testnet mode (demo.md *Open a table form*). */
 export const SHORT_TURN_TIME_HINT =
   '5 s is too short in testnet mode. A waiting screen on the on-turn card can leave the next player too little time to act.';

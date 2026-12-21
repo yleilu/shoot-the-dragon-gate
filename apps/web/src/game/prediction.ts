@@ -16,7 +16,8 @@ export type ShownTurn =
       readonly by: PredictedMessageView;
     };
 
-const KIND_NAMES: Readonly<Record<PredictedKind, string>> = { timeout: 'Timeout', pass: 'Pass', leave: 'Leave' };
+/** The name of each kind of predicted message, as the page shows it. */
+export const KIND_NAMES: Readonly<Record<PredictedKind, string>> = { timeout: 'Timeout', pass: 'Pass', leave: 'Leave' };
 
 /** The seats of the shown copy. */
 export const shownSeats = ({ seats, prediction }: TableView): readonly SeatView[] => (prediction === null ? seats : prediction.seats);

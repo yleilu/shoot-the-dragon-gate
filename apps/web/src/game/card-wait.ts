@@ -56,7 +56,7 @@ export const pendingNotice = (history: readonly HistoryEntry[], acked: number, a
  * the turn deadline (demo.md *Predictions*, **Predicted Timeout**). Else an expired turn gives `stuck` when the maintainer sends no
  * Timeout (state too low, or the state Timeout failing of the table), else `waiting`.
  *
- * @param turn - The turn on the chain, or `null`.
+ * @param turn - The confirmed turn that the card shows, or `null`: a predicted turn has no overlay.
  * @param chainTime - The chain time in Unix seconds.
  * @param maintainer - The maintainer status.
  * @param timeoutFailing - The state Timeout failing of the table, or `null`.

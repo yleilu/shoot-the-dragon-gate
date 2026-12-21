@@ -9,6 +9,7 @@ import { ReactionLines } from '@/components/ReactionLines';
 import { RoundArea } from '@/components/RoundArea';
 import { TestControls } from '@/components/TestControls';
 import { lagLine, pendingNotice, waitLabel } from '@/game/card-wait';
+import { isOffline } from '@/game/channel';
 import { turnCountdown } from '@/game/countdown';
 import { ERROR_TEXTS, FALLBACK_TEXT, fillSlots, refusedReaction } from '@/game/error-texts';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
@@ -75,7 +76,9 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   // The table channel of this render. The countdown and the Next step line both read it, so they agree on an offline table.
   const tableChannel = snapshot.tableChannels.get(address) ?? null;
   // The one countdown of this render: the row, the Next step line and the turn screen read it (demo.md **Turn countdown**).
-  const countdown = turnCountdown(table.turn, snapshot.chainTime, tableChannel !== null && !tableChannel.live);
+  const tableStale = isOffline(tableChannel);
+  const consoleStale = isOffline(snapshot.consoleChannel);
+  const countdown = turnCountdown(table.turn, snapshot.chainTime, tableStale);
   const seated = seatedPlayers(table, snapshot.players);
   const bench = snapshot.players.filter(({ name }) => !table.seats.some((seat) => seat.player === name));
   const rowKey = (player: string): string => pendingKey('row', address, player);
@@ -110,6 +113,8 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
           table={table}
           snapshot={snapshot}
           countdown={countdown}
+          tableStale={tableStale}
+          consoleStale={consoleStale}
           notice={notice}
           lag={lag}
           onAcknowledge={acknowledge}
@@ -140,6 +145,8 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       onAction={onAction}
       onRefuse={record}
       countdown={countdown}
+      tableStale={tableStale}
+      consoleStale={consoleStale}
       shownCardKey={shownCardKey}
     />
   );

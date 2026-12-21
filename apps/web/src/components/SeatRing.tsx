@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { PlayerView, ReadyTableView, SeatView, TableView } from '@/chain/types';
+import { StaleValue } from '@/components/StaleValue';
 import { formatDgs } from '@/game/format';
 import { cn } from '@/lib/utils';
 
@@ -55,9 +56,11 @@ interface SeatDetailProps {
   readonly table: TableView;
   readonly player: PlayerView | undefined;
   readonly below: boolean;
+  readonly tableStale: boolean;
+  readonly consoleStale: boolean;
 }
 
-const SeatDetail = ({ seat, place, table, player, below }: SeatDetailProps): React.JSX.Element => {
+const SeatDetail = ({ seat, place, table, player, below, tableStale, consoleStale }: SeatDetailProps): React.JSX.Element => {
   const balance = player === undefined ? 0n : (table.balances.get(player.address) ?? 0n);
 
   return (
@@ -75,7 +78,14 @@ const SeatDetail = ({ seat, place, table, player, below }: SeatDetailProps): Rea
       </span>
       <br />
       <span className="font-mono">
-        balance {formatDgs(balance)} · wallet {player === undefined ? '—' : formatDgs(player.dgs)}
+        balance{' '}
+        <StaleValue stale={tableStale}>
+          <span data-testid={`ring-balance-${seat.player}`}>{formatDgs(balance)}</span>
+        </StaleValue>{' '}
+        · wallet{' '}
+        <StaleValue stale={consoleStale}>
+          <span data-testid={`ring-wallet-${seat.player}`}>{player === undefined ? '—' : formatDgs(player.dgs)}</span>
+        </StaleValue>
       </span>
       <br />
       pot blind {seat.paid ? 'paid' : 'due'}
@@ -88,6 +98,10 @@ const SeatDetail = ({ seat, place, table, player, below }: SeatDetailProps): Rea
 interface SeatRingProps {
   readonly table: ReadyTableView;
   readonly players: readonly PlayerView[];
+  /** True while the table channel is offline, so the balances of the table can be old. */
+  readonly tableStale: boolean;
+  /** True while the console channel is offline, so the wallet balances can be old. */
+  readonly consoleStale: boolean;
 }
 
 /**
@@ -95,7 +109,7 @@ interface SeatRingProps {
  * the others clockwise in seat order. The detail card of a seat shows while the pointer is on the
  * seat. It uses React state and no timer, so it works with the paused clock of the browser tests.
  */
-export const SeatRing = ({ table, players }: SeatRingProps): React.JSX.Element => {
+export const SeatRing = ({ table, players, tableStale, consoleStale }: SeatRingProps): React.JSX.Element => {
   const [shown, setShown] = useState<string | null>(null);
   const { seats, turn, config } = table;
   const order = ringOrder(seats, turn === null ? null : turn.player);
@@ -162,6 +176,8 @@ export const SeatRing = ({ table, players }: SeatRingProps): React.JSX.Element =
                   table={table}
                   player={players.find(({ name }) => name === seat.player)}
                   below={below}
+                  tableStale={tableStale}
+                  consoleStale={consoleStale}
                 />
               ) : null}
             </div>

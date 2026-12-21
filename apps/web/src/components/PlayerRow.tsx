@@ -4,6 +4,7 @@ import { BalancePopover } from '@/components/BalancePopover';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
+import { StaleValue } from '@/components/StaleValue';
 import { rankOf } from '@/game/cards';
 import type { Countdown } from '@/game/countdown';
 import { formatDgs } from '@/game/format';
@@ -31,6 +32,10 @@ interface PlayerRowProps {
   readonly onRefuse: (reaction: RowReaction) => void;
   /** The turn countdown of the table, or `null` when no turn waits. Only the row on turn shows it. */
   readonly countdown: Countdown | null;
+  /** True while the table channel is offline: the balance of the table can be old. */
+  readonly tableStale: boolean;
+  /** True while the console channel is offline: the wallet balance can be old. */
+  readonly consoleStale: boolean;
   /** The key of the turn screen that the on-turn card shows, or `null` when it shows a waiting screen or none. */
   readonly shownCardKey: string | null;
 }
@@ -74,7 +79,7 @@ const SkipMark = ({ needed }: { readonly needed: bigint }): React.JSX.Element =>
  * The row of one player on a table page: the two balance popovers and the actions Join, Leave,
  * Shoot and Pass. Each action goes to the table, and the table checks it (principle 1).
  */
-export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, countdown, shownCardKey }: PlayerRowProps): React.JSX.Element => {
+export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, countdown, tableStale, consoleStale, shownCardKey }: PlayerRowProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const pending = useAtomValue(pendingAtom);
   // The result area also shows the reaction of an action of the on-turn card of this player (demo.md *Reactions*).
@@ -131,28 +136,32 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
       </div>
       <div className="flex shrink-0 items-start gap-3.5">
         <div className={CONTROL_BAND}>
-          <BalancePopover
-            testId={`wallet-balance-${name}`}
-            label="wallet"
-            balance={dgs}
-            action="Deposit"
-            reaction={popoverReaction('Deposit')}
-            hint={hint}
-            pending={isPending('Deposit')}
-            onSend={(amount) => run({ action: 'Deposit', amount }, () => chain.deposit(name, table.address, amount))}
-            onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Deposit' }, reaction: refused })}
-          />
-          <BalancePopover
-            testId={`table-balance-${name}`}
-            label="balance"
-            balance={balance}
-            action="Withdraw"
-            reaction={popoverReaction('Withdraw')}
-            hint={hint}
-            pending={isPending('Withdraw')}
-            onSend={(amount) => run({ action: 'Withdraw', amount }, () => chain.withdraw(name, table.address, amount))}
-            onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Withdraw' }, reaction: refused })}
-          />
+          <StaleValue stale={consoleStale}>
+            <BalancePopover
+              testId={`wallet-balance-${name}`}
+              label="wallet"
+              balance={dgs}
+              action="Deposit"
+              reaction={popoverReaction('Deposit')}
+              hint={hint}
+              pending={isPending('Deposit')}
+              onSend={(amount) => run({ action: 'Deposit', amount }, () => chain.deposit(name, table.address, amount))}
+              onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Deposit' }, reaction: refused })}
+            />
+          </StaleValue>
+          <StaleValue stale={tableStale}>
+            <BalancePopover
+              testId={`table-balance-${name}`}
+              label="balance"
+              balance={balance}
+              action="Withdraw"
+              reaction={popoverReaction('Withdraw')}
+              hint={hint}
+              pending={isPending('Withdraw')}
+              onSend={(amount) => run({ action: 'Withdraw', amount }, () => chain.withdraw(name, table.address, amount))}
+              onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Withdraw' }, reaction: refused })}
+            />
+          </StaleValue>
           <div className="flex gap-1.5">
             <PendingButton
               variant="outline"

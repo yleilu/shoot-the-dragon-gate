@@ -9,6 +9,7 @@ import { OutcomeTiles } from '@/components/OutcomeTiles';
 import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
 import { RemovalNotice } from '@/components/RemovalNotice';
+import { StaleValue } from '@/components/StaleValue';
 import { TimeoutOverlay } from '@/components/TimeoutOverlay';
 import { Button } from '@/components/ui/button';
 import { maxBet } from '@/game/bet';
@@ -33,6 +34,10 @@ interface OnTurnCardProps {
   readonly snapshot: ChainSnapshot;
   /** The turn countdown of the table, or `null` when no turn waits. */
   readonly countdown: Countdown | null;
+  /** True while the table channel is offline: the readouts of the table can be old. */
+  readonly tableStale: boolean;
+  /** True while the console channel is offline: the wallet balance can be old. */
+  readonly consoleStale: boolean;
 }
 
 /** Runs one action of the card and records its reaction. */
@@ -48,16 +53,26 @@ interface TurnBodyProps extends OnTurnCardProps {
   readonly covered: boolean;
 }
 
-const Readout = ({ label, testId, value }: { readonly label: string; readonly testId: string; readonly value: string }): React.JSX.Element => (
+interface ReadoutProps {
+  readonly label: string;
+  readonly testId: string;
+  readonly value: string;
+  /** True while the channel that gave the value is offline. */
+  readonly stale: boolean;
+}
+
+const Readout = ({ label, testId, value, stale }: ReadoutProps): React.JSX.Element => (
   <span>
     {label}{' '}
-    <span data-testid={testId} className="text-foreground">
-      {value}
-    </span>
+    <StaleValue stale={stale}>
+      <span data-testid={testId} className="text-foreground">
+        {value}
+      </span>
+    </StaleValue>
   </span>
 );
 
-const TurnBody = ({ table, snapshot, turn, countdown, reaction, onAct, covered }: TurnBodyProps): React.JSX.Element => {
+const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, reaction, onAct, covered }: TurnBodyProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const pending = useAtomValue(pendingAtom);
   const [{ bet, choice }, setInput] = useAtom(turnInputAtom(table.address));
@@ -92,9 +107,14 @@ const TurnBody = ({ table, snapshot, turn, countdown, reaction, onAct, covered }
       <div className="flex flex-auto flex-col gap-3.5 px-[18px] py-4">
         <div inert={covered} className="contents">
           <div className="flex justify-between font-mono text-xs text-muted-foreground">
-            <Readout label="Balance" testId="readout-balance" value={formatDgs(balance)} />
-            <Readout label="Pot" testId="readout-pot" value={formatDgs(pot)} />
-            <Readout label="Wallet" testId="readout-wallet" value={player === undefined ? '—' : formatDgs(player.dgs)} />
+            <Readout label="Balance" testId="readout-balance" value={formatDgs(balance)} stale={tableStale} />
+            <Readout label="Pot" testId="readout-pot" value={formatDgs(pot)} stale={tableStale} />
+            <Readout
+              label="Wallet"
+              testId="readout-wallet"
+              value={player === undefined ? '—' : formatDgs(player.dgs)}
+              stale={tableStale || consoleStale}
+            />
           </div>
           <BetControls
             blind={config.blind}
@@ -177,7 +197,7 @@ const LagBar = ({ lag, onSkipToNow }: { readonly lag: LagLine; readonly onSkipTo
  * Timeout and after a seat removal at a turn start, it waits for a click. A dim overlay covers it
  * while the turn is expired. The lag line at its top skips the waiting screens.
  */
-export const OnTurnCard = ({ table, snapshot, countdown, notice, lag, onAcknowledge, onSkipToNow }: OnTurnCardWaitProps): React.JSX.Element => {
+export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStale, notice, lag, onAcknowledge, onSkipToNow }: OnTurnCardWaitProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const trackPending = useSetAtom(trackPendingAtom);
   const press = useSetAtom(pressAtom);
@@ -226,6 +246,8 @@ export const OnTurnCard = ({ table, snapshot, countdown, notice, lag, onAcknowle
         snapshot={snapshot}
         turn={turn}
         countdown={countdown}
+        tableStale={tableStale}
+        consoleStale={consoleStale}
         reaction={reaction}
         onAct={act}
         covered={overlay !== 'none'}
@@ -261,6 +283,7 @@ export const OnTurnCard = ({ table, snapshot, countdown, notice, lag, onAcknowle
             seatRemoved={overlay === 'timedOut' && notice !== null && notice.kind === 'round' && notice.seatRemoved}
             roundId={notice !== null && notice.kind === 'round' ? notice.roundId : null}
             stuck={stuckText(snapshot.mode, snapshot.maintainer, table.timeoutFailing)}
+            stale={tableStale}
             onNext={acknowledge}
           />
         )}

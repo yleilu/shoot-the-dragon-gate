@@ -1,3 +1,4 @@
+import { StaleValue } from '@/components/StaleValue';
 import { WaitingHeader } from '@/components/WaitingHeader';
 import { Button } from '@/components/ui/button';
 import type { OverlayState } from '@/game/card-wait';
@@ -12,16 +13,22 @@ interface TimeoutOverlayProps {
   readonly roundId: bigint | null;
   /** The reason text of the Stuck state (`stuckText`). */
   readonly stuck: string;
+  /** True while the table channel is offline: the states Waiting and Stuck can be old. */
+  readonly stale: boolean;
   readonly onNext: () => void;
 }
 
-const Waiting = ({ player, children }: { readonly player: string; readonly children: React.ReactNode }): React.JSX.Element => (
+const Waiting = ({ player, stale, children }: { readonly player: string; readonly stale: boolean; readonly children: React.ReactNode }): React.JSX.Element => (
   <>
     <p className="font-semibold">
-      <span aria-hidden="true">⚠ </span>
-      {player}&apos;s turn is expired.
+      <StaleValue stale={stale}>
+        <span aria-hidden="true">⚠ </span>
+        {player}&apos;s turn is expired.
+      </StaleValue>
     </p>
-    <p className="text-[13px] text-muted-foreground">{children}</p>
+    <p className="text-[13px] text-muted-foreground">
+      <StaleValue stale={stale}>{children}</StaleValue>
+    </p>
   </>
 );
 
@@ -29,15 +36,15 @@ const Waiting = ({ player, children }: { readonly player: string; readonly child
  * The dim overlay over the on-turn card when the turn is expired (demo.md *On-turn card*,
  * **Timeout overlay**). Only the state "timed out" has a button. The button sends no message.
  */
-export const TimeoutOverlay = ({ state, player, seatRemoved, roundId, stuck, onNext }: TimeoutOverlayProps): React.JSX.Element => (
+export const TimeoutOverlay = ({ state, player, seatRemoved, roundId, stuck, stale, onNext }: TimeoutOverlayProps): React.JSX.Element => (
   <div
     data-testid="timeout-overlay"
     role="status"
     className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-background/85 px-8 text-center"
   >
-    {state === 'waiting' ? <Waiting player={player}>The console waits for the Timeout of the maintainer.</Waiting> : null}
+    {state === 'waiting' ? <Waiting player={player} stale={stale}>The console waits for the Timeout of the maintainer.</Waiting> : null}
     {state === 'stuck' ? (
-      <Waiting player={player}>{stuck}</Waiting>
+      <Waiting player={player} stale={stale}>{stuck}</Waiting>
     ) : null}
     {state === 'timedOut' ? (
       <>

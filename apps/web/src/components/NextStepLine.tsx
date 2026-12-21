@@ -2,6 +2,7 @@ import type { ChannelState, MaintainerStatus, Mode, ReadyTableView } from '@/cha
 import { timeoutSentence } from '@/game/card-wait';
 import { countdownText } from '@/game/countdown';
 import type { Countdown } from '@/game/countdown';
+import { StaleValue } from '@/components/StaleValue';
 import { formatClock } from '@/game/format';
 
 /** The inputs of the Next step line (demo.md *Round area*, item 1). */
@@ -116,6 +117,8 @@ export const NextStepLine = ({ step }: NextStepLineProps): React.JSX.Element => 
   const at = step.timer === null ? -1 : step.text.indexOf(step.timer);
   const before = step.timer === null || at < 0 ? step.text : step.text.slice(0, at);
   const after = step.timer === null || at < 0 ? '' : step.text.slice(at + step.timer.length);
+  // In rule 0 the time left is an upper limit, so the countdown shows in the muted color (demo.md **Turn countdown**).
+  const stale = step.rule === 0;
 
   return (
     <div className="flex items-center gap-2.5 rounded-md border bg-secondary px-3 py-2.5">
@@ -127,9 +130,11 @@ export const NextStepLine = ({ step }: NextStepLineProps): React.JSX.Element => 
       >
         {before}
         {step.timer === null || at < 0 ? null : (
-          <span role="timer" className="font-mono">
-            {step.timer}
-          </span>
+          <StaleValue stale={stale}>
+            <span role="timer" className="font-mono">
+              {step.timer}
+            </span>
+          </StaleValue>
         )}
         {after}
       </span>

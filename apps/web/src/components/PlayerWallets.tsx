@@ -1,7 +1,9 @@
 import { useAtomValue } from 'jotai';
 import { useState } from 'react';
 import type { ActionResult, PlayerView, TableView, TestControls } from '@/chain/types';
+import { StaleValue } from '@/components/StaleValue';
 import { Button } from '@/components/ui/button';
+import { isOffline } from '@/game/channel';
 import { formatDgs, formatTon } from '@/game/format';
 import { chainAtom, snapshotAtom } from '@/state/atoms';
 
@@ -48,9 +50,11 @@ interface WalletRowProps {
   readonly player: PlayerView;
   readonly tables: readonly TableView[];
   readonly testControls: TestControls | null;
+  /** True while the console channel is offline: the balances can be old. */
+  readonly stale: boolean;
 }
 
-const WalletRow = ({ player, tables, testControls }: WalletRowProps): React.JSX.Element => {
+const WalletRow = ({ player, tables, testControls, stale }: WalletRowProps): React.JSX.Element => {
   const { name, address, ton, dgs } = player;
 
   return (
@@ -71,10 +75,14 @@ const WalletRow = ({ player, tables, testControls }: WalletRowProps): React.JSX.
       <div className="flex-auto" />
       <div className="flex gap-4 font-mono text-[13px]">
         <span>
-          <span className="text-muted-foreground">TON</span> <span data-testid={`wallet-ton-${name}`}>{formatTon(ton, 2)}</span>
+          <span className="text-muted-foreground">TON</span> <StaleValue stale={stale}>
+            <span data-testid={`wallet-ton-${name}`}>{formatTon(ton, 2)}</span>
+          </StaleValue>
         </span>
         <span>
-          <span className="text-muted-foreground">wallet</span> <span data-testid={`wallet-dgs-${name}`}>{formatDgs(dgs)}</span>{' '}
+          <span className="text-muted-foreground">wallet</span> <StaleValue stale={stale}>
+            <span data-testid={`wallet-dgs-${name}`}>{formatDgs(dgs)}</span>
+          </StaleValue>{' '}
           DGS
         </span>
       </div>
@@ -86,7 +94,7 @@ const WalletRow = ({ player, tables, testControls }: WalletRowProps): React.JSX.
 /** The Player wallets area of the lobby page: the TON and the DGS of each player wallet, with the faucets. */
 export const PlayerWallets = (): React.JSX.Element => {
   const { testControls, testKeys } = useAtomValue(chainAtom);
-  const { players, tables } = useAtomValue(snapshotAtom);
+  const { players, tables, consoleChannel } = useAtomValue(snapshotAtom);
 
   return (
     <section aria-labelledby="wallets-heading" className="flex flex-col gap-2">
@@ -97,7 +105,7 @@ export const PlayerWallets = (): React.JSX.Element => {
         </span>
       </h2>
       {players.map((player) => (
-        <WalletRow key={player.name} player={player} tables={tables} testControls={testControls} />
+        <WalletRow key={player.name} player={player} tables={tables} testControls={testControls} stale={isOffline(consoleChannel)} />
       ))}
     </section>
   );

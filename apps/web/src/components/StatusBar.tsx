@@ -3,7 +3,9 @@ import { useState } from 'react';
 import type { ActionResult, ChannelState, TableView } from '@/chain/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { StaleValue } from '@/components/StaleValue';
 import { Separator } from '@/components/ui/separator';
+import { isOffline } from '@/game/channel';
 import { formatClock, formatTon, shortAddress } from '@/game/format';
 import { lastTimeoutText, timeoutStateText } from '@/game/timeout-status';
 import { chainAtom, snapshotAtom } from '@/state/atoms';
@@ -86,7 +88,7 @@ const ChannelItem = ({ testId, width, text, offline }: ChannelItemProps): React.
   </span>
 );
 
-const TimeoutStatus = ({ table }: { readonly table: TableView }): React.JSX.Element => {
+const TimeoutStatus = ({ table, stale }: { readonly table: TableView; readonly stale: boolean }): React.JSX.Element => {
   const { turn, lastTimeout } = table;
 
   return (
@@ -94,17 +96,21 @@ const TimeoutStatus = ({ table }: { readonly table: TableView }): React.JSX.Elem
       <Divider />
       <Label>Timeout</Label>
       <Badge className={`${CHIP} shrink-0`}>
-        <Bounded testId="timeout-state" width={TIMEOUT_DUE_WIDTH} text={timeoutStateText(turn)} reserve={false} />
+        <StaleValue stale={stale}>
+          <Bounded testId="timeout-state" width={TIMEOUT_DUE_WIDTH} text={timeoutStateText(turn)} reserve={false} />
+        </StaleValue>
       </Badge>
       <Label>last</Label>
       <Badge className={`${CHIP} shrink-0`}>
-        <Bounded
-          testId="last-timeout"
-          width={LAST_TIMEOUT_WIDTH}
-          reserve={false}
-          text={lastTimeoutText(lastTimeout)}
-          roundId={lastTimeout === null ? '' : lastTimeout.roundId.toString()}
-        />
+        <StaleValue stale={stale}>
+          <Bounded
+            testId="last-timeout"
+            width={LAST_TIMEOUT_WIDTH}
+            reserve={false}
+            text={lastTimeoutText(lastTimeout)}
+            roundId={lastTimeout === null ? '' : lastTimeout.roundId.toString()}
+          />
+        </StaleValue>
       </Badge>
     </>
   );
@@ -126,6 +132,7 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
   // On a table page, the state Timeout failing of the table takes the place of each other state (demo.md *Maintainer status*).
   const failing = tableView === undefined ? null : tableView.timeoutFailing;
   // The states ok and connecting are neutral. Each other state shows the mark ⚠.
+  const consoleStale = isOffline(consoleChannel);
   const warning = failing !== null || (state !== 'ok' && state !== 'connecting');
 
   return (
@@ -140,7 +147,7 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
       <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={`offset +${timeOffset} s`}>
         offset +<span data-testid="time-offset">{timeOffset}</span> s
       </span>
-      {tableView === undefined ? null : <TimeoutStatus table={tableView} />}
+      {tableView === undefined ? null : <TimeoutStatus table={tableView} stale={isOffline(tableChannel)} />}
       {consoleChannel === null ? null : (
         <ChannelItem
           testId="console-channel"
@@ -164,7 +171,9 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
         {shortAddress(address)}
       </span>
       <span className="shrink-0 font-mono">
-        <Bounded testId="maintainer-ton" width={TON_WIDTH} text={formatTon(ton, 3)} className="text-right" /> TON
+        <StaleValue stale={consoleStale}>
+          <Bounded testId="maintainer-ton" width={TON_WIDTH} text={formatTon(ton, 3)} className="text-right" /> TON
+        </StaleValue>
       </span>
       <Badge className={`${CHIP} shrink-0 ${warning ? 'text-foreground' : ''}`}>
         {warning ? <span aria-hidden="true">⚠</span> : null}
@@ -172,14 +181,18 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
           <span data-testid="maintainer-state">{state}</span>
         ) : (
           <>
-            <span data-testid="maintainer-state">Timeout failing</span>
-            <Bounded testId="maintainer-exit-code" width={EXIT_CODE_WIDTH} text={String(failing.exitCode)} />
+            <StaleValue stale={isOffline(tableChannel)}>
+              <span data-testid="maintainer-state">Timeout failing</span>
+              <Bounded testId="maintainer-exit-code" width={EXIT_CODE_WIDTH} text={String(failing.exitCode)} />
+            </StaleValue>
           </>
         )}
       </Badge>
       <span className="shrink-0 text-xs text-muted-foreground">
-        <Bounded testId="maintainer-sent" width={COUNT_WIDTH} text={String(timeoutsSent)} className="text-right" /> Timeouts
-        sent
+        <StaleValue stale={consoleStale}>
+          <Bounded testId="maintainer-sent" width={COUNT_WIDTH} text={String(timeoutsSent)} className="text-right" /> Timeouts
+          sent
+        </StaleValue>
       </span>
       {testControls === null ? null : (
         <>

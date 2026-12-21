@@ -1,6 +1,8 @@
 import { useAtomValue, useSetAtom } from 'jotai';
 import type { TableView } from '@/chain/types';
+import { StaleValue } from '@/components/StaleValue';
 import { Button } from '@/components/ui/button';
+import { isOffline } from '@/game/channel';
 import { formatDgs } from '@/game/format';
 import { routeAtom, snapshotAtom } from '@/state/atoms';
 
@@ -18,7 +20,7 @@ const tableState = ({ ready, turn }: TableView): string => {
   return turn === null ? 'no turn' : `${turn.player} on turn`;
 };
 
-const TableRow = ({ table }: { readonly table: TableView }): React.JSX.Element => {
+const TableRow = ({ table, stale }: { readonly table: TableView; readonly stale: boolean }): React.JSX.Element => {
   const setRoute = useSetAtom(routeAtom);
   const { address, label, config, seats, pot, turn } = table;
   const open = (): void => setRoute({ page: 'table', table: address });
@@ -31,23 +33,43 @@ const TableRow = ({ table }: { readonly table: TableView }): React.JSX.Element =
       </td>
       {config === null ? (
         <>
-          <td className={NUMBER}>{NOT_READY_CELL}</td>
-          <td className={`${CELL} font-mono`}>{NOT_READY_CELL}</td>
-          <td className={NUMBER}>{NOT_READY_CELL}</td>
-          <td className={NUMBER}>{NOT_READY_CELL}</td>
+          <td className={NUMBER}>
+            <StaleValue stale={stale}>{NOT_READY_CELL}</StaleValue>
+          </td>
+          <td className={`${CELL} font-mono`}>
+            <StaleValue stale={stale}>{NOT_READY_CELL}</StaleValue>
+          </td>
+          <td className={NUMBER}>
+            <StaleValue stale={stale}>{NOT_READY_CELL}</StaleValue>
+          </td>
+          <td className={NUMBER}>
+            <StaleValue stale={stale}>{NOT_READY_CELL}</StaleValue>
+          </td>
         </>
       ) : (
         <>
-          <td className={NUMBER}>{formatDgs(config.blind)}</td>
-          <td className={`${CELL} font-mono`}>
-            {seats.length} / {config.maxSeats} <span className="text-muted-foreground">· min {config.minPlayers}</span>
+          <td className={NUMBER}>
+            <StaleValue stale={stale}>{formatDgs(config.blind)}</StaleValue>
           </td>
-          <td className={NUMBER}>{config.turnTime} s</td>
-          <td className={NUMBER}>{config.deckCount}</td>
+          <td className={`${CELL} font-mono`}>
+            <StaleValue stale={stale}>
+              {seats.length} / {config.maxSeats} <span className="text-muted-foreground">· min {config.minPlayers}</span>
+            </StaleValue>
+          </td>
+          <td className={NUMBER}>
+            <StaleValue stale={stale}>{config.turnTime} s</StaleValue>
+          </td>
+          <td className={NUMBER}>
+            <StaleValue stale={stale}>{config.deckCount}</StaleValue>
+          </td>
         </>
       )}
-      <td className={NUMBER}>{formatDgs(pot)}</td>
-      <td data-testid={`table-state-${address}`} className={`${CELL} ${turn === null ? 'text-muted-foreground' : ''}`}>{tableState(table)}</td>
+      <td className={NUMBER}>
+        <StaleValue stale={stale}>{formatDgs(pot)}</StaleValue>
+      </td>
+      <td data-testid={`table-state-${address}`} className={`${CELL} ${turn === null ? 'text-muted-foreground' : ''}`}>
+        <StaleValue stale={stale}>{tableState(table)}</StaleValue>
+      </td>
       <td className={`${CELL} text-right`}>
         <Button
           variant="outline"
@@ -66,7 +88,7 @@ const TableRow = ({ table }: { readonly table: TableView }): React.JSX.Element =
 
 /** The Tables area of the lobby page: each table in the order of the snapshot, the test table first. */
 export const TablesList = (): React.JSX.Element => {
-  const { tables } = useAtomValue(snapshotAtom);
+  const { tables, consoleChannel } = useAtomValue(snapshotAtom);
 
   return (
     <section aria-labelledby="tables-heading" className="flex flex-col gap-3">
@@ -97,7 +119,7 @@ export const TablesList = (): React.JSX.Element => {
           </thead>
           <tbody>
             {tables.map((table) => (
-              <TableRow key={table.address} table={table} />
+              <TableRow key={table.address} table={table} stale={isOffline(consoleChannel)} />
             ))}
           </tbody>
         </table>

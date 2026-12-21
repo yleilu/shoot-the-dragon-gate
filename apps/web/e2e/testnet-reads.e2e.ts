@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import type { ConsoleMessage } from '@stdg/backend-api';
+import type { ConsoleMessage, TableEventMessage } from '@stdg/backend-api';
 import { TABLE_A, TABLE_B, consoleMessage, stateMessage, tableState } from '../src/chain/testnet/fake-messages';
 import { START_TIME, tick } from './support/console';
 import { CLIENT_VERSION, installFakeBackend, openTestnetConsole } from './support/fake-backend';
@@ -355,11 +355,12 @@ test('versioning#3 a table WebSocket that sends a notReady state and closes with
 });
 
 /** A state message of TABLE_A with Alice on turn: the first hello address, a turn deadline 30 s after the start. */
-const aliceOnTurn = (addresses: readonly string[], blockTime: number): ReturnType<typeof stateMessage> => {
+const aliceOnTurn = (addresses: readonly string[], blockTime: number, events: readonly TableEventMessage[] = []): ReturnType<typeof stateMessage> => {
   const [alice = '', bob = ''] = addresses;
 
   return stateMessage({
     blockTime,
+    events,
     table: tableState({
       seats: [
         { seatKey: 1, player: alice, paid: true, pendingSkip: false, timeoutCount: 0 },
@@ -439,4 +440,136 @@ test('demo#6 console channel drop and reconnect: the item shows the drop on the 
   await tick(page, 10);
 
   await expect(statusBar(page).getByTestId('console-channel')).toHaveText('backend live');
+});
+
+/** The marks of old values (demo.md *Status bar*, **Old values**) around `value` or inside it. A table cell holds its mark inside. */
+const staleMark = (value: Locator): Locator => value.locator('xpath=(ancestor-or-self::*|descendant::*)[@data-stale="true"]');
+
+const expectStale = async (value: Locator, stale: boolean): Promise<void> => {
+  if (stale) {
+    await expect(staleMark(value).first()).toBeAttached();
+  } else {
+    await expect(staleMark(value)).toHaveCount(0);
+  }
+};
+
+test('demo#6 old table values are muted while the table channel is offline, and the next state message returns them to the normal color', async ({
+  page,
+}) => {
+  const backend = await installFakeBackend(page, {
+    console: (addresses) => [consoleWithWallets(addresses)],
+    tables: { [TABLE_A]: { states: [stateMessage()], reopen: { states: [] } }, [TABLE_B]: { states: [stateMessage()] } },
+  });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+  backend.sendState(TABLE_A, aliceOnTurn(backend.addresses(), START_MS));
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+  const values = (): Locator[] => [
+    page.getByTestId('readout-balance'),
+    page.getByTestId('readout-pot'),
+    page.getByTestId('readout-wallet'),
+    page.getByTestId('readout-deadline'),
+    page.getByTestId('pot-size'),
+    page.getByTestId('table-balance-Alice'),
+    page.getByTestId('ring-balance-Alice'),
+    statusBar(page).getByTestId('timeout-state'),
+    statusBar(page).getByTestId('last-timeout'),
+    page.getByTestId('turn-label').getByRole('timer'),
+  ];
+  await page.getByTestId('ring-seat-Alice').hover();
+  for (const value of values()) {
+    await expectStale(value, false);
+  }
+
+  await backend.closeTable(TABLE_A, 1006);
+
+  await expect(statusBar(page).getByTestId('table-channel')).toContainText('table offline');
+  for (const value of values()) {
+    await expectStale(value, true);
+  }
+  await expect(page.getByTestId('turn-label').getByRole('timer')).toHaveText('≤ 30 s left');
+  await expectStale(page.getByTestId('wallet-balance-Alice'), false);
+  await expectStale(statusBar(page).getByTestId('maintainer-ton'), false);
+
+  await tick(page, 31);
+  const overlay = page.getByTestId('timeout-overlay');
+  await expect(overlay).toContainText('The console waits for the Timeout of the maintainer.');
+  await expectStale(overlay.getByText("turn is expired."), true);
+  await expectStale(overlay.getByText('The console waits for the Timeout of the maintainer.'), true);
+
+  backend.sendState(TABLE_A, aliceOnTurn(backend.addresses(), START_MS + 31_000));
+
+  await expect(statusBar(page).getByTestId('table-channel')).toHaveText('table live');
+  await expect(overlay).toBeVisible();
+  await expectStale(overlay.getByText("turn is expired."), false);
+  await expectStale(page.getByTestId('pot-size'), false);
+  await expectStale(statusBar(page).getByTestId('timeout-state'), false);
+});
+
+test('demo#6 old console values are muted while the console channel is offline, and the next console message returns them to the normal color', async ({
+  page,
+}) => {
+  const backend = await installFakeBackend(page, {
+    console: (addresses) => [consoleWithWallets(addresses)],
+    tables: READY_TABLES,
+  });
+  await openTestnetConsole(page);
+  const row = page.getByTestId(`table-row-${TABLE_A}`);
+  const lobbyValues = (): Locator[] => [
+    page.getByTestId('wallet-ton-Alice'),
+    page.getByTestId('wallet-dgs-Alice'),
+    statusBar(page).getByTestId('maintainer-ton'),
+    statusBar(page).getByTestId('maintainer-sent'),
+    ...[2, 3, 4, 5, 6, 7].map((column) => row.locator('td').nth(column)),
+  ];
+  for (const value of lobbyValues()) {
+    await expectStale(value, false);
+  }
+
+  await backend.closeConsole(1006);
+
+  await expect(statusBar(page).getByTestId('console-channel')).toContainText('backend offline');
+  for (const value of lobbyValues()) {
+    await expectStale(value, true);
+  }
+  await expectStale(statusBar(page).getByTestId('maintainer-state'), false);
+  await gotoTable(page, TABLE_A);
+  await expectStale(page.getByTestId('wallet-balance-Alice'), true);
+  await expectStale(page.getByTestId('table-balance-Alice'), false);
+  await expectStale(page.getByTestId('pot-size'), false);
+
+  await tick(page, 10);
+
+  await expect(statusBar(page).getByTestId('console-channel')).toHaveText('backend live');
+  await expectStale(page.getByTestId('wallet-balance-Alice'), false);
+  await expectStale(statusBar(page).getByTestId('maintainer-ton'), false);
+});
+
+test('demo#6 both channels drop while a waiting screen shows: the Next step line shows the drop text and then the rule 1 text with "≤ <s> s left", and both status items show offline', async ({
+  page,
+}) => {
+  const backend = await installFakeBackend(page, {
+    console: (addresses) => [consoleWithWallets(addresses)],
+    tables: { [TABLE_A]: { states: [stateMessage()], reopen: { states: [] } }, [TABLE_B]: { states: [stateMessage()] } },
+  });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+  await expect(playerRow(page, 'Alice')).toBeVisible();
+  const [, bob = ''] = backend.addresses();
+  backend.sendState(TABLE_A, aliceOnTurn(backend.addresses(), START_MS, [shortTurnRemoval(10, bob)]));
+  await expect(page.getByTestId('removal-screen')).toBeVisible();
+  const line = page.getByTestId('next-step');
+  await expect(line).toContainText("Alice's turn runs · 30 s left.");
+
+  await backend.closeTable(TABLE_A, 1006);
+  await backend.closeConsole(1006);
+
+  await expect(line).toHaveText(
+    /^⚠ The table connection dropped at 12:00:00\. The console connects again\. The turn, the time left, the balances and the Timeout state can be old\. Alice's turn runs · ≤ 30 s left\. /,
+  );
+  await expect(line.getByRole('timer')).toHaveText('≤ 30 s left');
+  await expectStale(line.getByRole('timer'), true);
+  await expect(statusBar(page).getByTestId('table-channel')).toContainText('table offline');
+  await expect(statusBar(page).getByTestId('console-channel')).toContainText('backend offline');
+  await expect(page.getByTestId('removal-screen')).toBeVisible();
 });

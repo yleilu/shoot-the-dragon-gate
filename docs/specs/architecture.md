@@ -27,6 +27,17 @@ This spec sets how the system splits the work between the contracts, the backend
 2. The maintainer must be one authenticated address that the operator controls. The backend uses it, and it pays the gas of each Timeout.
 3. When the backend stops, the game may pause. A pause must never change a balance or a game result. The README must state this risk under `## Known risks`.
 4. Clients (the backend and a later web page) must read the game state from the events and the getters of the contracts.
+5. *(proposed)* The backend must send a prediction to the browsers of the table when it sends a Timeout. It must also send one when it relays a Pass of the player on turn or a Leave of a seated player. The backend must not wait for the chain to confirm the message. This applies to each Timeout, not only to the second Timeout in a row.
+6. *(proposed)* A prediction must hold only values that the table copy of the backend gives before the draw: the round end, the timeout count, a seat removal, the pot check, the next player, a short-turn skip or removal, the blind charge and a turn of none. A prediction must never hold gate cards, a hit card, an outcome of a draw, a turn deadline or a new round id.
+7. *(proposed)* The backend must not predict a Join. A relayed Join makes no prediction of its own.
+8. *(proposed)* The backend must never predict a Shoot: no hit card, no outcome, no money change and no turn pass.
+9. *(proposed)* A prediction must use the same table rules as the contract, on the same input, and must give the same output. So a prediction differs from the chain only when its message fails, or when a different message changes the input first.
+10. *(proposed)* The backend must fold each relayed Leave and each relayed Join into the current prediction at once. So the predicted next player follows the seat order.
+11. *(proposed)* The backend must remove a prediction in three cases: the chain confirms its message, the message fails, or the confirmed state shows that the message cannot apply. Each state message must give each removed prediction with its outcome and the reason of a rollback. So each browser of the table reverts the same prediction for the same reason.
+12. *(proposed)* Predictions must apply only in testnet mode and in the local demo of `demo.md`. Simulated mode makes no prediction.
+
+### Mandated mechanism
+- **MM1.** *(proposed)* The backend computes each prediction with one implementation of the turn pass, the seat removal and the pot check. A differential test on the sandbox compares each prediction with the result of the contract, in the same way as `apps/web/src/chain/simulated/table-fold-differential.test.ts` — serves intent 9.
 
 ## Design
 
@@ -59,6 +70,11 @@ This spec sets how the system splits the work between the contracts, the backend
 - **Failed Timeout:** a Timeout that reached the table, whose transaction in the table failed with an exit code. It changed nothing (principle 6).
 - **Refused transaction:** a transaction of a table that failed with an exit code, whose sender is not the maintainer wallet and not GameLobby. The backend cannot tell a player wallet from a different sender. So a failed message from a different contract, for example a jetton wallet, is also a refused transaction. Also, the relay sends messages for a table. A failed transaction on the trace of such a message is also a refused transaction of the table (see *Chain reads*, time 2). An example is a jetton wallet of a player that refuses a Deposit with 47 before the table gets a message. It changed nothing (principle 6).
 - **Recent events:** the last 50 events of a table that its table object folded (see *State message*).
+- **Confirmed copy:** the copy of the table state that the table object folds from the events of the chain (see *Table object*).
+- **Predicted message:** a Timeout that the backend sent, or a Pass or a Leave that the relay sent. The table object did not find its transaction of the table yet (see *Predictions*).
+- **Prediction:** the predicted copy and the list of predicted messages that the table object sends next to the confirmed copy (see *Predictions*).
+- **Predicted copy:** the confirmed copy after the table object applies each predicted message to it, up to the draw.
+- **Removed prediction:** a predicted message that the table object removed, with its outcome, confirmed or rolled back, and the reason of a rollback (see *Predictions*).
 
 ### Components
 
@@ -69,7 +85,7 @@ Serves intents 1, 2 and 4.
 | GameLobby | Deploys GameTable contracts (see `contracts/lobby.md`). | Holds a player jetton. |
 | GameTable | Keeps the seats, the balances, the pot and the turn. Runs every check of every message. Decides every game result and every balance change. Checks the time and keeps the timeout count of each Timeout. | Trusts a value that a message gives for a result, a balance or a seat list. |
 | Table jetton | Moves jettons between wallets for a deposit and a withdraw (see `contracts/jetton.md`). | Moves money inside a table. |
-| Backend | Reads the state of each table. Sends a Timeout from the maintainer address when the turn time of a table expires, also for an out-of-date table (see `versioning.md`). Pays the gas of each Timeout. Sends the state of a table to the browsers. Relays each signed message of a test player wallet of the console to the chain (see *Player message relay*). Sends the lobby data, the wallet data and the maintainer status to the testnet console (see *Console object*). For an out-of-date table, it stops each service other than the Timeout. | Decides a game result or a balance. Holds the key of a player. Signs or changes a message of a player. |
+| Backend | Reads the state of each table. Sends a Timeout from the maintainer address when the turn time of a table expires, also for an out-of-date table (see `versioning.md`). Pays the gas of each Timeout. Sends the state of a table to the browsers. Relays each signed message of a test player wallet of the console to the chain (see *Player message relay*). Sends the lobby data, the wallet data and the maintainer status to the testnet console (see *Console object*). For an out-of-date table, it stops each service other than the Timeout. Sends a prediction of each Timeout, each relayed Pass and each relayed Leave to the browsers (see *Predictions*). | Decides a game result or a balance. Holds the key of a player. Signs or changes a message of a player. Puts a predicted value in the confirmed copy. |
 | Later web page | Reads the state of each table. Lets a player sign and send the messages of that player. | Decides a game result or a balance. |
 
 The contracts own each rule. The backend and the web page own no rule.
@@ -132,6 +148,8 @@ Serves intent 4.
 Each client reads the game state only from the events and the getters of the contracts. `contracts/table.md` sets each event and each getter.
 
 A client can keep a copy of the state, for example in a database. The contracts stay the source of the state. When a copy and the contract state differ, the contract state is correct.
+
+A prediction is not a copy of the state. The confirmed copy never holds a predicted value. A prediction decides nothing, and the confirmed state always replaces it (see *Predictions*).
 
 ### Backend platform
 
@@ -344,7 +362,7 @@ The browser shows the countdown from the on-chain turn deadline. With each state
 
 ### State message
 
-Serves intents 2 and 4, and `demo.md` intents 3, 6, 7 and 8.
+Serves intents 2, 4, 5 and 11, and `demo.md` intents 3, 6, 7 and 8.
 
 Each state message holds these values:
 
@@ -356,6 +374,8 @@ Each state message holds these values:
 - The recent events of the table: the last 50 events, in the order of their `lt`. An older event drops from the list. Each event holds the hash of the message of its transaction. For a message that the relay sent, the hash is the hash that the relay returned (*Chain reads*, time 2). The console reads the round history of the table page from the events in testnet mode (`demo.md`, *Round area*, intent 7). It also matches an event to the action that sent it by this hash (`demo.md`, *Reactions*).
 - The refused transactions of the table (see *Terms*): the last 10, in the order in which the backend finds them. An `lt` of a jetton wallet and an `lt` of the table do not compare, so this list does not use the `lt` order. An older refused transaction drops from the list. Each one holds its sender, its exit code and the hash of its message. For a message that the relay sent, the hash is the hash that the relay returned. The table object finds the transaction of the table, or a different failed transaction, in the trace of that message (*Chain reads*, time 2). For a failed transaction before the table, the sender is the player wallet of the relayed message. The exit code is the exit code of the failed transaction. The console matches a refused transaction to the action that sent it by this hash (`demo.md`, *Reactions*).
 - The maintainer field.
+- The prediction field: the prediction, or null when no predicted message waits. The prediction field is a separate field next to the copy of the table state. It never changes a value of that copy (see *Predictions*).
+- The removed predictions: the last 10, in the order in which the table object removed them. An older removed prediction drops from the list.
 
 The maintainer field holds only the values of this table:
 
@@ -363,6 +383,59 @@ The maintainer field holds only the values of this table:
 - The state Timeout failing, after 3 failed Timeouts for the current round id of this table (see *Timeout scheduling*), with the exit code of the last failed Timeout. When the table object did not stop its Timeouts, the field holds no state.
 
 The maintainer field holds no address, no TON balance, no other state and no Timeout count of the maintainer wallet. The console message gives these values (see *Console object*). So the table object reads no value of the maintainer wallet for its state messages.
+
+### Predictions
+
+Serves intents 1, 4, 5, 6, 7, 8, 9, 10, 11 and 12, and principles 1 and 6.
+
+The chain confirms a Timeout, a Pass or a Leave some seconds after the backend sends it. The effect of these messages up to the draw comes only from values of the confirmed copy (`gameplay/round.md`, *Timeout* and *Pass*, and `gameplay/table-flow.md`, *Turn start*). So the table object can compute that effect at send time. The contract stays the only authority (principle 1). The contract still owns each rule, and the backend applies a copy of the rules. A prediction needs no change to a contract.
+
+**Predicted messages.** The table object keeps a list of predicted messages, in the order of their send. Each predicted message holds these values:
+
+- The kind: Timeout, Pass or Leave.
+- The hash of the message. For a Timeout, the hash of the message of the maintainer wallet. For a Pass or a Leave, the hash that the relay returned.
+- The round id of the confirmed copy at send time.
+- The player of the message. For a Timeout, the player on turn.
+- The send time.
+
+The table object adds a predicted message at these times only:
+
+1. **Timeout:** when the wallet object sends a Timeout for the table (*Timeout scheduling*, step 4). This applies to each Timeout, the first and the second in a row.
+2. **Pass:** when the relay sends a Pass of the player on turn of the predicted copy (*Player message relay*, step 4).
+3. **Leave:** when the relay sends a Leave of a player who has a seat in the predicted copy.
+
+The relay adds a Pass or a Leave only after its send of step 4 succeeds. A relay refusal adds nothing. A relayed Join, a relayed Shoot, a Deposit and a Withdraw add no predicted message. A second send of a Timeout for the same round id adds no second predicted message. The predicted message of that round id keeps its values and takes the hash of the new message.
+
+**Predicted copy.** The table object computes the predicted copy from the confirmed copy. It applies each predicted message in the list, in order, with the rules of the contract up to the draw:
+
+- **Timeout:** the steps of `gameplay/round.md`, *Timeout*: the round ends, the timeout count of the player increases by 1, and a count of 2 removes the seat. Then the pot check of `gameplay/table-flow.md`, *Pot life*, and the turn start of `gameplay/table-flow.md`, *Turn start*, up to the draw.
+- **Pass:** the steps of `gameplay/round.md`, *Pass*: the round ends, and the timeout count of the player becomes 0. Then the same pot check and turn start as a Timeout.
+- **Leave:** the seat removal of `gameplay/table-flow.md`, *Leave*. For a player on turn, the round also ends, and the same pot check and turn start as a Timeout follow.
+
+The turn start up to the draw gives the next player, each short-turn skip or removal, the blind charge, or a turn of none when too few seats stay. The predicted copy holds the seats, the balances, the pot and the player on turn. It holds no gate cards, no hit card, no outcome of a draw, no turn deadline and no new round id. Its turn deadline and its gate cards are null. Its round id is the round id of the confirmed copy.
+
+**Relayed Leave and Join.** The relay can send a Leave or a Join while the list holds a predicted message. Then the table object computes the predicted copy again at once. A relayed Join adds a seat at the end of the seat order of the predicted copy. The seat has the next seat key (`gameplay/table-flow.md`, *Seats*). The Join makes no predicted message, and it never starts a turn in the predicted copy on its own. A relayed Leave adds its predicted message. So the predicted next player follows the seat order. For example, a Leave of the next player moves the predicted turn to the player after it. The relay search of a relayed Join can end with no transaction of the table, or with a refused transaction. Then the table object removes the seat of that Join from the predicted copy.
+
+**Send.** Each time the list or the predicted copy changes, the table object sends a state message to each browser of the table at once. It does not wait for its next read. The prediction field holds the predicted copy and the list of predicted messages. With an empty list, the prediction field is null.
+
+**Removal.** The table object removes a predicted message from the list in each of these cases. Each removal adds one removed prediction with the hash, the kind, the round id, the player, the outcome and the reason of a rollback:
+
+| Case | Outcome | Reason |
+|---|---|---|
+| The table object finds the successful transaction of the message. The confirmed copy after it equals the predicted values of the message | confirmed | none |
+| The table object finds the successful transaction of the message. The confirmed copy after it differs from the predicted values of the message. For example, a Join reached the chain first and changed the next player | rolled back | `differs` |
+| The table object finds a failed Timeout or a refused transaction for the message | rolled back | `exitCode`, with the exit code of the failed transaction |
+| The round id of the confirmed copy changes with no `RoundEnded` event of the message. For example, the player sent a Shoot first | rolled back | `roundChanged` |
+| A Timeout: the re-check time passes with no transaction of the table. The table object does not sign the Timeout again (*In-flight marker*, step 4). A Pass or a Leave: the relay search ends with no transaction of the table (*Chain reads*, time 2) | rolled back | `messageExpired` |
+| A Timeout: the table object stops its Timeouts for the round id (*Timeout scheduling*, **Failed Timeouts**) | rolled back | `timeoutFailing` |
+
+The predicted values of a message are the values of the predicted copy that the message changed. These are the round end, the timeout count, a seat removal and the pot. They are also the next player, each short-turn skip or removal and each blind charge. When the table object signs a Timeout again after a lost message (*In-flight marker*, step 5), it keeps the predicted message. After each removal, the table object computes the predicted copy again from the confirmed copy and the predicted messages that stay.
+
+The backend decides the outcome of each predicted message, and each browser of the table reads it from the removed predictions. So each browser of the table reverts the same prediction for the same reason. Only the backend computes a prediction. No client computes a prediction of its own.
+
+**Modes.** The table object makes predictions in testnet mode and in the local demo of `demo.md` (*Local run*). Simulated mode has no backend, and the sandbox applies each message in the same step. So simulated mode makes no prediction.
+
+**One implementation.** The confirmed fold of `apps/backend/src/table-fold.ts` and the predicted copy use one implementation of the turn pass, the seat removal and the pot check (MM1). A differential test on the sandbox plays messages on the contract. It compares each prediction with the result of the contract, in the same way as `apps/web/src/chain/simulated/table-fold-differential.test.ts`.
 
 ### Player message relay
 
@@ -534,3 +607,20 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test sets the address of GameLobby and the address of the jetton master in the environment of the backend. Each console message holds both addresses in the raw form. (intent 4)
 - [ ] A backend test folds a `TableDeployBounced` whose trace never holds the failed transaction of the table. Before 60 s by the fake block time and before 12 lookups, the console message holds no result for that open. After that, the open result holds the bounce with a null exit code. (intent 4)
 - [ ] A backend test reads the addresses of each state message and each console message. Each address has the raw form `0:<hex>`. (intent 4)
+- [ ] A backend test with a fake clock sends the first Timeout of a player. Before the fake TON HTTP API applies it, the table object sends a state message. Its prediction field holds the round end, a timeout count of 1 and the next player. The copy of the table state in the same message still holds the old player on turn and a timeout count of 0. (intents 4, 5 and 6)
+- [ ] A backend test sends the second Timeout in a row of a player. The prediction field holds the removal of the seat of that player and the next player. (intents 5 and 6)
+- [ ] A backend test reads each prediction field of the tests of this list. No prediction field holds gate cards, a hit card, an outcome, a turn deadline or a new round id. (intent 6)
+- [ ] A backend test relays a Pass of the player on turn. The next state message holds a prediction with the round end, a timeout count of 0 for that player and the next player. (intents 5 and 6)
+- [ ] A backend test relays a Leave of a seated player who is not on turn. The next state message holds a prediction with the removal of that seat and no turn change. A Leave of the player on turn also gives the round end and the next player. (intents 5 and 6)
+- [ ] A backend test relays a Join and a Shoot with no predicted message in the list. The next state message holds a null prediction field. (intents 7 and 8)
+- [ ] A backend test sends a Timeout of a player on the last seat, then relays a Join. The next state message holds a prediction whose next player is the new seat. A relayed Leave of the predicted next player moves the predicted turn to the player after it. (intent 10)
+- [ ] A backend test lets the fake TON HTTP API apply a predicted Timeout with success. The next state message holds a null prediction field and a removed prediction with the outcome confirmed. (intent 11)
+- [ ] A backend test lets the fake TON HTTP API apply a Join before a predicted Timeout, so that the next player on the chain differs. The removed prediction has the outcome rolled back and the reason `differs`. (intent 11)
+- [ ] A backend test lets the fake TON HTTP API apply a predicted Timeout as a failed Timeout with exit code 1100. The removed prediction has the outcome rolled back, the reason `exitCode` and the exit code 1100. A relayed Pass that the table refuses with 1302 gives the same result with 1302. (intent 11)
+- [ ] A backend test applies a Shoot of the player on turn before a predicted Timeout. The round id changes with no `RoundEnded` event of the Timeout. The removed prediction has the reason `roundChanged`. (intent 11)
+- [ ] A backend test sends a Timeout. The fake TON HTTP API advances the seqno of the maintainer wallet and shows no transaction of the table. After the re-check time, the removed prediction has the reason `messageExpired`. (intent 11)
+- [ ] A backend test lets the fake TON HTTP API drop a predicted Timeout. After the re-check time, the table object signs the Timeout again. The prediction field still holds the predicted message, with the hash of the new message, and no removed prediction exists for it. (intent 11)
+- [ ] A backend test lets the fake TON HTTP API fail 3 Timeouts of one round id. After the third failed Timeout, the removed prediction has the reason `timeoutFailing`. (intent 11)
+- [ ] A backend test opens two browsers on one table and rolls back one prediction. Both browsers get the same removed prediction, with the same outcome and the same reason. (intent 11)
+- [ ] A differential test on the sandbox plays random sequences of Timeouts, Passes, Leaves and Joins. For each predicted message, the values of the prediction equal the values of the contract after the transaction of that message. (intent 9, MM1)
+- [ ] A test of simulated mode plays a Timeout, a Pass and a Leave. No state of the console holds a prediction. (intent 12)

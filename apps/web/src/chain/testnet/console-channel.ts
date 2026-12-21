@@ -14,8 +14,8 @@ export interface ConsoleChannelOptions {
   readonly onConsole: (message: ConsoleMessage) => void;
   /** Runs at each open of the WebSocket, after the console sent its hello. */
   readonly onOpen?: () => void;
-  /** Runs at each close of the WebSocket, before the channel waits to open again. */
-  readonly onClose?: () => void;
+  /** Runs at each close of the WebSocket with its close code, before the channel waits to open again. */
+  readonly onClose?: (code: number) => void;
 }
 
 /**
@@ -47,6 +47,6 @@ export const openConsoleChannel = (options: ConsoleChannelOptions): (() => void)
         onConsole(message);
       }
     },
-    onClose: onClose === undefined ? undefined : () => onClose(),
+    onClose,
   });
 };

@@ -45,3 +45,7 @@ export const skippedTurn = (lt: number, player: string): TableEventMessage =>
 /** A `SeatRemoved` of `player` with the reason Timeout in the transaction `lt`. */
 export const timeoutRemoval = (lt: number, player: string): TableEventMessage =>
   eventOf(lt, SeatRemoved.toCell(SeatRemoved.create({ player: Address.parse(player), reason: SeatRemovedReason.Timeout })));
+
+/** A `SeatRemoved` of `player` with the reason ShortTurn in the transaction `lt`: a waiting screen of the on-turn card. */
+export const shortTurnRemoval = (lt: number, player: string): TableEventMessage =>
+  eventOf(lt, SeatRemoved.toCell(SeatRemoved.create({ player: Address.parse(player), reason: SeatRemovedReason.ShortTurn })));

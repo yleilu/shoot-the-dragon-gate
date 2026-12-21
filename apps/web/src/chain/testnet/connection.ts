@@ -177,8 +177,14 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     onHello: (consoleVersion) => update({ ...state, consoleVersion }),
     onConsole,
     onOpen: restartContact,
-    // The backend closes the channel when its first read fails (`architecture.md`, *Console object*).
-    onClose: () => update({ ...state, noConsoleMessage: true }),
+    // The backend closes the channel with 4001 when its first read fails (`architecture.md`, *Console
+    // object*). A close before the first console message also gives lost contact at once. After a
+    // console message, each other close leaves the state to the 10 s rule.
+    onClose: (code) => {
+      if (code === READ_FAILED_CODE || state.console === null) {
+        update({ ...state, noConsoleMessage: true });
+      }
+    },
   });
 
   timer.every(CHAIN_TIME_STEP_MS, publish);

@@ -39,14 +39,14 @@ const relayHashOf = (recent: Recent, hash: string): string => recent.relayHashes
 /**
  * Adds the events and the refused transactions of new transactions of the table, in `lt` order, and
  * keeps the last 50 events and the last 10 refused transactions. A refused transaction is a failed
- * transaction whose incoming message came from a player: not from the maintainer and not from GameLobby.
+ * transaction whose sender is not the maintainer wallet and not GameLobby (`architecture.md`, *Terms*).
  *
  * @param recent - The stored recent values.
  * @param transactions - The new transactions, each one time only.
- * @param notPlayers - The maintainer wallet and GameLobby.
+ * @param excludedSenders - The maintainer wallet and GameLobby.
  * @returns The new recent values.
  */
-export const withTransactions = (recent: Recent, transactions: readonly TonTransaction[], notPlayers: readonly Address[]): Recent => {
+export const withTransactions = (recent: Recent, transactions: readonly TonTransaction[], excludedSenders: readonly Address[]): Recent => {
   const sorted = [...transactions].sort((a, b) => (a.lt < b.lt ? -1 : a.lt > b.lt ? 1 : 0));
   const hashOf = ({ inMessageHash, hash }: TonTransaction): string => relayHashOf(recent, inMessageHash ?? hash);
   const events = sorted.flatMap((transaction) =>
@@ -60,7 +60,7 @@ export const withTransactions = (recent: Recent, transactions: readonly TonTrans
 
     const sender = Address.parse(inMessageSource);
 
-    return notPlayers.some((address) => address.equals(sender)) ? [] : [{ lt, sender: sender.toRawString(), exitCode, hash: hashOf(transaction) }];
+    return excludedSenders.some((address) => address.equals(sender)) ? [] : [{ lt, sender: sender.toRawString(), exitCode, hash: hashOf(transaction) }];
   });
 
   return {

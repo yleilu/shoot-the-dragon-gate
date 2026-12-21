@@ -22,17 +22,23 @@ const byLt = (left: TableEventMessage, right: TableEventMessage): number => {
 
 /**
  * Adds the events of a state message to the kept events of a table. An event that the console kept
- * already adds nothing.
+ * already adds no entry, but it takes the hash of the state message: the backend can give the relay
+ * hash of an event after it sent the event (`architecture.md`, *State message*).
  *
  * @param kept - The kept events, in `lt` order.
  * @param incoming - The events of the state message.
  * @returns The kept events with the new ones, in `lt` order.
  */
 export const withNewEvents = (kept: readonly TableEventMessage[], incoming: readonly TableEventMessage[]): readonly TableEventMessage[] => {
+  const latest = new Map(incoming.map((event) => [keyOf(event), event]));
   const known = new Set(kept.map(keyOf));
   const added = incoming.filter((event) => !known.has(keyOf(event)));
+  const rehashed = kept.map((event) => latest.get(keyOf(event)) ?? event);
+  if (added.length === 0 && rehashed.every((event, index) => event.hash === kept[index]?.hash)) {
+    return kept;
+  }
 
-  return added.length === 0 ? kept : [...kept, ...added].sort(byLt);
+  return [...rehashed, ...added].sort(byLt);
 };
 
 /**

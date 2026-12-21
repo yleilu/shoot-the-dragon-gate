@@ -51,7 +51,9 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   const [acks, setAcks] = useAtom(ackAtom);
   const table = snapshot.tables.find((view) => view.address === address);
   const acked = acks.get(address);
-  const newest = table === undefined ? undefined : newestSeq(table);
+  // In testnet mode, the first state message of a table gives its config and its recent events
+  // together. So the first view waits for a ready table before it marks the entries as seen.
+  const newest = table === undefined || !isReady(table) ? undefined : newestSeq(table);
   const acknowledge = (seq: number): void => setAcks((previous) => new Map([...previous, [address, seq]]));
 
   // On the first view of a table, the waiting screens of the entries before it do not show.

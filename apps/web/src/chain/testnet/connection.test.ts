@@ -16,6 +16,7 @@ import {
 } from './test-support';
 import type { TestnetTestChain } from './test-support';
 import { playedRound, skippedTurn, timeoutRemoval } from './fake-events';
+import { withNewEvents } from './recent';
 
 const OTHER_MINOR = '0.2.0';
 
@@ -383,5 +384,45 @@ describe('testnet chain connection, version of the backend', () => {
     lastSocket(testnet, '/console').openWith();
 
     expect(testnet.chain.snapshot().maintainer.state).toBe('connecting');
+  });
+
+  test('demo#8 an event that comes again with the relay hash keeps the relay hash, and adds no entry', async () => {
+    const testnet = await startTestnetChain();
+    openConsoleChannel(testnet);
+    const [alice = ''] = helloAddresses(testnet);
+    const socket = lastSocket(testnet, `/tables/${TABLE_A}`);
+    socket.openWith();
+    const round = playedRound({ lt: 10, roundId: 2, player: alice, gate1: 1, gate2: 12, hitCard: 5, bet: UNIT });
+
+    socket.receive(stateMessage({ events: round }));
+    socket.receive(stateMessage({ events: round.map((event) => ({ ...event, hash: 'relay-hash' })) }));
+
+    expect(tableOf(testnet, TABLE_A).history).toHaveLength(1);
+    expect(withNewEvents(withNewEvents([], round), round.map((event) => ({ ...event, hash: 'relay-hash' }))).map(({ hash }) => hash)).toEqual([
+      'relay-hash',
+      'relay-hash',
+    ]);
+  });
+
+  test('demo#6 a close of the console channel after a console message keeps the maintainer state until the 10 s rule', async () => {
+    const testnet = await startTestnetChain();
+    openConsoleChannel(testnet);
+    const socket = lastSocket(testnet, '/console');
+
+    socket.closeWith(1006, '');
+    const afterClose = testnet.chain.snapshot().maintainer.state;
+    testnet.time.advance(10_000);
+
+    expect(afterClose).toBe('ok');
+    expect(testnet.chain.snapshot().maintainer.state).toBe('lost contact');
+  });
+
+  test('demo#6 a close of the console channel with 4001 after a console message gives lost contact at once', async () => {
+    const testnet = await startTestnetChain();
+    openConsoleChannel(testnet);
+
+    lastSocket(testnet, '/console').closeWith(4001, 'readFailed');
+
+    expect(testnet.chain.snapshot().maintainer.state).toBe('lost contact');
   });
 });

@@ -85,7 +85,11 @@ export interface TableEventMessage {
   readonly body: string;
 }
 
-/** A transaction of a table that failed with an exit code, whose incoming message came from a player. */
+/**
+ * A transaction of a table that failed with an exit code, whose sender is not the maintainer wallet
+ * and not GameLobby (`architecture.md`, *Terms*). A failed message from a different contract, for
+ * example a jetton wallet, is also a refused transaction.
+ */
 export interface RefusedTransactionMessage {
   readonly sender: string;
   readonly exitCode: number;

@@ -4,7 +4,7 @@ import { TABLE_A, TABLE_B, consoleMessage, stateMessage, tableState } from '../s
 import { START_TIME, tick } from './support/console';
 import { CLIENT_VERSION, installFakeBackend, openTestnetConsole } from './support/fake-backend';
 import type { FakeBackendScript } from './support/fake-backend';
-import { playedRound, skippedTurn, timeoutRemoval } from '../src/chain/testnet/fake-events';
+import { playedRound, shortTurnRemoval, skippedTurn, timeoutRemoval } from '../src/chain/testnet/fake-events';
 import { openButton, tableRows } from './support/lobby';
 import { clippedItems, expectOneRow } from './support/status-bar';
 import { expectHint, expectReaction } from './support/reaction';
@@ -265,6 +265,44 @@ test('demo#7 the round history of a testnet table page shows the round, the skip
   await expect(entries.nth(2)).toHaveAttribute('data-round-id', '2');
   await expect(entries.nth(2)).toHaveAttribute('data-player', 'Alice');
   await expect(entries.nth(2)).toHaveAttribute('data-outcome', 'win');
+});
+
+// Two ShortTurn removals in the state message of table A: two waiting screens, so the card shows the
+// removal screen and the lag line.
+const twoRemovals = (bob: string, carol: string) => stateMessage({ events: [shortTurnRemoval(10, bob), shortTurnRemoval(11, carol)] });
+
+test('demo#7 a table page that opens before the first state message shows no waiting screen and no lag line for the recent events of that message', async ({
+  page,
+}) => {
+  const backend = await installFakeBackend(page, {
+    console: (addresses) => [consoleWithWallets(addresses)],
+    tables: { ...READY_TABLES, [TABLE_A]: { states: [] } },
+  });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+  await expect(page.getByTestId('table-state')).toHaveText('not ready');
+  const [, bob = '', carol = ''] = backend.addresses();
+
+  backend.sendState(TABLE_A, twoRemovals(bob, carol));
+
+  await expect(page.getByTestId('history-entry')).toHaveCount(2);
+  await expect(page.getByTestId('next-step')).toBeVisible();
+  await expect(page.getByTestId('removal-screen')).toHaveCount(0);
+  await expect(page.getByTestId('lag-line')).toHaveCount(0);
+});
+
+test('demo#7 seat removals in a state message after the first one show the waiting screen and the lag line', async ({ page }) => {
+  const backend = await installFakeBackend(page, { console: (addresses) => [consoleWithWallets(addresses)], tables: READY_TABLES });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+  await expect(page.getByTestId('next-step')).toBeVisible();
+  const [, bob = '', carol = ''] = backend.addresses();
+
+  backend.sendState(TABLE_A, twoRemovals(bob, carol));
+
+  await expect(page.getByTestId('history-entry')).toHaveCount(2);
+  await expect(page.getByTestId('removal-screen')).toBeVisible();
+  await expect(page.getByTestId('lag-line')).toBeVisible();
 });
 
 test('demo#8 a table WebSocket that closes with 4001 shows R4 TableReadFailed on the table page, and the reaction clears after the next connect gives a state message', async ({

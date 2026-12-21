@@ -435,12 +435,15 @@ describe('Timeout scheduling', () => {
     await socket.next();
     const first = (await socket.next()) as StateMessage;
     await fireDeadline();
+    // The read of the alarm comes first. The send of the Timeout then pushes its own state message.
     await socket.next();
-    await advanceBy(READ_INTERVAL_MS, stubs());
     const sent = (await socket.next()) as StateMessage;
     applyTimeout(0, { nextRound: 4n });
     await advanceTo(DEADLINE_ALARM_MS + SEARCH_INTERVAL_MS, stubs());
-    const confirmed = (await socket.next()) as StateMessage;
+    let confirmed = (await socket.next()) as StateMessage;
+    while (confirmed.maintainer.lastTimeout?.state !== 'confirmed') {
+      confirmed = (await socket.next()) as StateMessage;
+    }
 
     expect([first, sent, confirmed].map(({ maintainer }) => maintainer)).toEqual([
       { lastTimeout: null, timeoutFailing: null },

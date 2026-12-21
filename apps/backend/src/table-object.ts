@@ -6,12 +6,13 @@ import { nowMs } from './clock';
 import { FeePriceCache, feePricesOfMessage } from './fee-prices';
 import { BudgetSpentError, nextStepAt, RequestBudget } from './request-budget';
 import { alarmMarginMs } from './latency';
+import { PredictionStore } from './prediction-store';
 import { FAILED_KEY, LAST_TIMEOUT_KEY, maintainerFieldOf, readStoredCopy, RETRY_KEY, TableReader } from './table-reader';
 import { deadlineCheckAt, nextAlarmAt, READ_INTERVAL_MS, SEARCH_GRACE_MS, SEARCH_INTERVAL_MS, timeoutsStopped } from './timeout-schedule';
 import { tonApiOf } from './ton-api';
 import { BACKEND_VERSION } from './version';
 import { maintainerWalletOf, WALLET_OBJECT_NAME } from './wallet-object';
-import type { HelloMessage, LastTimeoutMessage } from '@stdg/backend-api';
+import type { HelloMessage, LastTimeoutMessage, StateMessage } from '@stdg/backend-api';
 import type { RelayedMessage } from './chain-search';
 import type { DeadlineRetry, FailedTimeouts, LastTimeout, StoredMarker } from './timeout-schedule';
 import type { TonApi } from './ton-api';
@@ -46,6 +47,7 @@ export class TableObject extends DurableObject<Env> {
   private readonly api: TonApi;
   private readonly feePrices: FeePriceCache;
   private readonly relayed: RelayedSearch;
+  private readonly predictions: PredictionStore;
   private maintainerAddress: Address | null = null;
   private tableReader: TableReader | null = null;
 
@@ -58,6 +60,7 @@ export class TableObject extends DurableObject<Env> {
     this.api = this.pacedApi.unpaced();
     this.feePrices = new FeePriceCache(ctx.storage, this.pacedApi);
     this.relayed = new RelayedSearch(ctx.storage, this.pacedApi);
+    this.predictions = new PredictionStore(ctx.storage);
   }
 
   private get address(): string {
@@ -231,7 +234,7 @@ export class TableObject extends DurableObject<Env> {
 
       return;
     }
-    if (blockTime === null || !(await this.sendTimeout(copy.roundId))) {
+    if (blockTime === null || !(await this.sendTimeout(copy.roundId, copy.playerOnTurn))) {
       await this.ctx.storage.put<DeadlineRetry>(RETRY_KEY, { deadlineMs, at: now + SEARCH_INTERVAL_MS });
     }
   }
@@ -312,7 +315,7 @@ export class TableObject extends DurableObject<Env> {
       // The message reached the chain. The next alarm runs *Timeout scheduling* again. The last
       // Timeout stays sent: the table object did not find the transaction of the table.
       await this.settle(marker, false);
-    } else if (!(await this.sendTimeout(marker.roundId))) {
+    } else if (!(await this.sendTimeout(marker.roundId, copy.playerOnTurn))) {
       await this.ctx.storage.put(MARKER_KEY, later);
     }
   }
@@ -327,9 +330,10 @@ export class TableObject extends DurableObject<Env> {
     }
   }
 
-  // Asks the wallet object to send a Timeout with the round id, and writes the in-flight marker.
-  // Returns false when the send failed.
-  private async sendTimeout(roundId: bigint): Promise<boolean> {
+  // Asks the wallet object to send a Timeout with the round id, and writes the in-flight marker. For
+  // a table that can predict, the Timeout also becomes a predicted message of the player on turn, and
+  // the browsers get a state message at once. Returns false when the send failed.
+  private async sendTimeout(roundId: bigint, player: string | null): Promise<boolean> {
     try {
       // The value pays the gas that the chain charges now, so fee prices 60 s old or older get a read first.
       const value = minTon('Timeout', feePricesOfMessage(await this.feePrices.get(true)));
@@ -343,6 +347,10 @@ export class TableObject extends DurableObject<Env> {
         [MARKER_KEY]: { hash: sent.hash, roundId, seqno: sent.seqno, sentAt: sent.sentAt, recheckAt, searchAt },
         [LAST_TIMEOUT_KEY]: { roundId, sentAt: sent.sentAt, state: 'sent' }
       });
+      if (player !== null && (await this.reader.predictionBase()) !== null) {
+        await this.predictions.addTimeout({ hash: sent.hash, roundId, player, sentAt: sent.sentAt });
+      }
+      await this.pushState();
 
       return true;
     } catch (error) {
@@ -369,8 +377,7 @@ export class TableObject extends DurableObject<Env> {
     await this.ctx.storage.put(READ_AT_KEY, nowMs());
     try {
       const state = await this.reader.read();
-      const text = JSON.stringify(state);
-      this.ctx.getWebSockets().forEach((socket) => socket.send(text));
+      this.sendToBrowsers(state);
 
       return state.blockTime;
     } catch (error) {
@@ -378,6 +385,19 @@ export class TableObject extends DurableObject<Env> {
 
       return null;
     }
+  }
+
+  // Sends the state message from the storage to each browser at once, with no read of the chain.
+  private async pushState(): Promise<void> {
+    const state = await this.reader.storedState();
+    if (state !== null) {
+      this.sendToBrowsers(state);
+    }
+  }
+
+  private sendToBrowsers(state: StateMessage): void {
+    const text = JSON.stringify(state);
+    this.ctx.getWebSockets().forEach((socket) => socket.send(text));
   }
 
   // The deadline check time of the stored copy (*Timeout scheduling* step 1), or null.

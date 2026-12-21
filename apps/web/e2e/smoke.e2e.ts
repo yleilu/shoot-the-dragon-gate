@@ -17,7 +17,7 @@ test('demo#2 the simulated chain starts in the browser with the network blocked'
 
 test('the network fixture fails a test that loads an external URL', async ({ page }) => {
   test.fail();
-  await page.goto('/');
+  await page.goto('/?blockMs=0');
 
   const outcome = await page.evaluate(() => fetch('https://example.com').catch(() => 'blocked'));
 
@@ -26,7 +26,7 @@ test('the network fixture fails a test that loads an external URL', async ({ pag
 
 test('start view: the page shows the mode and the start line with the console script blocked', async ({ page }) => {
   await page.route('**/*.js', (route) => route.abort());
-  await page.goto('/');
+  await page.goto('/?blockMs=0');
 
   await expect(page.getByText('Starting the simulated chain…')).toBeVisible();
   await expect(page.getByText('simulated chain · offline')).toBeVisible();
@@ -38,7 +38,7 @@ test('start view: the page shows the mode and the start line with the console sc
 });
 
 test('start failure: the page shows the error and a Reload button', async ({ page }) => {
-  await page.goto('/?startFail=1');
+  await page.goto('/?startFail=1&blockMs=0');
 
   await expect(page.getByText(/^⚠ The simulated chain did not start\. Error: .+\.$/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();

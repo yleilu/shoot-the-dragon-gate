@@ -16,6 +16,8 @@ import { createChainTime } from './time';
 export interface SimulatedOptions {
   readonly clock: Clock;
   readonly timer: Timer;
+  /** The block interval in milliseconds. The default is 0 (`demo.md` *Blocks*, Block interval rule 4). */
+  readonly blockMs?: number;
   readonly maintainerTon?: bigint;
   /** The start TON of some player wallets, by player name. A test sets a smaller amount. */
   readonly playerTon?: Readonly<Partial<Record<string, bigint>>>;
@@ -68,6 +70,9 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
   const {
     clock,
     timer,
+    // WIP not final: docs/specs/demo.md Blocks, tracked in P3 — the chain stores the block interval and makes no blocks yet
+    blockMs = 0,
+    // WIP end: docs/specs/demo.md Blocks
     maintainerTon,
     playerTon,
     testTableVersion,

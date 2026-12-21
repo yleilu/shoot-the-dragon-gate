@@ -111,7 +111,25 @@ const relayDepsOf = (env: Env): RelayDeps => {
   };
 };
 
-const relayAnswer = (response: RelayResponse, status: number): Response => Response.json(response, { status });
+// The console runs at another origin than the backend, so the browser reads a relay answer only with this
+// header. The relay takes no cookie and no credential, so the origin is `*`. A WebSocket route needs no
+// header: a WebSocket handshake is not subject to CORS.
+const RELAY_CORS_HEADERS = { 'Access-Control-Allow-Origin': '*' };
+const PREFLIGHT_MAX_AGE_S = 86_400;
+
+const relayPreflight = (): Response =>
+  new Response(null, {
+    status: 204,
+    headers: {
+      ...RELAY_CORS_HEADERS,
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'content-type',
+      'Access-Control-Max-Age': String(PREFLIGHT_MAX_AGE_S)
+    }
+  });
+
+const relayAnswer = (response: RelayResponse, status: number): Response =>
+  Response.json(response, { status, headers: RELAY_CORS_HEADERS });
 
 // The player message relay (architecture.md, *Player message relay*). A refused BOC gets 400, and a
 // failed request to the TON HTTP API gets 502. In each case the browser gets the error.
@@ -137,6 +155,9 @@ const relay = async (request: Request, env: Env): Promise<Response> => {
 export default {
   async fetch(request, env): Promise<Response> {
     const { pathname } = new URL(request.url);
+    if (request.method === 'OPTIONS' && pathname === RELAY_PATH) {
+      return relayPreflight();
+    }
     if (request.method === 'POST' && pathname === RELAY_PATH) {
       return relay(request, env);
     }

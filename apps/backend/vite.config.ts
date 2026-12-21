@@ -34,6 +34,9 @@ const withTextBindings =
   });
 
 export default defineConfig(({ mode }) => ({
+  // The dev server of Vite answers CORS for localhost origins before the Worker runs. In the full-stack test
+  // that hides a Worker with no CORS headers. The Worker must send its own, as the deployed Worker does.
+  server: { cors: false },
   plugins: [
     mode === FULLSTACK
       ? cloudflare({ remoteBindings: false, persistState: false, config: withTextBindings(loadEnv(mode, import.meta.dirname, '')) })

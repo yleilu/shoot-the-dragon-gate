@@ -4,7 +4,7 @@ import { gameTable } from '@stdg/contracts-ts';
 import type { TestGameTable } from '@stdg/contracts-ts';
 import { afterDraw } from '../../game/queue-copy';
 import { applyRoundStarted, fullShoe, removeCard } from '../../game/shoe-copy';
-import { CLIENT_VERSION } from '../../version';
+import { CLIENT_VERSION, majorMinor } from '../../version';
 import type { Choice, HistoryEntry, Outcome, RoundEntry, SeatView, TableConfigView, TableView, TurnView } from '../types';
 import type { TableEvent } from './events';
 
@@ -53,8 +53,6 @@ const signedAmount = (outcome: Outcome, amount: bigint): bigint => {
   return LOSSES.has(outcome) ? -amount : 0n;
 };
 
-/** The MAJOR.MINOR of a version, for example `0.1` of `0.1.7` (`versioning.md` *Checks of the web client*). */
-export const majorMinor = (version: string): string => version.split('.').slice(0, 2).join('.');
 
 interface Fold {
   readonly view: TableView;
@@ -313,6 +311,7 @@ export const openTableView = async (
     nextCardsResult: null,
     lastTimeout: null,
     timeoutFailing: null,
+    outOfDateVersion: null,
   };
 
   return readTableView(table, start, names);

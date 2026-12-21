@@ -1,13 +1,13 @@
 import { Address } from '@ton/core';
 import type { ConsoleMessage, StateMessage } from '@stdg/backend-api';
-import { CLIENT_VERSION } from '../../version';
+import { CLIENT_VERSION, majorMinor } from '../../version';
 import type { Clock, Timer } from '../clock';
 import { PLAYER_NAMES } from '../players';
 import type { ChainConnection, ChainSnapshot, PlayerResult } from '../types';
 import { browserConnect } from './channel';
 import type { Connect } from './channel';
 import { openConsoleChannel } from './console-channel';
-import { majorMinor, mismatchedBackend, outOfDateVersion, testnetSnapshot } from './snapshot';
+import { mismatchedBackend, outOfDateVersion, testnetSnapshot } from './snapshot';
 import type { TableChannelState, TestnetState, TestnetWallet } from './snapshot';
 import { openTableChannel } from './table-channel';
 
@@ -20,10 +20,13 @@ export interface TestnetOptions {
   readonly connect?: Connect;
 }
 
-/** The time with no console message after which the maintainer state is lost contact (`demo.md` *Maintainer status*). */
+/**
+ * The time with no console message after which the maintainer state is lost contact (`demo.md`
+ * *Maintainer status*). It counts from the last console message or from the open of the console channel.
+ */
 const CONTACT_MS = 10_000;
-/** The interval of the check of the 10 s rule. */
-const CONTACT_CHECK_MS = 1_000;
+/** The interval at which the chain time of the snapshot moves with the browser clock (`architecture.md` *Browser countdown*). */
+const CHAIN_TIME_STEP_MS = 1_000;
 
 const ADDRESS_BYTES = 32;
 
@@ -53,13 +56,42 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     noConsoleMessage: false,
     tables: new Map(),
   };
-  let current = testnetSnapshot(state);
-  let lastConsoleAt = clock.now();
+  // The offset of the chain from the browser clock, from the block time of the last message, in ms.
+  // `null` before the first message. The chain time of the snapshot never moves back.
+  let offset: number | null = null;
+  let chainMs = 0;
+  const chainNow = (): number => {
+    chainMs = offset === null ? chainMs : Math.max(chainMs, clock.now() + offset);
+
+    return chainMs;
+  };
+  const observe = (blockTime: number): void => {
+    offset = blockTime - clock.now();
+  };
+  let current = testnetSnapshot(state, chainNow());
+
+  const publish = (): void => {
+    current = testnetSnapshot(state, chainNow());
+    listeners.forEach((listener) => listener(current));
+  };
 
   const update = (next: TestnetState): void => {
     state = next;
-    current = testnetSnapshot(state);
-    listeners.forEach((listener) => listener(current));
+    publish();
+  };
+
+  // A one-shot timer of the 10 s rule. Each console message and each open of the console channel starts it again.
+  let stopContact: (() => void) | null = null;
+  const restartContact = (): void => {
+    if (stopContact !== null) {
+      stopContact();
+    }
+    const stop = timer.every(CONTACT_MS, () => {
+      stop();
+      stopContact = null;
+      update({ ...state, noConsoleMessage: true });
+    });
+    stopContact = stop;
   };
 
   const updateTable = (table: string, change: Partial<TableChannelState>): void => {
@@ -76,12 +108,16 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
       timer,
       table,
       onHello: (backendVersion) => updateTable(table, { backendVersion }),
-      onState: (message: StateMessage) => updateTable(table, { state: message }),
+      onState: (message: StateMessage) => {
+        observe(message.blockTime);
+        updateTable(table, { state: message });
+      },
     });
   };
 
   const onConsole = (message: ConsoleMessage): void => {
-    lastConsoleAt = clock.now();
+    observe(message.blockTime);
+    restartContact();
     const tables = message.tables.map((address) => Address.parse(address).toRawString());
     const added = tables.filter((table) => !state.tables.has(table));
     const channels = new Map(
@@ -98,13 +134,10 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     addresses: state.wallets.map(({ address }) => address),
     onHello: (consoleVersion) => update({ ...state, consoleVersion }),
     onConsole,
+    onOpen: restartContact,
   });
 
-  timer.every(CONTACT_CHECK_MS, () => {
-    if (!state.noConsoleMessage && clock.now() - lastConsoleAt >= CONTACT_MS) {
-      update({ ...state, noConsoleMessage: true });
-    }
-  });
+  timer.every(CHAIN_TIME_STEP_MS, publish);
 
   // The version check of each action of a player wallet (`demo.md` *Version mismatch*, `versioning.md`
   // *Checks of the web client*): first the backend of the channels, then the table.

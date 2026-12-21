@@ -1,6 +1,6 @@
 import { Address } from '@ton/core';
 import type { ConsoleMessage, MaintainerStatusMessage, StateMessage, TableVersionMessage, TurnMessage } from '@stdg/backend-api';
-import { CLIENT_VERSION } from '../../version';
+import { CLIENT_VERSION, majorMinor } from '../../version';
 import type { ChainSnapshot, MaintainerState, MaintainerStatus, PlayerView, TableConfigView, TableView, TurnView } from '../types';
 
 /** One test player wallet: its player name and its raw address. */
@@ -34,8 +34,6 @@ const MS_PER_SECOND = 1e3;
 
 const secondsOf = (ms: number): number => Math.floor(ms / MS_PER_SECOND);
 
-/** The MAJOR.MINOR of a version. */
-export const majorMinor = (version: string): string => version.split('.').slice(0, 2).join('.');
 
 /**
  * The backend version that differs from the console in MAJOR.MINOR: of the console channel first,
@@ -134,6 +132,9 @@ export const tableViewOf = (state: TestnetState, address: string, label: string)
     nextCardsResult: null,
     lastTimeout: lastTimeout === null ? null : { roundId: BigInt(lastTimeout.roundId), state: lastTimeout.state },
     timeoutFailing: message === null ? null : message.maintainer.timeoutFailing,
+    // WIP not final: docs/specs/demo.md Version mismatch, tracked in M4 — the page of an out-of-date table shows the mismatch, not the table state
+    outOfDateVersion: message !== null && message.tableStatus === 'outOfDate' && message.version !== null ? versionText(message.version) : null,
+    // WIP end: docs/specs/demo.md Version mismatch
   };
 };
 
@@ -172,21 +173,16 @@ const playersOf = ({ wallets, console: message }: TestnetState): PlayerView[] =>
     return { name, address, ton: data === undefined ? 0n : BigInt(data.ton), dgs: data === undefined ? 0n : BigInt(data.dgs) };
   });
 
-// The block time of the newest message of each channel.
-const blockTimeOf = (state: TestnetState): number => {
-  const states = [...state.tables.values()].flatMap(({ state: message }) => (message === null ? [] : [message.blockTime]));
-
-  return Math.max(state.console === null ? 0 : state.console.blockTime, ...states);
-};
-
 /**
- * The snapshot of testnet mode, in the shape of simulated mode. Testnet mode has no time offset.
+ * The snapshot of testnet mode, in the shape of simulated mode. Testnet mode has no time offset of
+ * the chain time control.
  *
  * @param state - The state of the connection.
+ * @param chainMs - The chain time from the browser clock and its offset from the last block time, in ms.
  */
-export const testnetSnapshot = (state: TestnetState): ChainSnapshot => ({
+export const testnetSnapshot = (state: TestnetState, chainMs: number): ChainSnapshot => ({
   mode: 'testnet',
-  chainTime: secondsOf(blockTimeOf(state)),
+  chainTime: secondsOf(chainMs),
   timeOffset: 0,
   players: playersOf(state),
   maintainer: maintainerStatusOf(state),

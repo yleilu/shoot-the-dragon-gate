@@ -195,6 +195,12 @@ test('versioning#3 an out-of-date table shows the mismatch with the table versio
   await expect(tableRows(page)).toHaveCount(2);
   await gotoTable(page, TABLE_A);
 
+  // The page body shows the mismatch, not the table state "not ready".
+  await expect(page.getByTestId('table-mismatch')).toHaveText(
+    `⚠ The table has version ${tableVersion}. The console has version ${consoleVersion}. The console sends no action of a player wallet to a table with a different MAJOR.MINOR.`,
+  );
+  await expect(page.getByTestId('table-state')).toHaveCount(0);
+
   await playerRow(page, 'Alice').getByRole('button', { name: 'Join', exact: true }).click();
 
   await expectReaction(page, 'row-result-Alice', {

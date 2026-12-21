@@ -86,11 +86,26 @@ describe('testnet chain connection, console channel', () => {
 
   test('demo#6 before the first console message the maintainer state is connecting, and lost contact 10 s after the channel opened', async () => {
     const testnet = await startTestnetChain();
+    // The socket opens 5 s after the start: the 10 s start at the open, not at the start of the chain.
+    testnet.time.advance(5_000);
+    expect(testnet.chain.snapshot().maintainer.state).toBe('connecting');
+    lastSocket(testnet, '/console').openWith();
 
+    testnet.time.advance(9_999);
     expect(testnet.chain.snapshot().maintainer.state).toBe('connecting');
-    testnet.time.advance(9_000);
-    expect(testnet.chain.snapshot().maintainer.state).toBe('connecting');
-    testnet.time.advance(1_000);
+    testnet.time.advance(1);
+    expect(testnet.chain.snapshot().maintainer.state).toBe('lost contact');
+  });
+
+  test('demo#6 lost contact comes exactly 10 s after a console message off the 1 s boundary', async () => {
+    const testnet = await startTestnetChain();
+    openConsoleChannel(testnet);
+    testnet.time.advance(1_500);
+    lastSocket(testnet, '/console').receive(consoleMessage());
+
+    testnet.time.advance(9_999);
+    expect(testnet.chain.snapshot().maintainer.state).toBe('ok');
+    testnet.time.advance(1);
     expect(testnet.chain.snapshot().maintainer.state).toBe('lost contact');
   });
 
@@ -153,6 +168,7 @@ describe('testnet chain connection, table channel', () => {
     expect(table.ready).toBe(true);
     expect(table.compatible).toBe(true);
     expect(table.config).toEqual({ blind: UNIT, turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6, version: '0.1.0' });
+    expect(table.outOfDateVersion).toBeNull();
     expect(table.seats.map(({ player }) => player)).toEqual(['Alice', 'Bob']);
     expect(table.balances.get(alice)).toBe(5n * UNIT);
     expect(table.pot).toBe(2n * UNIT);
@@ -200,7 +216,7 @@ describe('testnet chain connection, table channel', () => {
 
     socket.receive(stateMessage({ table: null, tableStatus: 'outOfDate', config: null, version: { major: 0, minor: 0, patch: 5 } }));
 
-    expect(tableOf(testnet, TABLE_A)).toMatchObject({ ready: true, compatible: false, config: null });
+    expect(tableOf(testnet, TABLE_A)).toMatchObject({ ready: true, compatible: false, config: null, outOfDateVersion: '0.0.5' });
     expect(await testnet.chain.join('Alice', TABLE_A)).toEqual({
       ok: false,
       code: '-1',
@@ -208,6 +224,57 @@ describe('testnet chain connection, table channel', () => {
       tableVersion: '0.0',
       consoleVersion: '0.1',
     });
+  });
+});
+
+describe('testnet chain connection, chain time', () => {
+  // A turn of Alice whose deadline is 3 s after the start.
+  const turnState = (alice: string) =>
+    stateMessage({ table: tableState({ turn: { seatKey: 1, player: alice, gate1: 4, gate2: 9, deadline: START_MS + 3_000 } }) });
+
+  test('architecture#4 with no message the chain time moves with the browser clock, so the countdown and the expired check move', async () => {
+    const testnet = await startTestnetChain();
+    openConsoleChannel(testnet);
+    const [alice = ''] = helloAddresses(testnet);
+    const socket = lastSocket(testnet, `/tables/${TABLE_A}`);
+    socket.openWith();
+    socket.receive(turnState(alice));
+    const { deadline } = tableOf(testnet, TABLE_A).turn ?? { deadline: 0 };
+
+    testnet.time.advance(2_999);
+    expect(testnet.chain.snapshot().chainTime).toBe(START_MS / 1e3 + 2);
+    expect(testnet.chain.snapshot().chainTime >= deadline).toBe(false);
+    testnet.time.advance(1);
+    expect(testnet.chain.snapshot().chainTime).toBe(deadline);
+  });
+
+  test('architecture#4 the chain time keeps the offset of the browser clock from the block time', async () => {
+    const testnet = await startTestnetChain();
+    const socket = lastSocket(testnet, '/console');
+    socket.openWith();
+    // The browser clock is 30 s ahead of the chain.
+    socket.receive(consoleMessage({ blockTime: START_MS - 30_000 }));
+
+    expect(testnet.chain.snapshot().chainTime).toBe(START_MS / 1e3 - 30);
+    testnet.time.advance(5_000);
+    expect(testnet.chain.snapshot().chainTime).toBe(START_MS / 1e3 - 25);
+  });
+
+  test('architecture#4 the chain time moves while a table channel waits for its reopen, and an older block time does not move it back', async () => {
+    const testnet = await startTestnetChain();
+    openConsoleChannel(testnet);
+    const socket = lastSocket(testnet, `/tables/${TABLE_A}`);
+    socket.openWith();
+    socket.closeWith(4001, 'readFailed');
+
+    testnet.time.advance(4_000);
+    expect(testnet.chain.snapshot().chainTime).toBe(START_MS / 1e3 + 4);
+
+    lastSocket(testnet, '/console').receive(consoleMessage({ blockTime: START_MS + 1_000 }));
+    expect(testnet.chain.snapshot().chainTime).toBe(START_MS / 1e3 + 4);
+    testnet.time.advance(4_000);
+    // The new offset is 3 s behind the old one: the chain time waits for it, and does not move back.
+    expect(testnet.chain.snapshot().chainTime).toBe(START_MS / 1e3 + 5);
   });
 });
 

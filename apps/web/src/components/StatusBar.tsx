@@ -93,7 +93,9 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
   // On a table page, the state Timeout failing of the table takes the place of each other state (demo.md *Maintainer status*).
   const failing = tableView === undefined ? null : tableView.timeoutFailing;
   // The states ok and connecting are neutral. Each other state shows the mark ⚠.
+  // WIP not final: docs/specs/demo.md Maintainer status, tracked in M4 — the state connecting before the first console message is not a state of the spec
   const warning = failing !== null || (state !== 'ok' && state !== 'connecting');
+  // WIP end: docs/specs/demo.md Maintainer status
 
   return (
     <footer

@@ -36,9 +36,12 @@ const positive = (amount: bigint): bigint => (amount > 0n ? amount : 0n);
 const consoleSlots = (refusal: ConsoleRefusal): SlotValues => {
   switch (refusal.code) {
     case '-1':
-      return refusal.name === 'VersionMismatch'
-        ? { tableVersion: refusal.tableVersion, consoleVersion: refusal.consoleVersion }
-        : { backendVersion: refusal.backendVersion, consoleVersion: refusal.consoleVersion };
+      if (refusal.name === 'VersionMismatch') {
+        return { tableVersion: refusal.tableVersion, consoleVersion: refusal.consoleVersion };
+      }
+      // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a backend of a different MAJOR.MINOR
+      return { backendVersion: refusal.backendVersion, consoleVersion: refusal.consoleVersion };
+      // WIP end: docs/specs/demo.md Error texts
     case 'C5':
       return {
         ton: formatTon(refusal.ton),

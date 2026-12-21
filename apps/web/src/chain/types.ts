@@ -170,6 +170,10 @@ export interface TableView {
    * Testnet mode only: the maintainer field of the state message gives it (demo.md *Maintainer status*).
    */
   readonly timeoutFailing: { readonly exitCode: number } | null;
+  // WIP not final: docs/specs/demo.md Version mismatch, tracked in M4 — the page of an out-of-date table shows the mismatch, not the table state
+  /** The MAJOR.MINOR.PATCH of an out-of-date table, which has no config. `null` for each other table. Testnet mode only. */
+  readonly outOfDateVersion: string | null;
+  // WIP end: docs/specs/demo.md Version mismatch
 }
 
 /** A table view of a table that is ready: it holds its config. */

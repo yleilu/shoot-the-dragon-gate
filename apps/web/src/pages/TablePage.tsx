@@ -8,9 +8,11 @@ import type { RowReaction } from '@/components/PlayerRow';
 import { RoundArea } from '@/components/RoundArea';
 import { TestControls } from '@/components/TestControls';
 import { lagLine, pendingNotice, waitLabel } from '@/game/card-wait';
+import { ERROR_TEXTS, FALLBACK_TEXT, fillSlots } from '@/game/error-texts';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { TableActionInput } from '@/game/reactions';
 import { ackAtom, chainAtom, snapshotAtom } from '@/state/atoms';
+import { CLIENT_VERSION, majorMinor } from '@/version';
 
 interface SeatedPlayer {
   readonly seat: SeatView;
@@ -23,6 +25,13 @@ const seatedPlayers = (table: TableView, players: readonly PlayerView[]): readon
 
     return player === undefined ? [] : [{ seat, player }];
   });
+
+// WIP not final: docs/specs/demo.md Version mismatch, tracked in M4 — the page of an out-of-date table shows the mismatch, not the table state
+const VERSION_MISMATCH_WHY = (ERROR_TEXTS.find(({ code }) => code === '-1') ?? FALLBACK_TEXT).why;
+// The why line of -1 VersionMismatch for a table version, with the MAJOR.MINOR of the table and of the console.
+const mismatchText = (tableVersion: string): string =>
+  fillSlots(VERSION_MISMATCH_WHY, { tableVersion: majorMinor(tableVersion), consoleVersion: majorMinor(CLIENT_VERSION) });
+// WIP end: docs/specs/demo.md Version mismatch
 
 // The seq of the newest history entry, or 0 before the first entry.
 const newestSeq = ({ history }: TableView): number => history[0]?.seq ?? 0;
@@ -68,6 +77,15 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
     );
   };
   const ready = isReady(table) ? table : null;
+  // WIP not final: docs/specs/demo.md Version mismatch, tracked in M4 — the page of an out-of-date table shows the mismatch, not the table state
+  const mismatch =
+    table.outOfDateVersion === null ? null : (
+      <p data-testid="table-mismatch" className="rounded-lg border border-dashed px-4 py-3 text-sm text-foreground">
+        <span aria-hidden="true">⚠ </span>
+        {mismatchText(table.outOfDateVersion)}
+      </p>
+    );
+  // WIP end: docs/specs/demo.md Version mismatch
   const rowOf = (player: PlayerView, seat: SeatView | null): React.JSX.Element => (
     <PlayerRow
       key={player.name}
@@ -83,7 +101,9 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   return (
     <>
       <TestControls table={table} />
-      {ready === null ? (
+      {mismatch !== null ? (
+        mismatch
+      ) : ready === null ? (
         <p data-testid="table-state" className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
           not ready
         </p>

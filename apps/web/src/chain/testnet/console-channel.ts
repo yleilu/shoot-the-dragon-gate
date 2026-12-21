@@ -12,6 +12,8 @@ export interface ConsoleChannelOptions {
   /** Gets the backend version of the hello message of each WebSocket. */
   readonly onHello: (version: string) => void;
   readonly onConsole: (message: ConsoleMessage) => void;
+  /** Runs at each open of the WebSocket, after the console sent its hello. */
+  readonly onOpen?: () => void;
 }
 
 /**
@@ -22,14 +24,19 @@ export interface ConsoleChannelOptions {
  * @returns The stop of the channel.
  */
 export const openConsoleChannel = (options: ConsoleChannelOptions): (() => void) => {
-  const { backendUrl, connect, timer, addresses, onHello, onConsole } = options;
+  const { backendUrl, connect, timer, addresses, onHello, onConsole, onOpen } = options;
   const hello: ConsoleHello = { kind: 'wallets', addresses };
 
   return openChannel({
     url: socketUrl(backendUrl, '/console'),
     connect,
     timer,
-    onOpen: (send) => send(hello),
+    onOpen: (send) => {
+      send(hello);
+      if (onOpen !== undefined) {
+        onOpen();
+      }
+    },
     onMessage: (message) => {
       if (message.kind === 'hello') {
         onHello(message.version);

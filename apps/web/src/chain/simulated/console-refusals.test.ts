@@ -72,7 +72,8 @@ describe('console refusals of the chain connection', () => {
 
   test('demo#8 a second Shoot with the round id of the old screen sends nothing and gives C6', async () => {
     const { chain } = await startTestChain();
-    const address = await seatTwo(chain, { queue: [2, 8, 4] });
+    // Bob shoots 4 between 2 and 8. Then Alice is on turn with the gates 3 and 9.
+    const address = await seatTwo(chain, { queue: [2, 8, 4, 3, 9] });
     const { roundId } = testTableOf(chain);
 
     const [first, second] = await Promise.all([
@@ -100,11 +101,13 @@ describe('console refusals of the chain connection', () => {
 
   test('demo#8 a Shoot with no round id, as from a player row, goes to the table, and the table checks it', async () => {
     const { chain } = await startTestChain();
-    const address = await seatTwo(chain, { queue: [2, 8, 4] });
+    // Bob shoots 4 between 2 and 8. Then Alice is on turn with the gates 3 and 9.
+    const address = await seatTwo(chain, { queue: [2, 8, 4, 3, 9] });
 
     const [first, second] = await Promise.all([chain.shoot('Bob', address, UNIT, null), chain.shoot('Bob', address, UNIT, null)]);
 
     expect(first).toEqual({ ok: true });
     expect(second).toEqual({ ok: false, exitCode: 1301, name: 'NotOnTurn' });
+    expect(testTableOf(chain).turn).toMatchObject({ player: 'Alice', gate1: 3, gate2: 9 });
   });
 });

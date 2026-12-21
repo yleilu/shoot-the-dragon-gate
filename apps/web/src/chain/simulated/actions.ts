@@ -11,11 +11,10 @@ import {
 } from '@stdg/contracts-ts';
 import type { FeeMessage, TestGameTable } from '@stdg/contracts-ts';
 import type { SerialRunner } from '../serial';
-import { CLIENT_VERSION } from '../../version';
+import { CLIENT_VERSION, majorMinor } from '../../version';
 import type { ActionResult, ChainConnection, Choice, PlayerResult } from '../types';
 import type { FillerGuard } from './next-cards';
 import type { SimulatedWorld } from './start';
-import { majorMinor } from './table-view';
 import type { TableRegistry } from './tables';
 import { walletTonRefusal } from './wallet-ton';
 

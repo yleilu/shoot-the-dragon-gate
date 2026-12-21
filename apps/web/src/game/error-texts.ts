@@ -206,8 +206,10 @@ export const fillSlots = (template: string, values: SlotValues): string =>
  * @param values - The value of each slot.
  */
 export const refusedReaction = (code: string, name: string, values: SlotValues): RefusedReaction => {
-  const text =
-    name === BACKEND_VERSION_TEXT.name ? BACKEND_VERSION_TEXT : (ERROR_TEXTS.find((row) => row.code === code) ?? FALLBACK_TEXT);
+  // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a backend of a different MAJOR.MINOR
+  const backendText = name === BACKEND_VERSION_TEXT.name ? BACKEND_VERSION_TEXT : null;
+  // WIP end: docs/specs/demo.md Error texts
+  const text = backendText ?? ERROR_TEXTS.find((row) => row.code === code) ?? FALLBACK_TEXT;
 
   return { kind: 'refused', head: `${code} ${name}`, why: `Why: ${fillSlots(text.why, values)}`, fix: `Fix: ${fillSlots(text.fix, values)}` };
 };

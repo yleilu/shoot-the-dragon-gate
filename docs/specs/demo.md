@@ -28,12 +28,15 @@ This spec sets the web test console. With the console, one person plays a whole 
 4. In the simulated-chain mode, the console can set the next cards (through TestGameTable) and move the chain time forward, so that each rule can be shown on demand.
 5. In simulated mode, the console must fund each player wallet with TON and DGS when the simulated chain starts. The tester can add more TON and DGS to each player wallet by hand with a faucet.
 6. The lobby page and each table page must show the status of the maintainer: its TON balance and whether it can pay for a Timeout. In simulated mode, the tester can add TON to the maintainer wallet with a faucet.
-7. Each table event that changes a seat or a turn (a skip, a seat removal, a Timeout and a round with adjacent gates) must leave a trace in the console that the tester can see.
+7. Each table event that changes a seat or a turn (a skip, a seat removal, a Timeout and a round with adjacent gates) must leave a trace in the console that the tester can see. Each prediction that the console rolls back must also leave such a trace, and that trace must tell the tester the reason.
 8. Each unexpected result of an action of the tester should show a reaction on the page, so that the tester understands that the action is wrong. Preferably, the reaction also tells the tester why. Automated tests must check the unpredicted uses of the console and their behavior.
 9. One script must start all the local services, and after that the viewer must be able to start to play.
 10. The on-turn card must show one player only: the player of its shown screen. The card never shows a state or a message of a different player. Examples are the countdown, the expired turn and the Timeout of the player on turn on the chain.
 11. The player on turn on the chain must never get a Timeout because a waiting screen shows on the on-turn card. While a waiting screen shows, the console must show the countdown of that turn outside the card.
 12. The console must handle each state of each control and each data area: loading, empty, error, pending, offline and ideal. No state shows a blank page, a false value or a control with no end state.
+13. In testnet mode, the console must show the prediction of a state message at once, with a pending mark on each predicted value. When the chain confirms the prediction, the console must remove the mark. When the backend rolls back the prediction, the console must return to the confirmed state.
+14. After a predicted Timeout or a predicted turn pass, the on-turn card must move on at once. The "Timed out" overlay of a predicted Timeout shows the pending mark, and its button works at once. The predicted turn of the next player shows the pending mark and an estimated countdown: the send time of the predicted message plus the turn time. It shows no gate cards, no bet controls, no Pass and no Shoot until the confirmed `RoundStarted` event of that turn.
+15. Until the chain confirms a predicted change, the console must send no action whose chain check depends on that change. The console disables each such action with a hint that names the wait. After a rollback, the action follows the confirmed state.
 
 ### Mandated mechanism
 - **MM1.** The console uses Vite, React, TypeScript, Tailwind CSS 4, shadcn/ui and Jotai, and the Bun workspace — serves intent 1.
@@ -82,10 +85,10 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **Waiting turn:** a turn of a table whose gate cards are drawn and whose hit card is not drawn. It waits for a Shoot, a Pass, a Timeout or a Leave of the player on turn.
 - **Filler:** the one extra card that the console puts first in a `SetNextCards` list during a waiting turn, so that the waiting turn draws it as its hit card (see *Next cards control*).
 - **Screen:** one view of the on-turn card (see *On-turn card*). It is the turn of the player on turn, an adjacent-gates card, a Timeout overlay or a removal screen.
-- **Screen player:** the player of a screen. For the turn screen, it is the player on turn on the chain. For a waiting screen, it is the player of the round, the Timeout or the seat removal of that screen.
-- **Turn screen:** the screen of the on-turn card that shows the turn of the player on turn on the chain, with the readouts, the bet controls, Pass and Shoot.
-- **Live turn:** the turn that waits on the chain while a waiting screen shows on the on-turn card.
-- **Turn countdown:** the time from the chain time to the turn deadline of a waiting turn, in the form "<s> s left" (see *Round area*).
+- **Screen player:** the player of a screen. For the turn screen, it is the player of the shown turn. For a waiting screen, it is the player of the round, the Timeout or the seat removal of that screen.
+- **Turn screen:** the screen of the on-turn card that shows the shown turn, with the readouts, the bet controls, Pass and Shoot. For a predicted turn, it shows the readouts only (see *Predictions*).
+- **Live turn:** the shown turn while a waiting screen shows on the on-turn card.
+- **Turn countdown:** the time from the chain time to the turn deadline of a waiting turn, in the form "<s> s left". For a predicted turn, it is the time to the estimated deadline, in the form "≈ <s> s left" (see *Round area* and *Predictions*).
 - **Table channel:** in testnet mode, the WebSocket of a table that carries its state messages (`architecture.md`, *State message*).
 - **Start view:** the view that the page shows before the console script runs (see *Page layout*).
 - **Waiting screen:** an adjacent-gates card, a "Timed out" overlay or a removal screen. Each one waits for a click of the tester (see *On-turn card*).
@@ -103,6 +106,19 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **Value slot:** a name in angle brackets in a text of *Error texts*, for example `<balance>`. The console puts the current value in its place.
 - **Wallet fee reserve:** 0.01 TON. The TON that a player wallet keeps for its own fees when it sends a message. It is a design value of the console.
 - **Misuse case:** one wrong or unusual use of a control of the console, with the reaction that the console must show (see *Misuse cases*).
+- **Prediction:** the prediction field of a state message: the predicted copy and the list of predicted messages (`architecture.md`, *Predictions*). Only testnet mode has predictions.
+- **Predicted message:** a Timeout, a Pass or a Leave in the list of the prediction. The chain did not confirm it yet (`architecture.md`, *Terms*).
+- **Predicted copy:** the copy of the table state of the prediction. Its turn has no gate cards and no turn deadline (`architecture.md`, *Terms*).
+- **Confirmed copy:** the copy of the table state of a state message, from the events and the getters of the contracts.
+- **Shown copy:** the predicted copy while the state message holds a prediction, else the confirmed copy. In simulated mode, the shown copy is always the state of the chain.
+- **Shown turn:** the turn of the shown copy.
+- **Predicted turn:** a shown turn that comes from the predicted copy and is not the turn of the confirmed copy.
+- **Estimated deadline:** the send time of the last predicted message that ends a round, plus the turn time of the table (see *Predictions*).
+- **Pending mark:** the status tag "pending" on a value that comes from the predicted copy (see *Predictions*).
+- **Removed prediction:** a predicted message that the backend removed, with its outcome, confirmed or rolled back, and the reason of a rollback (`architecture.md`, *Predictions*).
+- **Rollback:** a removed prediction with the outcome rolled back.
+- **Rollback line:** the line of the round area that tells the tester about the last rollback (see *Predictions*).
+- **Rolled-back entry:** the entry of the round history for a rollback (see *Round area*).
 
 ### Code location
 
@@ -110,11 +126,11 @@ Serves intent 1.
 
 - The console code is in `apps/web` (see `repository.md`). It is a member of the Bun workspace.
 - The console uses the TS wrappers from `packages/contracts-ts` to build each message and to read each getter.
-- The console reads the game state only from the events and the getters of the contracts (`architecture.md` intent 4).
+- The console reads the game state only from the events and the getters of the contracts (`architecture.md` intent 4). In testnet mode, it also shows the prediction of the state message. The prediction never changes a value of the confirmed copy.
 
 ### Chain connection
 
-Serves intents 2, 3, 5, 6, 9 and 12.
+Serves intents 2, 3, 5, 6, 9, 12 and 13.
 
 - Each part of the console sends messages and reads state only through the chain connection.
 - The chain connection has two versions: one for simulated mode and one for testnet mode. A change of mode changes only the chain connection.
@@ -128,7 +144,7 @@ Serves intents 2, 3, 5, 6, 9 and 12.
 - The simulated mode version runs the trace of each send in blocks at the block interval (see *Blocks*). The URL parameter `?blockMs=` sets the block interval.
 - After the deploy, the simulated mode version gives each player wallet its start funding. It adds 10 TON to the player wallet. It mints 200 DGS through the jetton master to the jetton wallet of that player. It also adds 1 TON to the maintainer wallet. A test can set a smaller TON amount for the maintainer wallet and for a player wallet. These amounts are design values of the console, not rules of the contracts.
 - The testnet mode version signs each player message in the browser and sends the signed BOC to the relay of the backend (`architecture.md`, *Player message relay*). It uses production GameTable contracts only (principle 3).
-- The testnet mode version reads the data of a table from the state messages of the table object of that table (`architecture.md`, *State message*), as `architecture.md` sets for a client. This includes the two Timeout values of the table (see *Timeout status*). From the maintainer field, it reads only the last Timeout of the table and the state Timeout failing. It reads the other parts of the maintainer status only from the console messages. From the recent events of the state messages, it reads the round history of the table page (*Round area*). From the refused transactions of the state messages, it reads the refusals of the actions of the console (see *Reactions*).
+- The testnet mode version reads the data of a table from the state messages of the table object of that table (`architecture.md`, *State message*), as `architecture.md` sets for a client. This includes the two Timeout values of the table (see *Timeout status*). From the maintainer field, it reads only the last Timeout of the table and the state Timeout failing. It reads the other parts of the maintainer status only from the console messages. From the recent events of the state messages, it reads the round history of the table page (*Round area*). From the refused transactions of the state messages, it reads the refusals of the actions of the console (see *Reactions*). From the prediction field and the removed predictions of the state messages, it reads the prediction and the rollbacks (see *Predictions*).
 - The testnet mode version reads the lobby table list, the open results, the maintainer status and the data of each player wallet (its seqno, its TON balance and its DGS balance) from the console messages (`architecture.md`, *Console object*). It opens the console channel when the console opens, and keeps it open on each page. It reads the address of GameLobby and the address of the jetton master only from the console messages. The console build holds no value for these two addresses.
 - The local demo uses the testnet mode version with no change. The console build gets the URL of the local backend. The sandbox chain is a different chain from TON testnet, but the chain connection sees no difference.
 - The testnet mode version signs each message of a player wallet with the seqno of that wallet from the last console message, and with an expiry time 60 s after the signing. After a send, until the expiry time of the sent message passes, it uses the larger of that seqno and the seqno of the sent message plus 1.
@@ -224,7 +240,7 @@ A Shoot or a Pass reaches the table one block or more after the press. When the 
 
 ### Page layout
 
-Serves intents 1, 5, 6, 10, 11 and 12.
+Serves intents 1, 5, 6, 10, 11, 12, 13 and 15.
 
 The console has one lobby page and one page for each table.
 
@@ -253,7 +269,7 @@ The page of a table shows these areas:
 Each player row has these parts, in this order:
 
 - The player identity: the player name and the address of the player wallet.
-- The status tags: the skip mark and the turn label. The skip mark shows on the row of a seated player with a pending skip (see **Skip mark** below). The turn label shows only on the row of the player on turn on the chain (see **Turn label** below).
+- The status tags: the skip mark and the turn label. The skip mark shows on the row of a seated player with a pending skip (see **Skip mark** below). The turn label shows only on the row of the player of the shown turn (see **Turn label** below). The pending mark shows on the row of each player whose seat, player balance, turn label or skip mark comes from the predicted copy and differs from the confirmed copy (see *Predictions*).
 - The balance readout: plain text in one cell, in the form "TON <n> · Wallet <n> DGS → Table <n> DGS". An example is "TON 9.84 · Wallet 120 DGS → Table 40 DGS". The first `<n>` is the TON balance of the player wallet, with 2 decimals, rounded down. The second `<n>` is the wallet balance. The third `<n>` is the player balance in the table. The readout is not a button. The TON value lets the tester monitor the TON that the wallet has for the fees of its actions. It has no state and no color of its own. As each other TON balance, it follows the first-load rule (area 4 of the lobby page) and the muted color (*Status bar*, **Old values**). In simulated mode, the tester adds TON with the faucet "+10 TON" of the lobby page (*Test controls*).
 - The Move DGS buttons: one button group with the two buttons "Deposit" and "Withdraw". Each one opens the same Move DGS popover, which sends the actions Deposit and Withdraw. The pressed button sets the direction of the popover at the open (see *Move DGS popover*). Deposit is a jetton transfer from the wallet to the table (see `contracts/jetton.md`). Withdraw moves DGS from the player balance back to the wallet. While the popover is open, the button that opened it shows its open state in the neutral grey style, never with the orange border. The open state is neither the primary action nor the selected state, so it uses no orange (*Visual style*).
 - The seat button (see **Seat button** below).
@@ -267,7 +283,7 @@ The table checks each action, also Deposit and Withdraw (principle 1). The conso
 
 - For a player with no seat, the button shows Join and sends a Join.
 - For a seated player, the button shows Leave and sends a Leave.
-- The console reads the seat from the seats of the table in the last snapshot. While the action of the button is pending, the button keeps its label and shows its spinner (*Reactions*, **Pending actions**). After the result, the label follows the seats again.
+- The console reads the seat from the seats of the shown copy in the last snapshot. While the action of the button is pending, the button keeps its label and shows its spinner (*Reactions*, **Pending actions**). After the result, the label follows the seats again.
 - The button has the same place and a fixed width of 80 px in each row and in each state, also with the spinner. So the row does not shift when the label changes.
 
 **Unknown player.** In testnet mode, a seated player can have a key that is not in this browser, for example a key of a different browser. The console has no player name for that player.
@@ -283,9 +299,11 @@ The table checks each action, also Deposit and Withdraw (principle 1). The conso
 2. A `RoundStarted` event of that player removes the mark. The table started the turn, so it removed the pending skip.
 3. A `SeatRemoved` event of that player removes the mark with the row.
 
+While the state message holds a prediction, the skip marks follow the pending skips of the seats of the predicted copy.
+
 The mark has the mark ⚠ (*Visual style*). Its text tells the tester that the table skipped the turn of the player. It also tells the tester that the player must deposit to one blind or more before the next turn of that player. Else the table removes the seat at that turn. The hint of the mark shows the amount that the player needs: one blind less the player balance.
 
-**Turn label.** The row of the player on turn on the chain shows the label "on turn · <s> s left", with the turn countdown. The console reads the turn and the turn deadline from the chain, not from the screen that the on-turn card shows. So the label shows also while a waiting screen of a different player waits for a click (intent 11).
+**Turn label.** The row of the player of the shown turn shows the label "on turn · <s> s left", with the turn countdown. For a predicted turn, the label is "on turn · ≈ <s> s left", with the estimated countdown (*Predictions*). The console reads the turn and the turn deadline from the shown copy, not from the screen that the on-turn card shows. So the label shows also while a waiting screen of a different player waits for a click (intent 11).
 
 - At and after the turn deadline, the label shows "on turn · ⚠ turn expired".
 - No other row shows a turn label. When no turn waits, no row shows it.
@@ -362,7 +380,7 @@ The maintainer state "lost contact" stays as *Maintainer status* sets it. In sim
 
 **Old values.** In testnet mode, while a channel is offline, each value that the console reads from the messages of that channel shows in the muted color:
 
-- Table channel: the readouts of the on-turn card, the pot, the player balances of the rows and of the seat ring, the Timeout values of the status bar, the state Timeout failing and the overlay states Waiting and Stuck.
+- Table channel: the readouts of the on-turn card, the pot, the player balances of the rows and of the seat ring, the Timeout values of the status bar, the state Timeout failing, the overlay states Waiting and Stuck, the estimated countdown and each pending mark.
 - Console channel: the lobby table list, the TON balances and the wallet balances, and the maintainer status other than the state.
 
 Each such value keeps its last value. The muted color tells the tester that the value can be old.
@@ -375,18 +393,18 @@ The bar stays at the bottom of the page, so it covers the part of the page below
 
 ### Round area
 
-Serves intents 1, 7, 10, 11 and 12.
+Serves intents 1, 7, 10, 11, 12 and 13.
 
 The round area of a table page has these parts:
 
 1. **Next step line:** a line at the top of the area. It tells the tester the next action, from the state of the table. The line is outside the on-turn card. So it can name the player of the live turn while the card shows a different player (intent 10). The line uses the first rule that applies:
    0. Testnet mode, and the table channel is offline: "⚠ The table connection dropped at <time>. The console connects again. The turn, the time left, the balances and the Timeout state can be old." While a waiting screen shows, the line then adds the text of rule 1 after this text, with "≤ <s> s left" in place of "<s> s left".
-   1. A waiting screen shows, and a turn waits on the chain. The line names the live turn first, then the click:
+   1. A waiting screen shows, and a shown turn waits. The line names the live turn first, then the click:
       - The turn deadline is in the future, and no other waiting screen follows the shown screen: "<player>'s turn runs · <s> s left. Click "<label>" to go to it."
       - The turn deadline is in the future, and `<K>` other waiting screens follow the shown screen: "<player>'s turn runs · <s> s left. <K> more screens wait before it: click "<label>", or click "Skip to now" to go to the turn now." With "screen waits" in place of "screens wait" when `<K>` is 1.
       - The turn is expired: "⚠ <player>'s turn is expired.", then the Timeout sentence of rule 2, then "Click "<label>" on the on-turn card."
 
-      `<player>` is the player on turn on the chain. `<label>` is the label of the button of the shown screen. `<K>` is the `<K>` of the lag line.
+      `<player>` is the player of the shown turn. `<label>` is the label of the button of the shown screen. `<K>` is the `<K>` of the lag line.
    2. The turn screen shows, and the turn is expired. The line shows the Timeout sentence:
       - Simulated mode, maintainer state too low: "The maintainer TON is too low. Press "Faucet +10 TON" in the status bar."
       - Testnet mode, maintainer state too low: "The maintainer TON is too low, so no Timeout comes. The backend operator must fund the maintainer wallet."
@@ -394,8 +412,10 @@ The round area of a table page has these parts:
       - Else: "Wait for the Timeout. The maintainer sends it."
    3. A waiting screen shows, and no turn waits: "Click "<label>" on the on-turn card."
    4. The seated players are fewer than the min players: join more players.
-   5. A turn waits: Shoot or Pass for the player on turn.
+   5. A turn waits: Shoot or Pass for the player on turn. For a predicted turn: "Wait for the chain to start the turn of <player>."
    6. Else: wait for the next round.
+
+   For a predicted turn, each "<s> s left" of the line is "≈ <s> s left", with the estimated countdown. A predicted turn has no turn deadline, so it is never expired, and rule 2 never applies to it (*Predictions*).
 2. **Cards:** the two gate cards and the slot of the hit card of the current round.
 3. **Pot:** to the right of the cards, the pot shows these values:
    - The pot number. The first pot of the table has the number 1. Each `PotEnded` event adds 1.
@@ -408,17 +428,18 @@ The round area of a table page has these parts:
    - The ring shows only the seated players, in the seat order. It shows no empty seat and no join slot.
    - The first player in the seat order is at the top of the ring. The other seated players follow clockwise, in the seat order, at equal spacing.
    - Each seat keeps its place on the ring from turn to turn. The ring never rotates to put the player on turn at the top. Only a change of the seated players (a Join, a Leave or a seat removal) changes the places and the spacing.
-   - The ring marks the player on turn in its place: the avatar of that player has an outline ring, and the name of that player has the foreground color. The names of the other players have the muted color.
+   - The ring marks the player of the shown turn in its place: the avatar of that player has an outline ring, and the name of that player has the foreground color. The names of the other players have the muted color.
    - The caption below the seat count is "seated · min <minPlayers>". It has no mark of a turn order. The ring has the accessible name "Seats in seat order".
    - When the pointer is on a player of the ring, the ring shows these values of the player:
      - The player name and the place in the seat order.
      - The player balance and the wallet balance.
      - The pot blind, paid or due.
      - The Timeout count.
-5. **Round history:** below the other parts, in an area that scrolls. It shows one entry for each ended round, each skip and each seat removal. The newest entry is first, by the `lt` of its events:
+5. **Round history:** below the other parts, in an area that scrolls. It shows one entry for each ended round, each skip, each seat removal and each rollback. The newest entry is first, by the `lt` of its events. A rolled-back entry has no event. It goes above each entry that the console had when the console read the rollback:
    - **Round:** the console reads the entry from the events `RoundStarted` and `RoundEnded`. The entry shows the round id, the player name, the cards, the choice, the bet, the outcome and the money change.
    - **Skip:** the console reads the entry from a `TurnSkipped` event. The entry shows the player name and tells the tester that the table skipped the turn, because the player balance was less than one blind. A skip has no round id, no cards and no money change (`gameplay/table-flow.md`, *Turn start*).
    - **Seat removal:** the console reads the entry from a `SeatRemoved` event with the reason ShortTurn or Timeout. The entry shows the player name and the reason. A Leave gets no entry of this kind, because the tester sent it.
+   - **Rolled-back entry:** the console reads the entry from a rollback (*Predictions*). The entry shows the player name, the round id, the kind of the predicted message, the chip "⚠ rolled back" and the reason text of the rollback. It shows no cards and no money change. Its text has the muted color. The chip has a dashed outline. So the entry looks different from an entry of a chain event.
 
    A player with no player name shows as a short address in the form of the status bar (*Status bar*, rule 3). An example is a player whose key is not in this browser. Its hint shows the full address. So the Outcome column stays in view at a page width of 1280 px.
 
@@ -430,7 +451,7 @@ Example of rule 1:
 Bob's turn runs · 24 s left. Click "No move, next round" to go to it.
 ```
 
-**Turn countdown.** Three places show the turn countdown: the Next step line (rule 1), the turn label of the row (*Page layout*) and the time readout of the turn screen (*On-turn card*). Each place reads the chain time and the turn deadline of one state of the table, in one render, and shows the form "<s> s left". So the three places never show different values. In testnet mode, while the table channel is offline, each place shows "≤ <s> s left" in the muted color. The turn deadline is a fixed time, so the value is an upper limit. The turn itself can be over.
+**Turn countdown.** Three places show the turn countdown: the Next step line (rule 1), the turn label of the row (*Page layout*) and the time readout of the turn screen (*On-turn card*). Each place reads the chain time and the turn deadline of one state of the table, in one render, and shows the form "<s> s left". So the three places never show different values. In testnet mode, while the table channel is offline, each place shows "≤ <s> s left" in the muted color. The turn deadline is a fixed time, so the value is an upper limit. The turn itself can be over. For a predicted turn, each place shows the estimated countdown "≈ <s> s left" of one estimated deadline, in one render (*Predictions*). While the table channel is offline, it has the muted color.
 
 **Screen reader.** The line is a polite live region (`aria-live="polite"`). A screen reader reads the line when its rule changes, not at each second. The seconds of each turn countdown are in an element with `role="timer"`, which a screen reader does not read at each change.
 
@@ -438,7 +459,7 @@ The round area shows the time to the turn deadline only in rule 1 of the Next st
 
 ### On-turn card
 
-Serves intents 1, 7, 10 and 11, `gameplay/round.md` intents 3, 4 and 6, and `gameplay/table-flow.md` intent 6.
+Serves intents 1, 7, 10, 11 and 14, `gameplay/round.md` intents 3, 4 and 6, and `gameplay/table-flow.md` intent 6.
 
 The on-turn card follows the player on turn. After a Shoot or a Pass, the card shows the next player on turn by itself. After a round with adjacent gates, after a Timeout and after a seat removal at a turn start, the card waits for a click of the tester. See **Adjacent gates**, **Timeout overlay** and **Removal screen** below. When more screens wait, the lag line lets the tester skip them (see **Lag line** below).
 
@@ -516,14 +537,17 @@ The chance of a tile is a fraction of the shoe copy: the cards that give the out
 
 **Timeout overlay.** When the turn of the turn screen is expired, a dim overlay covers the card. A waiting screen never gets the overlay of a different turn (intent 10). The tester must see what happened before the card moves on. The overlay has these states:
 
-1. **Waiting:** the simulated maintainer or the backend did not send the Timeout yet, or sent it and the table did not confirm it yet. The overlay tells the tester that the turn is expired and that the console waits for the Timeout. It shows no button.
+1. **Waiting:** the simulated maintainer or the backend did not send the Timeout yet, or sent it and the table did not confirm it yet. Also, the state message holds no prediction of that Timeout. The overlay tells the tester that the turn is expired and that the console waits for the Timeout. It shows no button.
 2. **Stuck:** the maintainer sends no Timeout. The overlay shows no button. Its text tells the tester the reason:
    - Maintainer state too low, simulated mode: the maintainer TON is too low. Press "Faucet +10 TON" in the status bar (see *Simulated maintainer*).
    - Maintainer state too low, testnet mode: the maintainer TON is too low, so no Timeout comes. The backend operator must fund the maintainer wallet.
    - Maintainer state Timeout failing, testnet mode: the Timeouts of this round fail with the exit code of the status bar. Report it as a defect, with the code.
-3. **Timed out:** the table confirmed the Timeout. The overlay shows these lines and one button, "Timed out, next round":
+3. **Timed out:** the table confirmed the Timeout, or the prediction holds the Timeout (testnet mode). The overlay shows these lines and one button, "Timed out, next round":
    - The text "<name> has timed out", with the player name in place of `<name>`.
-   - At the second Timeout in a row for the player, a line that tells the tester that the player leaves the seat.
+   - At the second Timeout in a row for the player, a line that tells the tester that the player leaves the seat. For a predicted Timeout, the line shows when the predicted copy has no seat of the player.
+   - For a predicted Timeout, the pending mark (*Predictions*, **Predicted Timeout**).
+
+In the states Waiting and Stuck, Pass and Shoot stay reachable above the overlay (misuse case 15). In the state Timed out, the overlay covers Pass and Shoot too.
 
 The card moves to the next screen only when the tester clicks "Timed out, next round". The button sends no message. The table already moved the turn in the Timeout message. The console does not pause the chain time while the card waits.
 
@@ -546,6 +570,103 @@ A seat removal after the second Timeout in a row gets no removal screen. The Tim
 - The lag line shows the text "Chain is at round <N>, <K> screens left", with "screen" in place of "screens" when `<K>` is 1. `<N>` is the round id of the current round on the chain. `<K>` is the number of waiting screens after the shown screen.
 - The lag line has the button "Skip to now". A click drops the shown screen and each waiting screen at once. The card then shows the current state on the chain: the turn of the player on turn now, or no turn. When that turn is expired, the card shows the Timeout overlay of that turn.
 - The click sends no message. The console does not pause the chain time, also while the lag line shows.
+
+### Predictions
+
+Serves intents 7, 12, 13, 14 and 15, and `architecture.md` intents 1, 4 and 12.
+
+In testnet mode, the backend predicts the result of a Timeout, a Pass and a Leave before the chain confirms it (`architecture.md`, *Predictions*). The console shows the prediction at once, so that the tester does not wait for the chain. The contract stays the only authority (principle 1). The confirmed copy always replaces a prediction.
+
+**Source.**
+
+- The console reads the prediction only from the prediction field of the state message, and the rollbacks only from its removed predictions (*Chain connection*).
+- The console computes no prediction of its own. It never reads the queue copy, the shoe copy or the next cards control for a prediction. So each browser of a table shows the same prediction (`architecture.md` intent 1).
+- Simulated mode has no prediction. In simulated mode, the page shows no pending mark, no predicted turn, no rollback line and no rolled-back entry (`architecture.md` intent 12).
+- A state message holds only the last 10 removed predictions. So the console keeps each removed prediction that it got, by its hash, its kind and its round id, as it keeps the recent events.
+- A Join and a Shoot have no prediction (`architecture.md` intents 7 and 8). The console shows a Join and a Shoot only from the confirmed copy. Their buttons keep the pending state of *Reactions* until the result.
+
+**Shown copy.** The page shows these values from the shown copy:
+
+- The seats: the seated players and the bench players, the seat ring and the seat button of each row.
+- The player balances: the balance readout of each row, the seat ring and the Balance readout of the on-turn card.
+- The pot size.
+- The player of the shown turn: the turn label, the mark of the seat ring, the turn screen of the on-turn card and the Next step line.
+- The timeout counts and the skip marks.
+
+The page shows some values only from the confirmed copy. These are the gate cards, the round id, the turn deadline, the round history of chain events, the shoe copy, the pot number, the last change of the pot and the status bar. The status bar shows the last Timeout as "sent" while the prediction holds that Timeout (*Timeout status*).
+
+Each number shows one state only (*Visual style*). A predicted number shows the predicted value, with the pending mark next to it. It never shows the confirmed value at the same time.
+
+**Pending mark.** The pending mark is the status tag "pending":
+
+- It has the neutral color and a dashed outline. It has no orange and no mark ⚠ (*Visual style*). It is text, so a value is not marked by color alone.
+- Its hint is "Predicted from <messages>. The chain did not confirm it yet." `<messages>` lists each predicted message of the prediction, oldest first, in the form "<kind> of <player>", separated by ", ". `<kind>` is "Timeout", "Pass" or "Leave". An example is "Predicted from Timeout of Alice, Leave of Carol. The chain did not confirm it yet."
+- It shows in these places:
+  1. The header of the on-turn card on a predicted turn, and the "Timed out" overlay of a predicted Timeout.
+  2. The status tags of each player row whose seat, player balance, turn label or skip mark in the shown copy differs from the confirmed copy.
+  3. Next to the pot size, when the pot of the predicted copy differs from the pot of the confirmed copy.
+  4. Below the caption of the seat ring, when the seats or the player on turn of the predicted copy differ from the confirmed copy.
+- When a state message holds no prediction, the page shows no pending mark, in the same render.
+
+**Estimated deadline.** The estimated deadline is the send time of the last predicted message that ends a round, plus the turn time of the table. `architecture.md`, *Predictions*, sets which predicted messages end a round. The estimated countdown is the time from the chain time to the estimated deadline, in whole seconds, in the form "≈ <s> s left". It never shows less than "≈ 0 s left". The confirmed `RoundStarted` event sets the turn deadline, so the countdown can change by some seconds at the confirmation.
+
+**Predicted turn.** On a predicted turn, the turn screen of the on-turn card shows these parts:
+
+- The header "<name>'s turn" with the seat and the pending mark.
+- The time readout "≈ <s> s left", with the hint "Estimated from the send time of the <kind> plus the turn time. The round start on the chain sets the turn deadline." `<kind>` is the kind of the last predicted message that ends a round.
+- The readouts Balance, Pot and Wallet, from the shown copy.
+- The line "Waits for the chain to start this turn. The round start gives the gate cards and enables the bet controls, Pass and Shoot."
+
+The screen shows no gate cards, no bet controls, no High or Low choice, no outcome tiles, no Pass and no Shoot. The Timeout overlay never covers a predicted turn, because a predicted turn has no turn deadline. When the confirmed `RoundStarted` event of the turn comes, the card shows the normal turn screen of that turn. When that round has adjacent gates, the card shows the adjacent-gates card.
+
+**Predicted Timeout.** This rule applies when the prediction holds a Timeout with the round id and the player of the turn screen. Then the Timeout overlay of that turn shows the state Timed out with the pending mark. This also applies when the clock of the browser is before the turn deadline (*On-turn card*, **Timeout overlay**).
+
+1. The button "Timed out, next round" works at once. A click acknowledges the Timeout of that round. The card then shows the shown turn: the predicted turn of the next player, or no turn.
+2. When the confirmed Timeout of an acknowledged round comes, the card shows no second "Timed out" screen for it.
+3. When the confirmation comes before the click, the overlay stays, and only the pending mark goes.
+4. On a rollback of the Timeout, the acknowledgment of that round goes. The card shows the confirmed state: the turn screen of that turn, with the overlay state Waiting or Stuck when the turn is expired.
+
+**Predicted Pass and Leave.** After a predicted Pass or a predicted Leave of the player on turn, the card shows the predicted turn of the next player at once, with no click. The reaction of a Pass of the card follows *Reactions*, **Card actions and a new screen**. So the result area of the row of that player shows it. A predicted Leave of a different player moves the row of that player to the bench players, with the pending mark, and changes no screen of the card.
+
+**Blocked actions.** While the state message holds a prediction, the chain still has the confirmed copy. So the console disables each action whose chain check depends on a predicted change, until the chain confirms that change:
+
+| Action | Disabled when | The chain would refuse it with |
+|---|---|---|
+| Shoot and Pass of the turn screen | The shown turn is a predicted turn. The predicted turn screen has no Pass and no Shoot (**Predicted turn**) | `1301 NotOnTurn` |
+| The seat button with Leave | Its player is the player of a predicted turn | No code: the Leave would change the input of the prediction (`architecture.md` intent 9) |
+| The seat button with Join | The predicted copy removed the seat of its player | `1200 AlreadySeated` |
+| The seat button with Join | The confirmed copy has all max seats in use, and the predicted copy has a free seat | `1202 TableFull` |
+| The button "Withdraw" of the row, and the Withdraw option of the Move DGS popover | The predicted copy removed the seat of its player | `1500 SeatedWithdraw` |
+
+Each disabled control has the hint of *Disabled controls*. The hint names the predicted message that made the change: for a seat removal, the message that removed the seat. For a turn, the last predicted message that ends a round. When the confirmed copy no longer differs on that value, the control follows the confirmed copy. This applies after a confirmation and after a rollback. After a rollback of a seat removal, the player keeps the seat, and the seat button shows Leave.
+
+**Rollbacks.** For each new rollback, the console runs these four steps and no other step. A rollback is rare (`architecture.md` intent 9), so the path needs no other mechanism:
+
+1. Detect the rollback: a removed prediction with the outcome rolled back that the console did not have.
+2. Show the confirmed state. The state message of the rollback already gives it: its prediction field holds no predicted value of that message.
+3. Show the rollback line.
+4. Add the rolled-back entry to the round history (*Round area*).
+
+The removed predictions of the first state message of a table give rolled-back entries, but no rollback line. This is the same as the waiting screens of the first view of a table (*On-turn card*). A removed prediction with the outcome confirmed adds nothing to the page.
+
+The reaction of an action of this browser follows *Reactions*. For example, a rolled-back Pass with the reason `exitCode` shows the refusal of the refused transaction with the same hash. A rolled-back Pass with the reason `messageExpired` shows `R3 MessageExpired` at the end of its time limit.
+
+**Rollback line.** The rollback line is a line of the round area, directly below the Next step line. It is outside the on-turn card, so the card keeps one player (intent 10):
+
+- It shows the newest rollback of the table in the form "⚠ Prediction rolled back: <kind> of <player>. <reason>". `<reason>` is the reason text below.
+- It has one button, "Dismiss". A click hides the line and sends no message. A newer rollback shows the line again.
+- It has the neutral color and no orange. It is a polite live region (`aria-live="polite"`).
+- In the same render as the line, the overlay state, the seats and the turn follow the confirmed copy. For a rolled-back Timeout, the overlay shows Waiting, or Stuck with the reason of *On-turn card*, **Timeout overlay**.
+
+| Reason | Reason text |
+|---|---|
+| `differs` | "The chain applied it with a different result, for example after a Join that came first." |
+| `exitCode` | "The table refused it with <code> <name>." `<name>` is the name of the exit code (*Error texts*) |
+| `roundChanged` | "The round on the chain changed before it arrived." |
+| `messageExpired` | "It did not reach the chain before it expired: R3 MessageExpired." |
+| `timeoutFailing` | "The Timeouts of this round fail with exit code <code>." `<code>` is the exit code of the state Timeout failing of the maintainer field |
+
+The rolled-back entry shows the same reason text.
 
 ### Shoe copy
 
@@ -936,7 +1057,7 @@ No action of the console can cause the other codes of the contracts. The console
 
 ### Disabled controls
 
-Serves intents 8 and 12.
+Serves intents 8, 12 and 15.
 
 Each control that the page disables has a hint. The hint shows when the pointer is on the control or when the control has the keyboard focus, also while the control is disabled. A disabled control stays in the tab order. The page marks it as disabled for assistive technology (`aria-disabled`) and ignores its press. The hint tells the tester why the control is disabled and what enables it. In the hints, `<step>` is the label of the quick step, and `<label>` and `<value>` are the label and the value of the stepper. The other value slots are the value slots of *Error texts*:
 
@@ -955,10 +1076,15 @@ Each control that the page disables has a hint. The hint shows when the pointer 
 | Max of the Move DGS popover | The balance line shows "—" (*Move DGS popover*) | "The console did not read this balance yet. The first read enables Max." |
 | Shoot and Pass of the on-turn card | Testnet mode, and the player on turn has no key in this browser (*Page layout*, **Unknown player**) | "This browser has no key for `<onTurn>`. The browser that holds the key can act for this player." |
 | The seat button and the Move DGS buttons of a player row, Shoot and Pass of the on-turn card, and the open button | Testnet mode, and the console cannot read the stored test keys | "The test keys in this browser are unreadable. Press "Clear keys" in the Test keys panel." |
+| The seat button of a player row, the button "Withdraw" of a player row and the Withdraw option of the Move DGS popover | Testnet mode, and the action depends on a predicted change that the chain did not confirm yet (*Predictions*, **Blocked actions**) | "The chain did not confirm the `<kind>` of `<player>` yet. The confirmation enables this control." |
 
 In testnet mode, `<expiry>` of an open with no lobby transaction is the expiry time of its message plus 10 s (*Open a table form*).
 
+In the hint of a blocked action, `<kind>` is the kind of the predicted message that made the change, "Timeout", "Pass" or "Leave", and `<player>` is the player of that message (*Predictions*, **Blocked actions**).
+
 The button "Withdraw" of the row, the Withdraw option and the submit button in Withdraw of a seated player are not disabled controls. The option and the submit button show muted text and a dashed outline with a hint, and a press sends the Withdraw (*Move DGS popover*, **Withdraw of a seated player**).
+
+A player whose seat the predicted copy removed has no seat in the shown copy. So the row of the blocked actions applies to that player, and the rule of a seated player does not apply.
 
 ### Misuse cases
 
@@ -1013,6 +1139,10 @@ Each row is one misuse case of a person at the console. "Refused" names the code
 | 43 | Test keys panel | One click on "Clear keys" with readable keys | Nothing is cleared. The panel shows the confirmation, and the focus is on "Cancel" (*Wallets*). |
 | 44 | On-turn card | Shoot, and the turn moves to the next player before the result | Allowed. The card of the next player shows Pass and Shoot enabled and no reaction. The result area of the row of the first player shows "Shoot (card)" with its result (*Reactions*). |
 | 45 | Each action of a player wallet | An action with test keys that the console cannot read, in testnet mode | Nothing is sent. The control is disabled, and its hint shows (*Disabled controls*). |
+| 46 | Player row | In testnet mode, Join of a player whose seat a predicted Timeout removed, before the chain confirms the Timeout | Nothing is sent. The seat button shows Join, it is disabled, and its hint names the Timeout of that player. `1200 AlreadySeated` never shows. |
+| 47 | Player row | In testnet mode, Leave of the player of a predicted turn, before the chain confirms the turn pass | Nothing is sent. The seat button is disabled, and its hint names the predicted message. |
+| 48 | Player row | In testnet mode, Join of a bench player at a full table, after a predicted seat removal and before the chain confirms it | Nothing is sent. The seat button is disabled, and its hint names the predicted message. `1202 TableFull` never shows. |
+| 49 | Move DGS, Withdraw | In testnet mode, Withdraw of a player whose seat a predicted Timeout removed, before the chain confirms the Timeout | Nothing is sent. The button "Withdraw" of the row and the Withdraw option of the popover are disabled, and their hint names the Timeout. `1500 SeatedWithdraw` never shows. |
 
 ### Exceptions to full automation
 
@@ -1173,3 +1303,16 @@ A game on TON testnet needs testnet TON and a deployed backend. The operator mus
 - [ ] An automated browser test in simulated mode with a fake browser clock loads the page with `?blockMs=0`. The test presses Pass and does not move the fake clock. The reaction shows "ok", and the round history shows the entry of the Pass. (intent 2)
 - [ ] An automated browser test with a fake browser clock loads the page with no `?blockMs=`. The test presses Pass and moves the fake clock 800 ms forward. The reaction still shows "sending". (intent 2)
 - [ ] An automated browser test loads the page with `?blockMs=-1`. The page shows "⚠ The simulated chain did not start." with the error name `BlockIntervalInvalid` and the button "Reload". (intent 12)
+- [ ] An automated browser test in testnet mode with a fake backend and a fake browser clock seats Alice, Bob and Carol and lets the turn of Alice expire. A state message holds a prediction of a Timeout of Alice, with the predicted turn of Bob. In the same render, the Timeout overlay of Alice shows "Alice has timed out", the pending mark and the enabled button "Timed out, next round". The rows of Alice and Bob show the pending mark. The status bar shows the current turn of the confirmed copy and the last Timeout "sent". The overlay covers Pass and Shoot. (intents 13 and 14)
+- [ ] The same test clicks "Timed out, next round". The card shows the predicted turn of Bob: the header with the pending mark, the time readout "≈ <s> s left" with `<s>` equal to the send time of the Timeout plus the turn time less the chain time, and the readouts. The card shows no gate cards, no bet controls, no High or Low choice, no outcome tiles, no Pass and no Shoot. The row of Bob shows "on turn · ≈ <s> s left" with the same `<s>`, and the Next step line shows "Wait for the chain to start the turn of Bob.". The fake relay receives no BOC. (intents 14 and 15)
+- [ ] The same test sends the confirmed state: a state message with the events `RoundEnded` (Timeout of Alice) and `RoundStarted` of Bob, the turn of Bob with gate cards and a turn deadline, no prediction and a removed prediction with the outcome confirmed. The page shows no pending mark. The card shows the turn screen of Bob with the gate cards and enabled Pass and Shoot, and its countdown reads the turn deadline. No second "Timed out" screen of Alice shows, and the page shows no rollback line. (intents 13 and 14)
+- [ ] A second run of the same test sends the confirmed state before the click. The overlay of Alice stays and loses only the pending mark. After the click, the card shows the turn screen of Bob. (intent 14)
+- [ ] An automated browser test in testnet mode with a fake backend runs one case for each rollback reason of a predicted Timeout of Alice: `exitCode` 1304, `messageExpired`, `roundChanged` and `timeoutFailing` with the exit code 1100 in the maintainer field. Each case clicks "Timed out, next round" first. After the state message of the rollback, the card shows the confirmed state: the turn screen of Alice with the overlay Waiting, or Stuck for `timeoutFailing`, or the state of the changed round for `roundChanged`. The rollback line shows "⚠ Prediction rolled back: Timeout of Alice." and the reason text of the reason, with the code and its name for `exitCode`. The round history shows a rolled-back entry with the chip "⚠ rolled back" and the same reason text above the older entries. The page shows no pending mark. A click of "Dismiss" hides the line and sends no message. (intents 7 and 13)
+- [ ] An automated browser test in testnet mode with a fake backend sends a prediction of a Timeout of Alice with the predicted turn of Bob. Then it sends the confirmed state with the turn of Carol, after a Join of Carol that came first, and a removed prediction with the reason `differs`. The card shows the turn screen of Carol with no pending mark, and the rollback line and the rolled-back entry show the reason text of `differs`. (intents 7 and 13)
+- [ ] An automated browser test in testnet mode with a fake backend opens a table page whose first state message holds a removed prediction with the outcome rolled back. The round history shows its rolled-back entry, and the page shows no rollback line. (intent 7)
+- [ ] An automated browser test in testnet mode with a fake backend presses Pass on the card of Alice. The fake relay returns a hash, and the next state message holds a prediction of a Pass with that hash and the predicted turn of Bob. With no click, the card shows the predicted turn of Bob, and the result area of the row of Alice shows "Pass (card) · sending". After the confirmed state with an event that has that hash, the row of Alice shows "ok", and the page shows no pending mark. (intents 13 and 14)
+- [ ] An automated browser test in testnet mode with a fake backend covers misuse cases 46 to 49. Alice has her first Timeout in a row from before. The table has max seats 3, and Alice, Bob and Carol are seated. A prediction of the second Timeout of Alice removes her seat, with the predicted turn of Bob. The row of Alice moves to the bench players with the pending mark. Its seat button shows Join and is disabled, and its button "Withdraw" and the Withdraw option of the popover are disabled. The seat button of Bob (Leave) and the seat button of the bench player Dave (Join) are disabled. Each hint shows "The chain did not confirm the Timeout of Alice yet. The confirmation enables this control.", on the pointer and on the keyboard focus. The fake relay receives no BOC for the presses. After a rollback with the reason `exitCode` 1304, Alice is seated again, her seat button shows Leave and is enabled, and the buttons of Bob and Dave follow the confirmed copy. A second run sends the confirmed state in place of the rollback: the seat button of Alice shows Join and is enabled. (intent 15)
+- [ ] An automated browser test in testnet mode with a fake backend sends a prediction of a Leave of Carol, who is not on turn. The row of Carol moves to the bench players with the pending mark, and the card shows no change. After a rollback with the reason `exitCode` 1201, Carol is seated again, and the round history shows the rolled-back entry of the Leave of Carol. (intents 7 and 13)
+- [ ] An automated browser test in testnet mode with a fake backend closes the table channel while a prediction shows. The estimated countdown and each pending mark show in the muted color. (intent 12)
+- [ ] An automated browser test in simulated mode lets one turn time out, presses Pass on the card and presses Leave of a seated player. The page shows no pending mark, no rollback line and no rolled-back entry at any time. (`architecture.md` intent 12)
+- [ ] A unit test of the testnet snapshot gives a state message with a prediction. The table view holds the predicted copy with a turn that has no gate cards and no turn deadline, and its confirmed values stay those of the confirmed copy. A search of the source files of `apps/web/src` other than test files finds no import of `apps/backend/src/prediction-rules`. (`architecture.md` intent 1)

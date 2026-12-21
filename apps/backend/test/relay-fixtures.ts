@@ -12,7 +12,7 @@ import { setActiveWallet, v5r1WalletOf } from './player-wallet';
 import { addressOf } from './sockets';
 import type { Cell } from '@ton/core';
 import type { FakeTableState } from './fake-table';
-import type { FakeTonApi } from './fake-ton-api';
+import type { FakeTonApi, FakeTransaction } from './fake-ton-api';
 import type { RelayDeps } from '../src/relay';
 
 // The shared values of the relay tests.
@@ -108,9 +108,10 @@ export const alarmOf = (): Promise<number | null> =>
  *
  * @param fake - The fake TON API.
  * @param hops - The accounts after the player wallet, in the order of the trace.
+ * @param lastHop - Values of the last transaction of the trace, for example the exit code of a failed transaction.
  * @returns A function that adds the next transaction of the trace.
  */
-export const traceOfRelayed = (fake: FakeTonApi, hops: readonly Address[]): (() => void) => {
+export const traceOfRelayed = (fake: FakeTonApi, hops: readonly Address[], lastHop: Partial<FakeTransaction> = {}): (() => void) => {
   const accounts = [PLAYER.address, ...hops];
   let next = 0;
 
@@ -126,7 +127,8 @@ export const traceOfRelayed = (fake: FakeTonApi, hops: readonly Address[]): (() 
       lt: BigInt(100 + next),
       nowMs: 0,
       inMessageHash: next === 0 ? 'fake-hash-1' : `internal-${next}`,
-      ...(next === 0 ? {} : { traceOf: 'fake-hash-1' })
+      ...(next === 0 ? {} : { traceOf: 'fake-hash-1' }),
+      ...(next === accounts.length - 1 ? lastHop : {})
     });
     next += 1;
   };

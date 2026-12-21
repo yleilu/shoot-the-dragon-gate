@@ -1,12 +1,12 @@
 import { isNotReady, readTableConfig, readTableCopy, readTableVersion, readUpkeepCopy } from './reads';
-import { EMPTY_RECENT, recentMessageOf, withRelayHashes, withTransactions } from './recent-events';
+import { EMPTY_RECENT, recentMessageOf, withRelayHashes, withTraceRefusals, withTransactions } from './recent-events';
 import { foldTransactions, tableStateOf, tableTransactionOf } from './table-fold';
 import { countFailedTimeouts, failedTimeoutsOf, timeoutsStopped } from './timeout-schedule';
 import { BACKEND_VERSION } from './version';
 import type { Address } from '@ton/core';
 import type { MaintainerField, StateMessage, TableConfigMessage, TableVersionMessage } from '@stdg/backend-api';
 import type { FeePriceCache } from './fee-prices';
-import type { Recent, RelayHash } from './recent-events';
+import type { Recent, RelayHash, TraceRefusal } from './recent-events';
 import type { TableCopy } from './table-fold';
 import type { DeadlineRetry, FailedTimeout, FailedTimeouts, LastTimeout } from './timeout-schedule';
 import type { TonApi, TonTransaction } from './ton-api';
@@ -189,19 +189,20 @@ export class TableReader {
   }
 
   /**
-   * Keeps the relay hash of each relayed message whose table transaction the trace search found
-   * (architecture.md, *Chain reads*, time 2). The events and the refused transactions of that message
-   * then hold the relay hash.
+   * Keeps the results of the trace search of the relayed messages (architecture.md, *Chain reads*,
+   * time 2). The events and the refused transactions of a found table transaction then hold the relay
+   * hash. Each failed transaction before the table becomes a refused transaction.
    *
-   * @param found - The hash of the incoming message of each found table transaction and its relay hash.
+   * @param searched - `found`: the hash of the incoming message of each found table transaction and its
+   *   relay hash. `refused`: each failed transaction before the table.
    */
-  async addRelayHashes(found: readonly RelayHash[]): Promise<void> {
-    if (found.length === 0) {
+  async addSearched({ found, refused }: { readonly found: readonly RelayHash[]; readonly refused: readonly TraceRefusal[] }): Promise<void> {
+    if (found.length === 0 && refused.length === 0) {
       return;
     }
 
     const recent = (await this.storage.get<Recent>(RECENT_KEY)) ?? EMPTY_RECENT;
-    await this.storage.put<Recent>(RECENT_KEY, withRelayHashes(recent, found));
+    await this.storage.put<Recent>(RECENT_KEY, withTraceRefusals(withRelayHashes(recent, found), refused));
   }
 
   // Reads the upkeep values first, then the transactions after the stored lt. The copy gets the lower

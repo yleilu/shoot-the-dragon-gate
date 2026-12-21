@@ -34,6 +34,9 @@ export interface RelayHash {
   readonly relayHash: string;
 }
 
+/** A failed transaction on the trace of a relayed message before the table, as a refused transaction of the table. */
+export type TraceRefusal = WithLt<RefusedTransactionMessage>;
+
 const relayHashOf = (recent: Recent, hash: string): string => recent.relayHashes.find(([message]) => message === hash)?.[1] ?? hash;
 
 /**
@@ -88,6 +91,20 @@ export const withRelayHashes = (recent: Recent, found: readonly RelayHash[]): Re
     relayHashes: [...recent.relayHashes, ...found.map(({ messageHash, relayHash }) => [messageHash, relayHash] as const)].slice(-MAX_RELAY_HASHES)
   };
 };
+
+/**
+ * Adds the failed transactions before the table that the trace search found (architecture.md,
+ * *Chain reads*, time 2), and keeps the last 10 refused transactions. The read of the table never
+ * gets such a transaction, so each one comes one time only.
+ *
+ * @param recent - The stored recent values.
+ * @param refusals - Each failed transaction before the table, with the player wallet as sender and the relay hash.
+ * @returns The new recent values.
+ */
+export const withTraceRefusals = (recent: Recent, refusals: readonly TraceRefusal[]): Recent => ({
+  ...recent,
+  refused: [...recent.refused, ...refusals].slice(-MAX_REFUSED)
+});
 
 /**
  * The recent events and the refused transactions of a state message.

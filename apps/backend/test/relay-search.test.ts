@@ -29,6 +29,7 @@ import {
   turnStarted
 } from './relay-fixtures';
 import { closeSockets, openTableSocket } from './sockets';
+import type { StateMessage } from '@stdg/backend-api';
 import type { FakeTonApi } from './fake-ton-api';
 
 // The search for a relayed message (architecture.md, *Chain reads*, time 2). Each test uses a table
@@ -37,8 +38,25 @@ import type { FakeTonApi } from './fake-ton-api';
 const SEARCH_INTERVAL_MS = 3_000;
 const EXPIRY_MS = 60_000;
 const STEP_MS = 1_000;
+const RELAY_HASH = 'fake-hash-1';
+const BALANCE_ERROR = 47;
+const JOIN_BELOW_BLIND = 1203;
 
 const stubs = () => [exports.TableObject.getByName(TABLE_RAW)];
+
+// The first load of the table, as when a browser opened the table before the relay. A first load folds
+// no transaction before it.
+const loadTable = async (): Promise<void> => {
+  await exports.TableObject.getByName(TABLE_RAW).wake(null);
+};
+
+// The first state message of a new browser of the table.
+const firstState = async (): Promise<StateMessage> => {
+  const socket = await openTableSocket(TABLE);
+  await socket.next();
+
+  return (await socket.next()) as StateMessage;
+};
 
 describe('search for a relayed message', () => {
   let fake: FakeTonApi;
@@ -136,5 +154,40 @@ describe('search for a relayed message', () => {
     expect(readsAtConnect).toBe(1);
     expect(countOf(fake, READ_PATH) - readsAtConnect).toBe(6);
     expect(countOf(fake, SEARCH_PATH)).toBe(4);
+  });
+
+  test('architecture#4 demo#8 a relayed Deposit whose jetton wallet fails with 47 gives a refused transaction with the player wallet, 47 and the relay hash, and the search stops', async () => {
+    setJettonWallet(fake, JETTON_MASTER, PLAYER.address, PLAYER_JETTON_WALLET);
+    await loadTable();
+    const readsAtLoad = countOf(fake, READ_PATH);
+    const nextInTrace = traceOfRelayed(fake, [PLAYER_JETTON_WALLET], { exitCode: BALANCE_ERROR });
+    await relayBoc({ boc: signedBocOf(PLAYER, [deposit(TABLE)]) }, depsOf([TABLE]));
+    nextInTrace();
+    nextInTrace();
+    await stepTo(3_000);
+    const atFind = { searches: countOf(fake, SEARCH_PATH), reads: countOf(fake, READ_PATH) - readsAtLoad };
+    await stepTo(12_000);
+    const searchesLater = countOf(fake, SEARCH_PATH);
+    const state = await firstState();
+
+    expect(atFind).toEqual({ searches: 1, reads: 1 });
+    expect(searchesLater).toBe(1);
+    expect(state.refused).toEqual([{ sender: PLAYER.address.toRawString(), exitCode: BALANCE_ERROR, hash: RELAY_HASH }]);
+  });
+
+  test('architecture#4 a failed table transaction that the search finds and a later read folds gives one refused transaction', async () => {
+    await loadTable();
+    const nextInTrace = traceOfRelayed(fake, [TABLE], {
+      exitCode: JOIN_BELOW_BLIND,
+      inMessage: { source: PLAYER.address.toRawString(), body: join().body.toBoc().toString('base64') }
+    });
+    await relayBoc({ boc: signedBocOf(PLAYER, [join()]) }, depsOf([TABLE]));
+    nextInTrace();
+    nextInTrace();
+    await stepTo(3_000);
+    const state = await firstState();
+
+    expect(countOf(fake, SEARCH_PATH)).toBe(1);
+    expect(state.refused).toEqual([{ sender: PLAYER.address.toRawString(), exitCode: JOIN_BELOW_BLIND, hash: RELAY_HASH }]);
   });
 });

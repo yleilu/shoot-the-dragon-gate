@@ -140,7 +140,7 @@ export class TableObject extends DurableObject<Env> {
     const now = nowMs();
     const read = this.readOnce(now);
     const searched = await this.relayed.run(now, this.address);
-    await this.reader.addRelayHashes(searched.found);
+    await this.reader.addSearched(searched);
     if (searched.read) {
       await read();
     }

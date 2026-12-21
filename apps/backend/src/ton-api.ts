@@ -58,6 +58,11 @@ export interface TonTransaction {
   readonly outMessages: readonly { readonly destination: string; readonly body: string }[];
 }
 
+/** A transaction of a trace, with the address of its account as toncenter writes it. */
+export interface TraceTransaction extends TonTransaction {
+  readonly account: string;
+}
+
 export interface GetMethodResult {
   readonly exitCode: number;
   readonly stack: readonly StackEntry[];
@@ -376,24 +381,46 @@ export class TonApi {
   }
 
   /**
-   * Finds the transaction of one account in the trace of a message (`GET /api/v3/traces` with
-   * `msg_hash`). The trace holds each transaction that the message started, also the later steps of
-   * other accounts, as far as toncenter indexed them.
+   * Reads the trace of a message (`GET /api/v3/traces` with `msg_hash`). The trace holds each
+   * transaction that the message started, also the later steps of other accounts, as far as toncenter
+   * indexed them.
+   *
+   * @param hash - The hash of the external message that started the trace.
+   * @returns Each transaction of the trace with its account, in the order of the trace. Empty when
+   *   toncenter has no trace of the message yet.
+   */
+  async traceTransactions(hash: string): Promise<readonly TraceTransaction[]> {
+    const { traces } = await this.get<{
+      traces: readonly {
+        readonly transactions_order?: readonly string[];
+        readonly transactions: Readonly<Record<string, RawTransaction & { readonly account: string }>>;
+      }[];
+    }>('/traces', { msg_hash: hash, include_actions: 'false', limit: '1' });
+
+    return traces.flatMap(({ transactions_order: order, transactions }) => {
+      const raws = order === undefined ? Object.values(transactions) : order.flatMap((txHash) => transactions[txHash] ?? []);
+
+      return raws.map((raw) => ({ ...transactionOf(raw), account: raw.account }));
+    });
+  }
+
+  /**
+   * Finds the transaction of one account in the trace of a message (see `traceTransactions`).
    *
    * @param hash - The hash of the external message that started the trace.
    * @param account - The account address.
    * @returns The transaction, or `null` when the indexed trace has no transaction of the account yet.
    */
   async findTraceTransaction(hash: string, account: string): Promise<TonTransaction | null> {
-    const { traces } = await this.get<{
-      traces: readonly { transactions: Readonly<Record<string, RawTransaction & { readonly account: string }>> }[];
-    }>('/traces', { msg_hash: hash, include_actions: 'false', limit: '1' });
     const target = Address.parse(account);
-    const transaction = traces
-      .flatMap(({ transactions }) => Object.values(transactions))
-      .find((candidate) => Address.parse(candidate.account).equals(target));
+    const found = (await this.traceTransactions(hash)).find((candidate) => Address.parse(candidate.account).equals(target));
+    if (found === undefined) {
+      return null;
+    }
 
-    return transaction === undefined ? null : transactionOf(transaction);
+    const { account: _account, ...transaction } = found;
+
+    return transaction;
   }
 
   /**

@@ -7,6 +7,7 @@ import { getterProvider } from './reads';
 import { TonApiError } from './ton-api';
 import type { Message, MessageRelaxed } from '@ton/core';
 import type { RelayRequest, RelayResponse } from '@stdg/backend-api';
+import type { RelayedMessage } from './chain-search';
 import type { KnownOpenTables, LobbyTableCache, TargetCheck } from './lobby-tables';
 import type { TableObject } from './table-object';
 import type { TonApi } from './ton-api';
@@ -183,11 +184,11 @@ const targetOf = async ({ info, body }: MessageRelaxed, wallet: Address, deps: R
   return { table: dest, check: await deps.lobbyTables.checkTarget(dest, deps.api, deps.knownOpenTables) };
 };
 
-// Wakes the table object of each table whose TableOpened event the backend knows, with the hash and
-// the expiry time of the message. A failed wake changes nothing for the sent message.
+// Wakes the table object of each table whose TableOpened event the backend knows, with the hash, the
+// expiry time and the player wallet of the message. A failed wake changes nothing for the sent message.
 const wakeKnownTables = async (
   targets: readonly Target[],
-  message: { readonly hash: string; readonly expiresAt: number },
+  message: RelayedMessage,
   deps: RelayDeps
 ): Promise<void> => {
   const tables = new Map<string, TargetCheck>();
@@ -254,7 +255,7 @@ export const relayBoc = async ({ boc }: RelayRequest, deps: RelayDeps): Promise<
   }
 
   const hash = await deps.api.sendBoc(boc);
-  await wakeKnownTables(targets, { hash, expiresAt: nowMs() + RELAYED_EXPIRY_MS }, deps);
+  await wakeKnownTables(targets, { hash, expiresAt: nowMs() + RELAYED_EXPIRY_MS, wallet: wallet.toRawString() }, deps);
 
   return { ok: true, hash };
 };

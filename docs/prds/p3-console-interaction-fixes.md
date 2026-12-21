@@ -12,7 +12,7 @@ status: draft
 
 ## Purpose
 
-The test console of `docs/specs/demo.md` must handle each state of the page, and each state must follow good web interaction practice. This PRD holds the fixes from six inputs:
+The test console of `docs/specs/demo.md` must handle each state of the page, and each state must follow good web interaction practice. This PRD holds the fixes from seven inputs:
 
 1. A design draft for the waiting screens of the on-turn card. A waiting screen is an adjacent-gates card, a "Timed out" overlay or a removal screen. While a waiting screen shows, the Next step line and the Timeout overlay read the turn on the chain. So the card of player A can show the expired turn of player B, and that overlay makes the button of player A inert.
 2. An audit of the console against an interaction checklist: 10 medium findings (M1 to M10) and 6 low findings (L1 to L6).
@@ -20,6 +20,7 @@ The test console of `docs/specs/demo.md` must handle each state of the page, and
 4. A run of the demo. It gave two changes: one control for Deposit and Withdraw in place of the two balance popovers, and fixed seat places on the seat ring (R33 to R35).
 5. A request to run the simulated chain at the speed of TON mainnet. So the pending state of each action shows for a real time (R36).
 6. A request to monitor the TON balance of each player wallet on the table page (R37).
+7. A review of the player row. The row loses Shoot and Pass and gets one Join or Leave button (R38 and R39). Two buttons, Deposit and Withdraw, replace the one control "Move DGS" (R33).
 
 The checklist uses these sources:
 
@@ -99,7 +100,7 @@ Each requirement ends with the test that checks it. A test file that does not ex
 
 **Deposit, Withdraw and the seat ring**
 
-- **R33.** Each player row shows both balances as plain text in one cell: "Wallet <n> DGS → Table <n> DGS". The row has one control "Move DGS" in place of the two balance popovers. The control opens a popover with a direction toggle: Deposit (wallet to table) and Withdraw (table to wallet). The popover has the button Max and the presets "1 blind" and "5 blinds". After the press of the submit button, the popover shows a confirming state until the result. Test: `apps/web/e2e/move-dgs.e2e.ts`, case "popover parts", and `apps/web/e2e/table-page.e2e.ts`, case "a table page shows the player rows with each action and the status bar".
+- **R33.** Each player row shows both balances as plain text in one cell: "Wallet <n> DGS → Table <n> DGS". The row has two buttons, "Deposit" and "Withdraw", in one button group, in place of the two balance popovers. Both buttons open the same popover with a direction toggle: Deposit (wallet to table) and Withdraw (table to wallet). The popover has the button Max and the presets "1 blind" and "5 blinds". After the press of the submit button, the popover shows a confirming state until the result. Test: `apps/web/e2e/move-dgs.e2e.ts`, case "popover parts", and `apps/web/e2e/table-page.e2e.ts`, case "a table page shows the player rows with each action and the status bar".
 - **R34.** For a seated player, the Withdraw of the Move DGS popover shows in the muted color with a hint, but the tester can still press it. The table then refuses it with `1500 SeatedWithdraw`, so the demo shows that the contract refuses it. Test: `apps/web/e2e/misuse-balance-popover.e2e.ts`, case 23. The control has no `aria-disabled`, its hint shows, and the reaction shows `1500 SeatedWithdraw`.
 - **R35.** The seat ring keeps a fixed place for each seat. It never rotates to put the player on turn at the top. Test: `apps/web/e2e/table-page.e2e.ts`, case "seat ring keeps its places". Over 3 turns, each seat keeps its place on the ring.
 
@@ -110,6 +111,11 @@ Each requirement ends with the test that checks it. A test file that does not ex
 **Player TON balance**
 
 - **R37.** Each player row shows the TON balance of the player wallet next to its DGS balances, so the tester can monitor it. Test: `apps/web/e2e/table-page.e2e.ts`, case "a player row shows the TON balance". The balance readout shows "TON <n>" before "Wallet <n> DGS", and `<n>` equals the TON balance of the player wallet that the test handle reads.
+
+**Player row actions**
+
+- **R38.** The player row has no Shoot and no Pass button. Its controls are only the Join or Leave button and the wallet status: the balance readout and the buttons Deposit and Withdraw of R33. Shoot and Pass stay on the on-turn card. Test: `apps/web/e2e/table-page.e2e.ts`, case "a table page shows the player rows with each action and the status bar". No player row holds a button with the name Shoot or Pass.
+- **R39.** The player row has one dynamic button: Join for a player who is not seated, Leave for a seated player. Test: `apps/web/e2e/misuse-player-row.e2e.ts`, case 2. The row of a bench player shows Join and no Leave. After the result of the Join, the same button shows Leave, and the row shows no Join.
 
 ## Non-goals
 

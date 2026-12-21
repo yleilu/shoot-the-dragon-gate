@@ -437,7 +437,7 @@ Serves intent 4.
 - The Worker closes a table WebSocket with one of these codes:
   - **4000 `notReady`:** the table is not ready. The Worker first sends the hello message and one state message with a null version and a null config.
   - **4001 `readFailed`:** a read of the first start failed after its tries: the read of the version of the table in the Worker, or a read of the first load of the table object (see *TON HTTP API*, **Failed reads**). The backend stores no part of the state of that table.
-- After each close of a table WebSocket, the console opens it again 10 s later. So the console sees a table become ready, and a failed first load runs again. After a close with 4001, the console shows that the backend could not read the table.
+- After each close of a table WebSocket, the console opens it again 10 s later. So the console sees a table become ready, and a failed first load runs again. After a close with 4001, the table page shows the reaction `R4 TableReadFailed` (`demo.md`, *Reactions*).
 
 ### Known failure modes avoided
 

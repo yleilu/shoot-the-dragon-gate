@@ -41,16 +41,6 @@ const pointAt = (distance: number): readonly [number, number] => {
   return [CENTER_X - HALF_STRAIGHT + (distance - leftArc), CENTER_Y - RADIUS];
 };
 
-/** The seats in seat order, turned so that the player on turn is first. */
-const ringOrder = (seats: readonly SeatView[], onTurn: string | null): readonly SeatView[] => {
-  const start = Math.max(
-    0,
-    seats.findIndex((seat) => seat.player === onTurn),
-  );
-
-  return [...seats.slice(start), ...seats.slice(0, start)];
-};
-
 interface SeatDetailProps {
   readonly seat: SeatView;
   readonly place: number;
@@ -112,14 +102,14 @@ interface SeatRingProps {
 }
 
 /**
- * The seat ring of the round area: the seated players on a pill, the player on turn at the top,
- * the others clockwise in seat order. The detail card of a seat shows while the pointer is on the
+ * The seat ring of the round area: the seated players on a pill in seat order, the first player at
+ * the top, the others clockwise. Each seat keeps its place from turn to turn, and the ring marks
+ * the player on turn in place. The detail card of a seat shows while the pointer is on the
  * seat. It uses React state and no timer, so it works with the paused clock of the browser tests.
  */
 export const SeatRing = ({ table, players, names, tableStale, consoleStale }: SeatRingProps): React.JSX.Element => {
   const [shown, setShown] = useState<string | null>(null);
   const { seats, turn, config } = table;
-  const order = ringOrder(seats, turn === null ? null : turn.player);
 
   return (
     <div className="relative flex-[0_0_264px] self-center" style={{ height: HEIGHT }}>
@@ -138,11 +128,11 @@ export const SeatRing = ({ table, players, names, tableStale, consoleStale }: Se
         <span className="font-mono text-[15px] font-semibold">
           {seats.length} / {config.maxSeats}
         </span>
-        <span className="text-[10px] text-muted-foreground">seated · min {config.minPlayers} · turn ↻</span>
+        <span className="text-[10px] text-muted-foreground">seated · min {config.minPlayers}</span>
       </div>
-      <div data-testid="seat-ring" aria-label="Seats in turn order" className="absolute inset-0">
-        {order.map((seat, index) => {
-          const [x, y] = pointAt((PERIMETER * index) / order.length);
+      <div data-testid="seat-ring" aria-label="Seats in seat order" className="absolute inset-0">
+        {seats.map((seat, index) => {
+          const [x, y] = pointAt((PERIMETER * index) / seats.length);
           const onTurn = turn !== null && turn.player === seat.player;
           const below = y < CENTER_Y;
           const place = seats.indexOf(seat) + 1;

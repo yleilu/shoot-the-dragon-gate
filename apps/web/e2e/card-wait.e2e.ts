@@ -91,7 +91,7 @@ test('demo#2 round#6 the maintainer sends the Timeout at the deadline', async ({
   await expect(statusBar.getByTestId('timeout-state')).toHaveText('Timeout due at 12:01:00');
   await expect(page.getByTestId('seat-ring').locator('[data-testid^="ring-seat-"]').first()).toHaveAttribute(
     'data-testid',
-    'ring-seat-Alice',
+    'ring-seat-Bob',
   );
 });
 

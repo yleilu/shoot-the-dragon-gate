@@ -33,14 +33,26 @@ fun main(jettonMaster: address, amount: int, recipients: array<address>) {
     if (amount <= 0 || recipients.size() < 1 || recipients.size() > MAX_RECIPIENTS) {
         Assert.fail(USAGE);
     }
-    val deployer = scripts.wallet(DEPLOY_WALLET);
     if (!scripts.isContractDeployed(jettonMaster)) {
         Assert.fail(format("No contract at the jetton master address {}", jettonMaster));
     }
     val minter = JettonMinter.fromAddress(jettonMaster);
+    val admin = minter.getJettonData().adminAddress;
+    if (admin == null) {
+        Assert.fail(format("The jetton master {} has no admin, so it mints no DGS", jettonMaster));
+    }
+    // Only the admin of the jetton master can mint. With `--net`, scripts.wallet() gives the deploy
+    // wallet. Without `--net`, it gives a local test wallet that is never the admin, so the
+    // emulation sends from the admin address that the jetton master holds.
+    val sender = net.isBroadcasting() ? scripts.wallet(DEPLOY_WALLET).address : admin!;
+    if (sender != admin!) {
+        Assert.fail(
+            format("The wallet {} is not the admin {} of the jetton master", sender, admin!),
+        );
+    }
     recipients.each(fun(to: address) {
         val result = minter.sendMintNewJettons(
-            deployer.address,
+            sender,
             0,
             to,
             WALLET_TON,
@@ -48,7 +60,7 @@ fun main(jettonMaster: address, amount: int, recipients: array<address>) {
                 queryId: 0,
                 jettonAmount: amount * NANO_PER_DGS,
                 transferInitiator: null,
-                sendExcessesTo: deployer.address,
+                sendExcessesTo: sender,
                 forwardTonAmount: 0,
                 forwardPayload: emptyForwardPayload(),
             },

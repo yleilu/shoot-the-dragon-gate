@@ -11,3 +11,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** The values of the console build of the local demo (`vite build --mode demo`), else `null`. */
+declare const __STDG_LOCAL_DEMO__: { readonly fixedKeys: readonly string[] } | null;

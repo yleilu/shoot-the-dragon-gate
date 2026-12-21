@@ -79,13 +79,13 @@ const TimeoutStatus = ({ table }: { readonly table: TableView }): React.JSX.Elem
 };
 
 /**
- * The status bar at the bottom of each page: the chain time, the maintainer status with its
+ * The status bar at the bottom of each page: the chain name of the local demo, the chain time, the maintainer status with its
  * faucet, and on a table page the two Timeout values (demo.md *Timeout status*) and the state
  * Timeout failing of the table (demo.md *Maintainer status*). The bar is one
  * line high (demo.md *Status bar*): its height is `--status-bar-height`, and no item wraps.
  */
 export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
-  const { testControls } = useAtomValue(chainAtom);
+  const { testControls, chainName } = useAtomValue(chainAtom);
   const { chainTime, timeOffset, maintainer, tables } = useAtomValue(snapshotAtom);
   const [faucetResult, setFaucetResult] = useState<ActionResult | null>(null);
   const tableView = table === null ? undefined : tables.find(({ address }) => address === table);
@@ -100,6 +100,15 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
       data-testid="status-bar"
       className="sticky bottom-0 z-20 flex h-(--status-bar-height) flex-nowrap items-center gap-x-2 overflow-hidden border-t bg-card/95 px-3 text-[13px] whitespace-nowrap"
     >
+      {chainName === null ? null : (
+        <>
+          <Label>Chain</Label>
+          <span className="shrink-0 font-mono" data-testid="chain-name">
+            {chainName}
+          </span>
+          <Divider />
+        </>
+      )}
       <Label>Chain time</Label>
       <span className="shrink-0 font-mono" data-testid="chain-time">
         {formatClock(chainTime)}

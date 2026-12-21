@@ -25,9 +25,10 @@ export interface OpenTracker {
   readonly read: (results: readonly OpenResultMessage[]) => void;
   /**
    * Gives `C8 OpenNoReply` to each accepted open whose expiry time is before the chain time. Gives `R3 MessageExpired`
-   * to each open with no lobby transaction, 10 s after the expiry time of its message.
+   * to each open with no lobby transaction, 10 s after the expiry time of its message on the browser clock, as for each
+   * other action of a player wallet.
    */
-  readonly expire: (chainSeconds: number) => void;
+  readonly expire: (chainSeconds: number, browserSeconds: number) => void;
   /** Each open with a result, newest first. */
   readonly openLog: () => readonly OpenLogEntry[];
   /** The last open while it waits for its result. Before its lobby transaction, `openedAt` is `null`. */
@@ -95,9 +96,9 @@ export const createOpenTracker = (): OpenTracker => {
         }
       });
     },
-    expire: (chainSeconds) => {
+    expire: (chainSeconds, browserSeconds) => {
       waiting
-        .filter((open) => (open.openedAt === null ? chainSeconds >= endOf(open) : chainSeconds > endOf(open)))
+        .filter((open) => (open.openedAt === null ? browserSeconds >= endOf(open) : chainSeconds > endOf(open)))
         .forEach((open) => {
           settle(
             open,

@@ -476,6 +476,21 @@ describe('testnet chain connection, open', () => {
     expect(testnet.chain.snapshot().pendingOpen).toBeNull();
     expect(await settled).toMatchObject({ result: { ok: false, code: 'R3', name: 'MessageExpired', expiry: messageExpiry } });
   });
+
+  test('demo#8 an open with no lobby transaction ends at the message expiry plus 10 s on the browser clock, also when the chain time trails it', async () => {
+    const testnet = await startTestnetChain();
+    consoleWith(testnet, { blockTime: START_MS - 6_000 });
+    const { settled } = await sendOpen(testnet);
+
+    testnet.time.advance(69_999);
+    const before = testnet.chain.snapshot();
+    testnet.time.advance(1);
+
+    expect(before.chainTime).toBeLessThan(START_MS + 70_000 - 6_000 + 1);
+    expect(before.pendingOpen).not.toBeNull();
+    expect(testnet.chain.snapshot().pendingOpen).toBeNull();
+    expect(await settled).toMatchObject({ result: { ok: false, code: 'R3', name: 'MessageExpired' } });
+  });
 });
 
 describe('testnet chain connection, test keys', () => {

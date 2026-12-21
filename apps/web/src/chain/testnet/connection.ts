@@ -102,7 +102,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
   // accepted message whose event, refused transaction or expiry time came.
   const publish = (): void => {
     const now = chainNow();
-    opens.expire(Math.floor(now / MS_PER_SECOND));
+    opens.expire(Math.floor(now / MS_PER_SECOND), clock.now() / MS_PER_SECOND);
     outcomes.check(state, clock.now());
     current = testnetSnapshot(state, now, opens);
     listeners.forEach((listener) => listener(current));

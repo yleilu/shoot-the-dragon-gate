@@ -5,7 +5,7 @@ tags:
   - milestone
   - shoot-the-dragon-gate
 type: milestone
-status: planned
+status: done
 ---
 
 # M4 — Backend and testnet
@@ -31,11 +31,11 @@ The backend sends each Timeout on testnet with no human step, and the console pl
 
 ## Exit criteria
 
-- [ ] The backend tests of `architecture.md` pass in CI, in workerd with a fake TON HTTP API and a fake block time, with no network.
-- [ ] A full game runs on testnet in testnet mode of the console. One player does not act, and the deployed backend sends the Timeout with no human step. Exception to principle 8: the live testnet game needs testnet TON and a deployed backend, so it cannot run with no human step.
-- [ ] Each acceptance criterion of `demo.md` and `versioning.md` that names an automated test or a search passes in CI with no human step. This includes misuse case 42, the table state "not ready" and the state "Timeout failing".
-- [ ] `version.json` holds the key `backend`, and `bun run version-check --base origin/dev` exits 0. `grep -rn 'WIP not final:.*tracked in M4 ' packages/ci-checks` finds nothing.
-- [ ] A test checks the text under the README heading `## Known risks` for the words of each README criterion of scope item 12, and the test passes in CI.
+- [x] The backend tests of `architecture.md` pass in CI, in workerd with a fake TON HTTP API and a fake block time, with no network.
+- [x] A full game runs on testnet in testnet mode of the console. One player does not act, and the deployed backend sends the Timeout with no human step. Exception to principle 8: the live testnet game needs testnet TON and a deployed backend, so it cannot run with no human step.
+- [x] Each acceptance criterion of `demo.md` and `versioning.md` that names an automated test or a search passes in CI with no human step. This includes misuse case 42, the table state "not ready" and the state "Timeout failing".
+- [x] `version.json` holds the key `backend`, and `bun run version-check --base origin/dev` exits 0. `grep -rn 'WIP not final:.*tracked in M4 ' packages/ci-checks` finds nothing.
+- [x] A test checks the text under the README heading `## Known risks` for the words of each README criterion of scope item 12, and the test passes in CI.
 
 ## Out of scope
 

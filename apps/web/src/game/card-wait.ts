@@ -1,14 +1,7 @@
-import type {
-  HistoryEntry,
-  MaintainerStatus,
-  Mode,
-  RemovalEntry,
-  RoundEntry,
-  TurnView,
-} from "../chain/types";
+import type { HistoryEntry, MaintainerStatus, Mode, RemovalEntry, RoundEntry, TurnView } from '../chain/types';
 
 /** The state of the Timeout overlay of the on-turn card (demo.md *On-turn card*, **Timeout overlay**). */
-export type OverlayState = "none" | "waiting" | "stuck" | "timedOut";
+export type OverlayState = 'none' | 'waiting' | 'stuck' | 'timedOut';
 
 /**
  * A waiting screen (demo.md *Terms*): a round with adjacent gates, a Timeout, or a seat removal at
@@ -16,19 +9,19 @@ export type OverlayState = "none" | "waiting" | "stuck" | "timedOut";
  */
 export type WaitingScreen = RoundEntry | RemovalEntry;
 
-const ROUND_LABELS: Readonly<Partial<Record<RoundEntry["outcome"], string>>> = {
-  adjacent: "No move, next round",
-  timeout: "Timed out, next round",
+const ROUND_LABELS: Readonly<Partial<Record<RoundEntry['outcome'], string>>> = {
+  adjacent: 'No move, next round',
+  timeout: 'Timed out, next round',
 };
 
-const REMOVAL_LABEL = "Seat removed, next round";
+const REMOVAL_LABEL = 'Seat removed, next round';
 
 const isWaitingScreen = (entry: HistoryEntry): entry is WaitingScreen => {
-  if (entry.kind === "round") {
+  if (entry.kind === 'round') {
     return ROUND_LABELS[entry.outcome] !== undefined;
   }
 
-  return entry.kind === "removal" && entry.reason === "shortTurn";
+  return entry.kind === 'removal' && entry.reason === 'shortTurn';
 };
 
 /**
@@ -37,16 +30,8 @@ const isWaitingScreen = (entry: HistoryEntry): entry is WaitingScreen => {
  * @param history - The round history of the table, newest first.
  * @param acked - The `seq` of the last entry that the tester acknowledged.
  */
-const waitingScreens = (
-  history: readonly HistoryEntry[],
-  acked: number,
-): WaitingScreen[] =>
-  history
-    .filter(
-      (entry): entry is WaitingScreen =>
-        isWaitingScreen(entry) && entry.seq > acked,
-    )
-    .reverse();
+const waitingScreens = (history: readonly HistoryEntry[], acked: number): WaitingScreen[] =>
+  history.filter((entry): entry is WaitingScreen => isWaitingScreen(entry) && entry.seq > acked).reverse();
 
 /**
  * The oldest waiting screen that the on-turn card must show until a click.
@@ -55,10 +40,8 @@ const waitingScreens = (
  * @param acked - The `seq` of the last entry that the tester acknowledged.
  * @returns The screen, or `null` when no screen waits.
  */
-export const pendingNotice = (
-  history: readonly HistoryEntry[],
-  acked: number,
-): WaitingScreen | null => waitingScreens(history, acked)[0] ?? null;
+export const pendingNotice = (history: readonly HistoryEntry[], acked: number): WaitingScreen | null =>
+  waitingScreens(history, acked)[0] ?? null;
 
 /**
  * The next player on turn that a waiting screen names: the player of the screen that the click shows
@@ -70,11 +53,7 @@ export const pendingNotice = (
  * @param turn - The turn on the chain, or `null`.
  * @returns The player name, or `null` when no screen waits and no turn runs.
  */
-export const overlayNextPlayer = (
-  history: readonly HistoryEntry[],
-  notice: WaitingScreen,
-  turn: TurnView | null,
-): string | null =>
+export const overlayNextPlayer = (history: readonly HistoryEntry[], notice: WaitingScreen, turn: TurnView | null): string | null =>
   pendingNotice(history, notice.seq)?.player ?? turn?.player ?? null;
 
 /**
@@ -98,17 +77,13 @@ export const overlayState = (
   notice: WaitingScreen | null,
 ): OverlayState => {
   if (notice !== null) {
-    return notice.kind === "round" && notice.outcome === "timeout"
-      ? "timedOut"
-      : "none";
+    return notice.kind === 'round' && notice.outcome === 'timeout' ? 'timedOut' : 'none';
   }
   if (turn === null || chainTime < turn.deadline) {
-    return "none";
+    return 'none';
   }
 
-  return maintainer.state === "too low" || timeoutFailing !== null
-    ? "stuck"
-    : "waiting";
+  return maintainer.state === 'too low' || timeoutFailing !== null ? 'stuck' : 'waiting';
 };
 
 /** The label of the button that acknowledges a notice, or `null` with no notice. */
@@ -117,9 +92,7 @@ export const waitLabel = (notice: WaitingScreen | null): string | null => {
     return null;
   }
 
-  return notice.kind === "removal"
-    ? REMOVAL_LABEL
-    : (ROUND_LABELS[notice.outcome] ?? null);
+  return notice.kind === 'removal' ? REMOVAL_LABEL : (ROUND_LABELS[notice.outcome] ?? null);
 };
 
 /** The values of the lag line (demo.md *On-turn card*, **Lag line**). */
@@ -138,11 +111,7 @@ export interface LagLine {
  * @param roundId - The round id of the current round on the chain.
  * @returns The lag line, or `null` when no waiting screen waits after the shown screen.
  */
-export const lagLine = (
-  history: readonly HistoryEntry[],
-  acked: number,
-  roundId: bigint,
-): LagLine | null => {
+export const lagLine = (history: readonly HistoryEntry[], acked: number, roundId: bigint): LagLine | null => {
   const left = waitingScreens(history, acked).length - 1;
 
   return left < 1 ? null : { roundId, left };
@@ -150,7 +119,7 @@ export const lagLine = (
 
 /** The text of the lag line: "Chain is at round <N>, <K> screens left". */
 export const lagText = ({ roundId, left }: LagLine): string =>
-  `Chain is at round ${roundId}, ${left} ${left === 1 ? "screen" : "screens"} left`;
+  `Chain is at round ${roundId}, ${left} ${left === 1 ? 'screen' : 'screens'} left`;
 
 /**
  * The Timeout sentence of the Next step line (demo.md *Round area*, rule 2).
@@ -164,16 +133,16 @@ export const timeoutSentence = (
   maintainer: MaintainerStatus,
   timeoutFailing: { readonly exitCode: number } | null,
 ): string => {
-  if (maintainer.state === "too low") {
-    return mode === "simulated"
+  if (maintainer.state === 'too low') {
+    return mode === 'simulated'
       ? 'The maintainer TON is too low. Press "Faucet +10 TON" in the status bar.'
-      : "The maintainer TON is too low, so no Timeout comes. The backend operator must fund the maintainer wallet.";
+      : 'The maintainer TON is too low, so no Timeout comes. The backend operator must fund the maintainer wallet.';
   }
-  if (mode === "testnet" && timeoutFailing !== null) {
+  if (mode === 'testnet' && timeoutFailing !== null) {
     return `The Timeouts of this round fail with exit code ${timeoutFailing.exitCode}. Report it as a defect, with the code.`;
   }
 
-  return "Wait for the Timeout. The maintainer sends it.";
+  return 'Wait for the Timeout. The maintainer sends it.';
 };
 
 /** The reason text of the Stuck state of the Timeout overlay. It is the Timeout sentence of the Next step line. */

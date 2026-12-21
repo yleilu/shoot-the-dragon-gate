@@ -30,14 +30,14 @@ This spec sets the web test console. With the console, one person plays a whole 
 6. The lobby page and each table page must show the status of the maintainer: its TON balance and whether it can pay for a Timeout. In simulated mode, the tester can add TON to the maintainer wallet with a faucet.
 7. Each table event that changes a seat or a turn (a skip, a seat removal, a Timeout and a round with adjacent gates) must leave a trace in the console that the tester can see.
 8. Each unexpected result of an action of the tester should show a reaction on the page, so that the tester understands that the action is wrong. Preferably, the reaction also tells the tester why. Automated tests must check the unpredicted uses of the console and their behavior.
-10. *(proposed)* The on-turn card must show one player only: the player of its shown screen. The card never shows a state or a message of a different player. Examples are the countdown, the expired turn and the Timeout of the player on turn on the chain.
-11. *(proposed)* The player on turn on the chain must never get a Timeout because a waiting screen shows on the on-turn card. While a waiting screen shows, the console must show the countdown of that turn outside the card.
-12. *(proposed)* The console must handle each state of each control and each data area: loading, empty, error, pending, offline and ideal. No state shows a blank page, a false value or a control with no end state.
+10. The on-turn card must show one player only: the player of its shown screen. The card never shows a state or a message of a different player. Examples are the countdown, the expired turn and the Timeout of the player on turn on the chain.
+11. The player on turn on the chain must never get a Timeout because a waiting screen shows on the on-turn card. While a waiting screen shows, the console must show the countdown of that turn outside the card.
+12. The console must handle each state of each control and each data area: loading, empty, error, pending, offline and ideal. No state shows a blank page, a false value or a control with no end state.
 
 ### Mandated mechanism
 - **MM1.** The console uses Vite, React, TypeScript, Tailwind CSS 4, shadcn/ui and Jotai, and the Bun workspace — serves intent 1.
 - **MM2.** The tests of intent 8 use a list of misuse cases, with one test for each case. They are not random tests (monkey tests) — serves intent 8.
-- **MM3.** *(proposed)* The adjacent-gates card keeps its button "No move, next round", and the card waits for a click of the tester — serves intents 7 and 11.
+- **MM3.** The adjacent-gates card keeps its button "No move, next round", and the card waits for a click of the tester — serves intents 7 and 11.
 
 ## Design
 
@@ -166,14 +166,14 @@ The console has one lobby page and one page for each table.
 
 The lobby page shows these areas:
 
-1. **Tables:** a list of the tables. Each entry opens the page of that table. In simulated mode, the first entry is the test table, with the label "Test table". The lobby tables follow it. In testnet mode, the list holds only the lobby tables.
+1. **Tables:** a list of the tables. Each entry opens the page of that table. In simulated mode, the first entry is the test table, with the label "Test table". The lobby tables follow it. In testnet mode, the list holds only the lobby tables. In testnet mode, the State column of an entry shows "reading…" until the console read a state message of that table, also while each read fails with `R4 TableReadFailed`. It shows "not ready" only for a table of version 0.0.0 (*Table not ready*).
 
    In testnet mode, the heading of the list shows "reading the chain…" with a spinner until the first lobby table list. With an empty list, the area shows "No table on the chain. Open one with the form below."
 2. **Open a table:** a form that sends `OpenTable` to GameLobby (see `contracts/lobby.md`). When the lobby refuses the open, the form shows the `TableOpenRefused` code. See *Open a table form*.
 3. **Open log:** a list of each `OpenTable` request that the console sent, with its result.
 4. **Player wallets:** one row for each player wallet, with its TON balance and its DGS balance. In simulated mode, each row also has the faucet buttons (see *Test controls*).
 
-   In testnet mode, a balance that the console did not read yet shows "—" in Geist Mono, with the hint "Reading the wallet…". A dash is not a number, so the rule "each number shows one state" holds (*Visual style*).
+   In testnet mode, a balance that the console did not read yet shows "—" in Geist Mono, with the hint "Reading the wallet…". This rule applies to each place that shows a TON balance or a wallet balance: the player wallet rows, the wallet popover of a player row, the opener select of the Open a table form and the Wallet readout of the on-turn card. A dash is not a number, so the rule "each number shows one state" holds (*Visual style*).
 5. **Status bar:** a bar that stays at the bottom of the page while the page scrolls. It shows the maintainer status (see *Maintainer status* and *Status bar*).
 
 The lobby checks each open (principle 1). The console decides no result.
@@ -182,7 +182,7 @@ The page of a table shows these areas:
 
 1. **Round area:** the current round, the pot, the seat ring and the round history. See *Round area*.
 2. **On-turn card:** the readouts and the actions of the player on turn. See *On-turn card*.
-3. **Seated players:** one row for each seated player, in the seat order.
+3. **Seated players:** one row for each seated player, in the seat order. This includes a seated player whose key is not in this browser (see **Unknown player** below).
 4. **Bench players:** one row for each bench player.
 5. **Status bar:** a bar that stays at the bottom of the page while the page scrolls. It shows the two Timeout values (the current turn and the last Timeout) and the maintainer status. See *Timeout status*, *Maintainer status* and *Status bar*.
 
@@ -196,6 +196,12 @@ Each player row has these parts:
 - The turn label, on the row of the player on turn on the chain only (see **Turn label** below).
 
 The table checks each action, also Deposit and Withdraw (principle 1). The console decides no result.
+
+**Unknown player.** In testnet mode, a seated player can have a key that is not in this browser, for example a key of a different browser. The console has no player name for that player.
+
+- Each place that names a player shows that player as the short address of *Status bar*, rule 3, with the full address in the hint. These places are the player rows, the seat ring, the header of the on-turn card, the Next step line and the round history.
+- The row of that player shows the short address, the player balance, the skip mark and the turn label. It has no balance popover action and no Join, Leave, Shoot or Pass, because the console cannot sign for that wallet.
+- The on-turn card, the seat ring and the row read the player balance of that player from the state of the table, as for each other player.
 
 **Skip mark.** The console reads the pending skips from the events of the table:
 
@@ -232,6 +238,7 @@ The status bar of the lobby page and of each table page is one line high: each i
    - The longest state of the maintainer, "Timeout failing", with an exit code of 5 digits.
    - The time of "Timeout due at <time>", in a fixed format with hours, minutes and seconds.
    - The table channel item, "⚠ table offline · last update <time>", in testnet mode.
+   - The console channel item, "⚠ backend offline · last update <time>", in testnet mode.
 3. The bar shows the address of the maintainer wallet shortened. Its hint shows the full address.
 4. A value above its bound shortens to fit, and its hint shows the full value. The bar stays one line high.
 
@@ -241,6 +248,20 @@ The status bar of the lobby page and of each table page is one line high: each i
 - "⚠ table offline · last update <time>" from the close of the table channel until the next state message. `<time>` is the time of the last state message, with hours, minutes and seconds.
 
 In simulated mode, the status bar shows no table channel item.
+
+**Console channel item.** In testnet mode, the status bar of the lobby page and of each table page shows the state of the console channel, before the table channel item:
+
+- "backend live" while the console channel is open and the last console message came after the last open of the channel.
+- "⚠ backend offline · last update <time>" from the close of the console channel until the next console message. `<time>` is the time of the last console message, with hours, minutes and seconds.
+
+The maintainer state "lost contact" stays as *Maintainer status* sets it. In simulated mode, the status bar shows no console channel item.
+
+**Old values.** In testnet mode, while a channel is offline, each value that the console reads from the messages of that channel shows in the muted color:
+
+- Table channel: the readouts of the on-turn card, the pot, the player balances of the rows and of the seat ring, the Timeout values of the status bar, the state Timeout failing and the overlay states Waiting and Stuck.
+- Console channel: the lobby table list, the TON balances and the wallet balances, and the maintainer status other than the state.
+
+Each such value keeps its last value. The muted color tells the tester that the value can be old.
 
 The bar stays at the bottom of the page, so it covers the part of the page below it. The page keeps each control reachable:
 
@@ -255,7 +276,7 @@ Serves intents 1, 7, 10, 11 and 12.
 The round area of a table page has these parts:
 
 1. **Next step line:** a line at the top of the area. It tells the tester the next action, from the state of the table. The line is outside the on-turn card. So it can name the player of the live turn while the card shows a different player (intent 10). The line uses the first rule that applies:
-   0. Testnet mode, and the table channel is offline: "⚠ The table connection dropped at <time>. The console connects again. The turn and the time left can be old."
+   0. Testnet mode, and the table channel is offline: "⚠ The table connection dropped at <time>. The console connects again. The turn, the time left, the balances and the Timeout state can be old." While a waiting screen shows, the line then adds the text of rule 1 after this text, with "≤ <s> s left" in place of "<s> s left".
    1. A waiting screen shows, and a turn waits on the chain. The line names the live turn first, then the click:
       - The turn deadline is in the future, and no other waiting screen follows the shown screen: "<player>'s turn runs · <s> s left. Click "<label>" to go to it."
       - The turn deadline is in the future, and `<K>` other waiting screens follow the shown screen: "<player>'s turn runs · <s> s left. <K> more screens wait before it: click "<label>", or click "Skip to now" to go to the turn now." With "screen waits" in place of "screens wait" when `<K>` is 1.
@@ -322,13 +343,13 @@ The on-turn card follows the player on turn. After a Shoot or a Pass, the card s
 - The avatar of the screen player has an outline, not the fill of the turn screen.
 - The card has a dashed border.
 
-**Turn time and waiting screens.** The live turn starts in the same message as the waiting screen. A waiting screen leaves the live player time to act only when the turn time is more than the lag of the page plus about 5 s (intent 11). At a shorter turn time, the tester uses "Skip to now", or Shoot and Pass of the row of the player on turn.
+**Turn time and waiting screens.** The live turn starts in the same message as the waiting screen. A waiting screen leaves the live player time to act only when the turn time is more than the lag of the page plus about 5 s (intent 11). At a shorter turn time, the tester uses "Skip to now" when the lag line shows, or Shoot and Pass of the row of the player on turn.
 
 The table charges the pot blind when the first turn of a player in a pot starts (`gameplay/table-flow.md` intent 2). So the readouts already show the values after the pot blind of the current turn.
 
 **Readouts.** The card shows these values of the player on turn:
 
-- **Balance:** the player balance.
+- **Balance:** the player balance, from the state of the table (also for an unknown player, *Page layout*).
 - **Pot:** the pot size.
 - **Wallet:** the wallet balance.
 - The time to the turn deadline. Only the turn screen shows it. In testnet mode, its hint tells the tester that a message reaches the chain some seconds after the press. So a Shoot or a Pass close to the turn deadline can get `1302 TurnExpired`.
@@ -440,6 +461,8 @@ Serves intents 1, 11 and 12.
 - The blind field follows the amount rules of *Reactions*.
 - The open message carries the open minimum of the lobby. The chain connection computes it with the method of `contracts/lobby.md`, *Terms*. The lobby uses this TON for the deploy (`contracts/lobby.md`, *Open a table*).
 - The console adds this TON to the open message by itself. The form shows no TON amount and no gas amount.
+- The form keeps its field values when the tester leaves the lobby page and comes back, until the tester changes them or reloads the page.
+- The result line of the form names the values of the open that it shows: the deck count, the min players, the max seats, the blind and the turn time. So the tester can tell the sent values from the current field values.
 - The open button waits for the result of the last open of the console: a `TableOpenRefused` message, a `TableDeployBounced` message or an event `TableOpened`, with the `queryId` of that open (see *Disabled controls*).
 - The expiry time of an open is the time of the open plus the open bounce window (`contracts/lobby.md`, *Terms*). In simulated mode, the chain connection reads the time of the open from the lobby transaction of the open. In testnet mode, it reads it from the open results of the console messages (`architecture.md`, *Console object*).
 - When the chain time passes the expiry time of the last open with no result, the console enables the open button again. The result line of the form shows the reaction `C8 OpenNoReply` (see *Reactions*).
@@ -666,9 +689,9 @@ The reaction shows in the area of the control that caused it:
 | The open button of the Open a table form | The result line of the form. The open log shows the same code and name. |
 | Send and Clear of the next cards control | The message result of the popover |
 
-The reaction stays until the next action of the same row, card, popover or form.
+The reaction stays until the next action of the same row, popover or form. A reaction of Pass or Shoot of the on-turn card stays until the next Pass or Shoot of the card from the same player at the same table.
 
-**Card actions and a new screen.** The pending state and the reaction of Pass and Shoot of the on-turn card belong to the round id of the turn screen that sent them (intent 10). When the card shows a different screen before the result, the card shows no spinner and no reaction of that action. Its Pass and Shoot are enabled. The result area of the row of the player of the action shows the pending state and the reaction.
+**Card actions and a new screen.** The pending state and the reaction of Pass and Shoot of the on-turn card belong to the table, the round id of the turn screen that sent them and the player of that screen (intent 10). A card action of a different player never replaces them. When the card shows a different screen before the result, the card shows no spinner and no reaction of that action. Its Pass and Shoot are enabled. The result area of the row of the player of the action shows the pending state and the reaction.
 
 **Screen reader.** Each reaction area is a polite live region (`aria-live="polite"`). A screen reader reads a new reaction with no move of the focus.
 
@@ -696,7 +719,7 @@ The reaction stays until the next action of the same row, card, popover or form.
    4. In the Deposit field and the Withdraw field, an amount of 0: `C7 ZeroAmount`. No contract refuses an amount of 0, and the action would change no balance. The blind field skips this check, because the lobby refuses a blind of 0 with `1005 BlindZero`.
    5. An amount above the largest `coins` value of a message, 2^120 − 1 smallest units (1329227995784915872903807060.280344575 DGS): `C4 AmountTooLarge`.
 2. **Wallet TON.** Before each send from a player wallet, the chain connection reads the TON balance of that wallet. It compares the balance with the TON of the message plus the wallet fee reserve. The TON of the message is the TON that the console adds to it: the minimum TON of the message (see *Chain connection*), the TON of a deposit, or the open minimum. When the balance is less, the chain connection sends nothing and returns `C5 WalletTonLow`. The wallet could not pay for the message, so no contract sees it.
-3. **Stale screen.** A Shoot message and a Pass message hold no round id, so the table cannot tell which screen the tester saw. The on-turn card gives the chain connection the round id of its turn screen with each Shoot and each Pass. In the same send slot (*Chain time*, step 4), the chain connection compares that round id with the current round id of the table. When they differ, it sends nothing and returns `C6 StaleScreen`. In testnet mode, the chain connection uses the round id of the last state that it read. A Shoot or a Pass of the card can wait for its result. Then the chain connection also refuses each Shoot and each Pass of the card with the same round id with `C6 StaleScreen`. The relay accepts a message before the chain applies it, so the last read state can still show the old round. The Shoot and the Pass of a player row carry no round id, and the table checks them.
+3. **Stale screen.** A Shoot message and a Pass message hold no round id, so the table cannot tell which screen the tester saw. The on-turn card gives the chain connection the round id of its turn screen with each Shoot and each Pass. In the same send slot (*Chain time*, step 4), the chain connection compares that round id with the current round id of the table. When they differ, it sends nothing and returns `C6 StaleScreen`. In testnet mode, the chain connection uses the round id of the last state that it read. A Shoot or a Pass of the card can wait for its result. Then the chain connection also refuses each Shoot and each Pass of the card of the same table and the same round id with `C6 StaleScreen`. The relay accepts a message before the chain applies it, so the last read state can still show the old round. The Shoot and the Pass of a player row carry no round id, and the table checks them.
 
 The chain connection records no message for a console refusal.
 
@@ -990,10 +1013,15 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] An automated browser test in simulated mode presses Shoot on the on-turn card and makes the turn move to the next player before the result, through the test handle. The card of the next player shows Pass and Shoot enabled and no reaction. The result area of the row of the first player shows "Shoot (card)" with its result. (intent 10, misuse case 44)
 - [ ] An automated browser test in testnet mode with a fake backend and a fake browser clock sends an open that gets no lobby transaction. 10 s after the expiry time of its message, the result line of the form shows `R3 MessageExpired`, and the open button is enabled. (intent 12)
 - [ ] A test of the chain connection of testnet mode with a fake relay that never answers sends a Join. After 10 s, the Join returns `R2 BackendUnreachable`. A send of a different player that waits behind it then goes to the relay. (intent 12)
-- [ ] An automated browser test in testnet mode with a fake backend closes the table channel. The status bar shows "⚠ table offline · last update <time>", the Next step line shows the drop, and each countdown shows "≤ <s> s left". Pass and Shoot stay enabled. After the next state message, the status bar shows "table live", and the Next step line shows its earlier rule. (intent 12)
-- [ ] An automated browser test in testnet mode with a fake backend holds back the first console message and the first state message. The lobby heading shows "reading the chain…", and each wallet balance shows "—". A table page opened by its URL shows "Reading table <address>…", not "not ready" and not that the chain has no table. After a console message with an empty table list, the lobby shows "No table on the chain. Open one with the form below.". (intent 12)
+- [ ] An automated browser test in testnet mode with a fake backend closes the table channel. The status bar shows "⚠ table offline · last update <time>", the Next step line shows the drop, and each countdown shows "≤ <s> s left". Pass and Shoot stay enabled. The readouts of the on-turn card, the row balances and the Timeout values of the status bar show in the muted color. A second run closes the channel while an adjacent-gates card waits: the Next step line shows the drop text, then the rule 1 text with "≤ <s> s left". After the next state message, the status bar shows "table live", the muted color goes, and the Next step line shows its earlier rule. (intent 12)
+- [ ] An automated browser test in testnet mode with a fake backend holds back the first console message and the first state message. The lobby heading shows "reading the chain…", each wallet balance shows "—", and the State column of each table entry shows "reading…", not "not ready". The wallet popover of a player row, the opener select of the Open a table form and the Wallet readout of the on-turn card show "—" too. A table page opened by its URL shows "Reading table <address>…", not "not ready" and not that the chain has no table. After a console message with an empty table list, the lobby shows "No table on the chain. Open one with the form below.". (intent 12)
 - [ ] An automated browser test loads the page with the script blocked and finds the start view text. A second test makes the start of the simulated chain fail through the test handle. The page shows "⚠ The simulated chain did not start." with the error name and the button "Reload". (intent 12)
 - [ ] An automated browser test in testnet mode with a fake backend covers misuse cases 43 and 45. One click on "Clear keys" leaves the 5 keys in `localStorage`, shows the confirmation and moves the focus to "Cancel". Esc shows the normal row. "Clear the keys" removes the keys. With unreadable stored keys, Join and the open button are disabled, and their hint shows. (intents 1 and 8)
 - [ ] An automated browser test reads the accessibility tree of a table page. Each reaction area and the Next step line have `aria-live="polite"`. Each turn countdown value has `role="timer"`. (intent 12)
 - [ ] An automated browser test in testnet mode with a fake backend sends state messages whose recent events hold a round of a player with no player name. At 1280 × 800, the round history shows the short address, and the Outcome column of that entry is in view. (intent 7)
 - [ ] An automated browser test in testnet mode opens the Open a table form. The turn time choice 5 s has the hint of *Open a table form*. (intent 11)
+- [ ] An automated browser test in testnet mode with a fake backend sends a state message in which a seated player has a key that is not in this browser. The seated players hold a row with the short address of that player, its player balance and no action. When that player is on turn, its row shows the turn label, the on-turn card shows the player balance of the state message, not 0, and the Next step line, the seat ring and the card header show the short address. (intents 10, 11 and 12)
+- [ ] An automated browser test in testnet mode with a fake backend and a fake browser clock presses Shoot on the card of Alice. Before the result, a Timeout message moves the turn to Bob, and the test presses Pass on the card of Bob. The result area of the row of Alice still shows "Shoot (card)" with "sending", then its result. The reaction of the Pass of Bob does not replace it. (intent 10)
+- [ ] A test of the chain connection of testnet mode has a pending card Shoot of round 5 at table A. A card Pass of round 5 at table B goes to the relay. A second card Pass of round 5 at table A gets `C6 StaleScreen`. (intent 10)
+- [ ] An automated browser test in testnet mode with a fake backend closes the console channel. The status bar of the lobby page and of the table page shows "⚠ backend offline · last update <time>". The table list, the wallet balances and the maintainer balance show in the muted color. After the next console message, the status bar shows "backend live", and the muted color goes. At a page width of 1280 px, the status bar with both channel items offline is one line high. (intent 12)
+- [ ] An automated browser test in simulated mode sets the fields of the Open a table form, presses the open button, opens a table page and comes back to the lobby page. The fields show the values that the test set. The result line names the deck count, the min players, the max seats, the blind and the turn time of the sent open. (intent 12)

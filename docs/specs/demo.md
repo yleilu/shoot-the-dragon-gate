@@ -600,7 +600,7 @@ Each number shows one state only (*Visual style*). A predicted number shows the 
 **Pending mark.** The pending mark is the status tag "pending":
 
 - It has the neutral color and a dashed outline. It has no orange and no mark ⚠ (*Visual style*). It is text, so a value is not marked by color alone.
-- Its hint is "Predicted from <messages>. The chain did not confirm it yet." `<messages>` lists each predicted message of the prediction, oldest first, in the form "<kind> of <player>", separated by ", ". `<kind>` is "Timeout", "Pass" or "Leave". An example is "Predicted from Timeout of Alice, Leave of Carol. The chain did not confirm it yet."
+- Its hint in place 1 (below) is "The backend predicted this state. The chain did not confirm it yet." It names no player, because the on-turn card never shows a message of a different player (intent 10). Its hint in places 2 to 4 is "Predicted from <messages>. The chain did not confirm it yet." `<messages>` lists each predicted message of the prediction, oldest first, in the form "<kind> of <player>", separated by ", ". `<kind>` is "Timeout", "Pass" or "Leave". An example is "Predicted from Timeout of Alice, Leave of Carol. The chain did not confirm it yet."
 - It shows in these places:
   1. The header of the on-turn card on a predicted turn, and the "Timed out" overlay of a predicted Timeout.
   2. The status tags of each player row whose seat, player balance, turn label or skip mark in the shown copy differs from the confirmed copy.

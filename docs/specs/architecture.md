@@ -194,7 +194,13 @@ A first start can make a short burst above 10 requests in one second. For exampl
 
 **Request budget.** Each table object has a budget of 2 requests in each 1 s step. The console object has a budget of 4 requests in each 1 s step. The budget counts each request of its object. Only the paced requests wait for the budget. A table object paces its fee prices and its searches (*Chain reads*, times 2 and 4). The console object paces its fee prices. When the budget of a step is spent, the object sends a paced request in a later step. The backend does not pace the reads of a first start.
 
-**Rate limit answer.** When the TON HTTP API answers a request with HTTP 429, the backend sends the same request again after a wait. The first wait is 1 s. Each next wait is two times the wait before it: 1 s, 2 s, 4 s and so on. The backend tries again until the request succeeds. Only the deadline of the caller stops the tries, for example the expiry time of a message. So each step of a flow finishes before the next step starts.
+**Rate limit answer.** When the TON HTTP API answers a request with HTTP 429, the backend sends the same request again after a wait. The backend tries again at most 4 times, after waits of 1 s, 2 s, 4 s and 8 s. So a request gets at most 5 tries in about 15 s. When the fifth try also gets 429, the request fails with that error. The deadline of the caller stops the tries earlier when it comes first, for example the expiry time of a message. A step of a flow starts only after the step before it succeeded or failed.
+
+**Failed reads.** A failed read at the first start and a failed periodic read have different results:
+
+- **First start of a table object:** the table object needs these reads: the table state, `get_config()` and `get_version()`. When one of them still fails after its tries, the first load fails. The table object stores no part of the state, and the backend closes the table WebSocket with 4001 `readFailed` (see *Backend messages*).
+- **First read of the console object:** when the first read for a console channel fails, the console object closes that channel. The console shows the maintainer state lost contact (`demo.md`, *Maintainer status*).
+- **Periodic read:** when a read after the first start fails, the WebSocket or the console channel stays open. The object tries the read again at its next read time.
 
 ### Table object
 
@@ -391,7 +397,7 @@ The console object is one Durable Object for the testnet console. It gives the c
 1. When the testnet console opens, the browser opens the console channel. It keeps the channel open on each page of the console.
 2. In its first message, the browser sends the addresses of its 5 test player wallets. These addresses are public, so the console object holds no key of a player.
 3. While at least one console channel is open, the console object reads the chain about every 5 s (see *TON HTTP API*, *Request rate*).
-4. After each read, it sends one console message to each open console channel.
+4. After each read, it sends one console message to each open console channel. When the first read for a channel fails after its tries, the console object closes that channel (see *TON HTTP API*, **Failed reads**). When a later read fails, the channel stays open, and the console object reads again at its next read time.
 5. When the last console channel closes, the console object stops its reads and sets no alarm. It uses WebSocket Hibernation, as the table object does.
 
 Each read gets these values through the TON HTTP API:
@@ -430,8 +436,8 @@ Serves intent 4.
 - Each address in a message of the backend to a browser has the raw form `0:<hex>`: the workchain 0, a colon and the 64 hex digits of the account id.
 - The Worker closes a table WebSocket with one of these codes:
   - **4000 `notReady`:** the table is not ready. The Worker first sends the hello message and one state message with a null version and a null config.
-  - **4001 `readFailed`:** the Worker could not read the version of the table.
-- After each close of a table WebSocket, the console opens it again 10 s later. So the console sees a table become ready.
+  - **4001 `readFailed`:** a read of the first start failed after its tries: the read of the version of the table in the Worker, or a read of the first load of the table object (see *TON HTTP API*, **Failed reads**). The backend stores no part of the state of that table.
+- After each close of a table WebSocket, the console opens it again 10 s later. So the console sees a table become ready, and a failed first load runs again. After a close with 4001, the console shows that the backend could not read the table.
 
 ### Known failure modes avoided
 
@@ -445,7 +451,8 @@ The design avoids these failures:
 - A wait time that the backend computes before any latency sample exists (NaN). The defaults apply until 20 samples exist.
 - A Timeout that the table always rejects and that the backend sends again with no end. The backend sends at most 3 failed Timeouts for each round id.
 - A deadline that the backend checks against a server clock. The backend checks the block time.
-- A 429 answer of the TON HTTP API that stops a flow in the middle. The backend sends the same request again with a growing wait (see *TON HTTP API*, **Rate limit answer**).
+- A 429 answer of the TON HTTP API that stops a flow in the middle. The backend sends the same request again with a growing wait, up to 5 tries (see *TON HTTP API*, **Rate limit answer**).
+- A table copy that holds only a part of the first load. The table object stores nothing when a read of the first load fails.
 
 ### Exceptions to full automation
 
@@ -497,6 +504,9 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test reads a state message after one Timeout to the table. It holds the block time, the fee prices and the maintainer field with the last Timeout to this table. The maintainer field holds no address, no TON balance and no Timeout count. During the reads of the table object, the fake TON HTTP API receives no request for the maintainer wallet. (intent 4, `demo.md` intent 6)
 - [ ] A backend test gives the table object one transaction two times. The table object applies it one time, and the last applied `lt` does not decrease. (intent 4)
 - [ ] A backend test makes the fake TON HTTP API answer one request with HTTP 429 three times, and then answer it. The backend sends the same request 4 times, after waits of 1 s, 2 s and 4 s, and the read succeeds. (intent 4)
+- [ ] A backend test makes the fake TON HTTP API answer each try of one request with HTTP 429. The backend sends the request 5 times, after waits of 1 s, 2 s, 4 s and 8 s, and then the request fails with the 429 error. (intent 4)
+- [ ] A backend test makes the fake TON HTTP API fail `get_config()` with HTTP 429 at each try, at the first start of a table object. The table WebSocket closes with 4001, and the storage of the table object holds no table copy, no config and no version. When the read succeeds at the next connect, the state message holds the table state, the config and the version. (intent 4)
+- [ ] A backend test makes the first read of the console object fail after its tries. The console object closes the console channel. With an open channel after its first read, a failed read keeps the channel open, and the next read sends a console message. (intent 4)
 - [ ] A backend test makes the fake TON HTTP API answer each send of a Timeout with HTTP 429. The wallet object stops its tries before the expiry time of the message, and it sends no request for that message after the expiry time. (intent 2)
 - [ ] A backend test starts a table object for a ready table. Each state message holds the config of `get_config()` and the version of `get_version()`. The fake TON HTTP API gets one `get_config()` request from that table object. For an out-of-date table, the state message holds the version and a null config. (intent 4)
 - [ ] A backend test connects a table WebSocket to a table whose `get_version()` gives 0.0.0. The browser gets the hello message and one state message with a null version and a null config, and the WebSocket closes with code 4000. When the read of `get_version()` fails, the WebSocket closes with code 4001. (intent 4)

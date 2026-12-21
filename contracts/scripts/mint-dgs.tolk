@@ -12,6 +12,8 @@ import "@acton/testing/assert"
 import "@acton/types/array"
 import "@wrappers/JettonMinter.gen"
 import "@jetton/contracts/messages"
+import "@jetton/contracts/storage"
+import "mint-checks"
 
 const USAGE = "Usage: acton script scripts/mint-dgs.tolk <jetton master address> <amount in DGS> \"[<address 1>, … <address 5>]\""
 // The wallet that deployed the jetton master. It is the admin of the jetton master.
@@ -27,6 +29,15 @@ const WALLET_TON: coins = ton("0.05")
 // An inline forward payload with no data.
 fun emptyForwardPayload(): slice {
     return beginCell().storeUint(0, 1).endCell().beginParse();
+}
+
+// The jetton balance of a jetton wallet. 0 while that wallet is not deployed.
+fun jettonBalance(wallet: address): int {
+    if (!scripts.isContractDeployed(wallet)) {
+        return 0;
+    }
+    val data: JettonWalletDataReply = net.runGetMethod(wallet, "get_wallet_data");
+    return data.jettonBalance;
 }
 
 fun main(jettonMaster: address, amount: int, recipients: array<address>) {
@@ -51,6 +62,12 @@ fun main(jettonMaster: address, amount: int, recipients: array<address>) {
         );
     }
     recipients.each(fun(to: address) {
+        val wallet = minter.getWalletAddress(to);
+        // A re-run after a partial run must not mint twice to the same recipient.
+        if (jettonBalance(wallet) >= amount * NANO_PER_DGS) {
+            println("already minted {} DGS to {}", amount, to);
+            return;
+        }
         val result = minter.sendMintNewJettons(
             sender,
             0,
@@ -67,8 +84,7 @@ fun main(jettonMaster: address, amount: int, recipients: array<address>) {
             { value: MINT_TON },
         );
         val trace = result.waitForTrace();
-        val wallet = minter.getWalletAddress(to);
-        if (trace == null || trace.findTransaction({ to: wallet, success: true }) == null) {
+        if (trace == null || !hasSuccessfulTx(trace, wallet)) {
             Assert.fail(format("The mint to {} failed", to));
         }
         println("minted {} DGS to {}", amount, to);

@@ -331,6 +331,8 @@ test('demo#3 seated player with no key shows a row with the short address and th
   await expect(page.getByTestId(`ring-seat-${UNKNOWN}`)).toContainText(UNKNOWN_SHORT);
   await expect(page.getByTestId('turn-player')).toHaveText(UNKNOWN_SHORT);
   await expect(page.getByTestId('next-step')).toContainText(`Shoot or Pass for ${UNKNOWN_SHORT}.`);
+  await expect(page.getByTestId('next-step').getByTitle(UNKNOWN)).toHaveText(UNKNOWN_SHORT);
+  await expect(row.getByTestId('turn-label')).toContainText('on turn');
   await expect(page.getByTestId('readout-balance')).toHaveText('30.00');
   await expect(page.getByTestId('readout-balance')).not.toHaveText('0.00');
   const card = page.getByTestId('on-turn-card');

@@ -95,6 +95,8 @@ describe('nextStepText', () => {
     expect(live.text).toContain("0:abab…12cd's turn runs");
     expect(live.text).not.toContain(UNKNOWN);
     expect(idle.text).toBe('Shoot or Pass for 0:abab…12cd.');
+    expect(idle.unknown).toEqual({ label: '0:abab…12cd', address: UNKNOWN });
+    expect(nextStepText(createInput()).unknown).toBeNull();
   });
 
   test('waiting screen before an expired turn', () => {

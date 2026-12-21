@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import type { ChannelState, MaintainerStatus, Mode, ReadyTableView } from '@/chain/types';
 import { timeoutSentence } from '@/game/card-wait';
 import { countdownText } from '@/game/countdown';
@@ -33,6 +34,8 @@ export interface NextStep {
   readonly live: boolean;
   /** True at 10 s or less in rule 1, and after the turn deadline. A style flag only. */
   readonly warn: boolean;
+  /** The player of the turn when the text names it by its short address, else `null`. The line shows the full address in the hint. */
+  readonly unknown: { readonly label: string; readonly address: string } | null;
 }
 
 const WARN_SECONDS = 10;
@@ -54,6 +57,14 @@ const screensText = (screensAfter: number, label: string): string =>
  * @returns The rule, the text and the style flags.
  */
 export const nextStepText = (input: NextStepInput): NextStep => {
+  const { turn } = input.table;
+  const label = turn === null ? null : playerLabel(turn.player, input.names);
+  const unknown = turn === null || label === null || label === turn.player ? null : { label, address: turn.player };
+
+  return { ...stepOf(input), unknown };
+};
+
+const stepOf = (input: NextStepInput): Omit<NextStep, 'unknown'> => {
   const { table, countdown, mode, maintainer, shownLabel, screensAfter, tableChannel, names } = input;
   const { turn, seats, config } = table;
   const offline = mode === 'testnet' && tableChannel !== null && !tableChannel.live;
@@ -107,6 +118,26 @@ export const nextStepText = (input: NextStepInput): NextStep => {
   return { rule: 6, text: 'Wait for the next round.', timer: null, live: false, warn: false };
 };
 
+/** The text, with the short address of an unknown player in a span that holds the full address in its hint. */
+const named = (text: string, unknown: NextStep['unknown']): React.ReactNode => {
+  if (unknown === null || !text.includes(unknown.label)) {
+    return text;
+  }
+  const [first = '', ...rest] = text.split(unknown.label);
+
+  return (
+    <>
+      {first}
+      {rest.map((part, index) => (
+        <Fragment key={index}>
+          <span title={unknown.address}>{unknown.label}</span>
+          {part}
+        </Fragment>
+      ))}
+    </>
+  );
+};
+
 interface NextStepLineProps {
   readonly step: NextStep;
 }
@@ -128,7 +159,7 @@ export const NextStepLine = ({ step }: NextStepLineProps): React.JSX.Element => 
         aria-live="polite"
         className={`text-[13px] ${step.live || step.warn ? 'text-foreground' : ''} ${step.warn ? 'font-semibold' : ''}`}
       >
-        {before}
+        {named(before, step.unknown)}
         {step.timer === null || at < 0 ? null : (
           <StaleValue stale={stale}>
             <span role="timer" className="font-mono">
@@ -136,7 +167,7 @@ export const NextStepLine = ({ step }: NextStepLineProps): React.JSX.Element => 
             </span>
           </StaleValue>
         )}
-        {after}
+        {named(after, step.unknown)}
       </span>
     </div>
   );

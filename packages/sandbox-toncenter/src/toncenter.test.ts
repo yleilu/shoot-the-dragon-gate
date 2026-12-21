@@ -135,6 +135,23 @@ describe('sandbox toncenter adapter', () => {
     expect(await api.getWalletInformation(address)).toMatchObject({ seqno: 1, status: 'active' });
   });
 
+  test('demo#3 the transaction list of a wallet is in ascending lt order and starts after the given lt', async () => {
+    const address = player(3).contract.address.toRawString();
+    const first = await api.sendBoc(await signedTransfer(3, player(0).contract.address));
+    const second = await api.sendBoc(await signedTransfer(3, player(0).contract.address));
+
+    const listed = await api.getTransactions(address, 0n);
+    const sent = listed.filter(({ inMessageHash }) => inMessageHash === first || inMessageHash === second);
+    const firstLt = sent[0]?.lt ?? 0n;
+    const after = await api.getTransactions(address, firstLt);
+
+    expect(sent.map(({ inMessageHash }) => inMessageHash)).toEqual([first, second]);
+    expect(listed.every(({ lt }, index) => index === 0 || (listed[index - 1]?.lt ?? lt) < lt)).toBe(true);
+    expect(after.map(({ inMessageHash }) => inMessageHash)).not.toContain(first);
+    expect(after.map(({ inMessageHash }) => inMessageHash)).toContain(second);
+    expect(after.every(({ lt }) => lt > firstLt)).toBe(true);
+  });
+
   test('demo#3 a trace read with an unknown hash finds no transaction', async () => {
     const unknown = Buffer.alloc(32, 7).toString('base64');
 

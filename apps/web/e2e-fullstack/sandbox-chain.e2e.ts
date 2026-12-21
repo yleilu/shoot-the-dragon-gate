@@ -98,23 +98,31 @@ const reachShoot = async (page: Page): Promise<void> => {
   await reachShoot(page);
 };
 
-// The player on turn shoots with the start bet. The round ends with the Shoot: the round id moves on,
-// and the last-Timeout value does not change.
-const playRound = async (page: Page): Promise<void> => {
+// The round ids that a Timeout of the backend ends: each round id in a recorded last-Timeout text.
+const timeoutRounds = async (page: Page): Promise<ReadonlySet<number>> =>
+  new Set((await page.evaluate(() => window.__lastTimeoutTexts)).map((text) => Number(text.replace(/^.* · round /, ''))));
+
+// The player on turn shoots with the start bet, and the round id moves on. With 5 s turns on the wall
+// clock, a Timeout of the backend can end the round before the Shoot. Gives the round id and whether
+// the Shoot ended the round: no last-Timeout text names that round.
+const playRound = async (page: Page): Promise<{ readonly round: number; readonly shot: boolean }> => {
   await reachShoot(page);
   const round = await roundIdOf(page);
-  const lastTimeout = await lastTimeoutValue(page).textContent();
   await cardButton(page, 'Shoot').click();
   await expect.poll(() => roundIdOf(page)).toBeGreaterThan(round);
-  await expect(lastTimeoutValue(page)).toHaveText(lastTimeout ?? '');
+
+  return { round, shot: !(await timeoutRounds(page)).has(round) };
 };
 
-const playRounds = async (page: Page, rounds: number): Promise<void> => {
-  if (rounds === 0) {
-    return;
+// Plays rounds until `rounds` rounds end with a Shoot, with at most `tries` rounds. Gives the round
+// ids that ended before a Timeout of the backend, as the page showed them at that time.
+const playRounds = async (page: Page, rounds: number, tries: number): Promise<readonly number[]> => {
+  if (rounds === 0 || tries === 0) {
+    return [];
   }
-  await playRound(page);
-  await playRounds(page, rounds - 1);
+  const { round, shot } = await playRound(page);
+
+  return shot ? [round, ...(await playRounds(page, rounds - 1, tries - 1))] : playRounds(page, rounds, tries - 1);
 };
 
 test('demo#3 the console in testnet mode plays a game through the local backend and the contracts on a sandbox chain, and shows the Timeout of the backend', async ({
@@ -147,7 +155,10 @@ test('demo#3 the console in testnet mode plays a game through the local backend 
 
   // demo.md intent 7: the table page of testnet mode has no round history yet. The check of the trace comes with the task that adds it.
   // Each round ends with its Shoot. The table balances and the pot keep the sum of the deposits.
-  await playRounds(page, ROUNDS);
+  // A Timeout that ends a round before its Shoot does not count. The test plays one more round in its place.
+  const shotRounds = await playRounds(page, ROUNDS, ROUNDS + 2);
+  const lateTimeouts = await timeoutRounds(page);
+  expect(shotRounds.filter((round) => !lateTimeouts.has(round)), 'the rounds that end with a Shoot').toHaveLength(ROUNDS);
   const balances = await Promise.all(PLAYERS.map((name) => tableBalance(page, name)));
   const pot = Math.round(Number(await page.getByTestId('pot-size').textContent()) * CENTS);
   expect(balances.reduce((sum, balance) => sum + balance, pot)).toBe(PLAYERS.length * Number(DEPOSIT) * CENTS);

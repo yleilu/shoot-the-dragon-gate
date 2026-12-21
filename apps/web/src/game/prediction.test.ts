@@ -109,7 +109,7 @@ describe('without a prediction', () => {
     expect(shownPot(confirmed)).toBe(5n);
     expect(shownSkips(confirmed)).toBe(confirmed.skipMarks);
     expect(shownTurn(confirmed)).toEqual({ kind: 'confirmed', turn: aliceTurn });
-    expect(pendingPlayers(confirmed).size).toBe(0);
+    expect(pendingPlayers(confirmed, names).size).toBe(0);
     expect(potPending(confirmed)).toBe(false);
     expect(ringPending(confirmed)).toBe(false);
     expect(pendingHint(confirmed)).toBe('');
@@ -286,6 +286,15 @@ describe('blockedBy', () => {
     expect(blockedBy(table, 'Dan', 'withdraw')).toBeNull();
   });
 
+  test('the hint of a seat removal names the Leave, not an older Pass of the same player', () => {
+    const pass = message('pass', 'Carol', { hash: 'p' });
+    const leave = message('leave', 'Carol', { hash: 'l', endsRound: false });
+    const table = withPrediction({ seats: [seat(1, 'Alice'), seat(2, 'Bob')], messages: [pass, leave] });
+
+    expect(blockedBy(table, 'Carol', 'withdraw')).toEqual(leave);
+    expect(blockedBy(table, 'Dan', 'join')).toEqual(leave);
+  });
+
   test('a removal with no message of its player names the last message that ends a round', () => {
     const table = withPrediction({ seats: [seat(1, 'Alice'), seat(2, 'Bob')], messages: [alicePassed] });
 
@@ -324,6 +333,11 @@ describe('rollbackText', () => {
 
   test('timeoutFailing', () => {
     expect(rollbackText(rollback('timeoutFailing'), { exitCode: 1301 })).toBe('The Timeouts of this round fail with exit code 1301.');
+  });
+
+  test('timeoutFailing with no known exit code drops the exit code clause', () => {
+    expect(rollbackText(rollback('timeoutFailing'), null)).toBe('The Timeouts of this round fail.');
+    expect(rollbackText(rollback('timeoutFailing', 1301), null)).toBe('The Timeouts of this round fail with exit code 1301.');
   });
 
   test('the rollback line names the kind and the player', () => {

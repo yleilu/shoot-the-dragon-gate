@@ -87,7 +87,7 @@ const sameSeat = (left: SeatView | undefined, right: SeatView | undefined): bool
  * @param table - The table.
  * @param names - The player names by raw address. A balance of an address with no name marks the raw address.
  */
-export const pendingPlayers = (table: TableView, names: ReadonlyMap<string, string> = new Map()): ReadonlySet<string> => {
+export const pendingPlayers = (table: TableView, names: ReadonlyMap<string, string>): ReadonlySet<string> => {
   const { prediction } = table;
   const pending = new Set<string>();
   if (prediction === null) {
@@ -135,11 +135,17 @@ export const predictedTimeoutOf = ({ prediction }: TableView, roundId: bigint, p
 
 export type BlockedAction = 'join' | 'leave' | 'withdraw';
 
-// The predicted message that removed a seat: the message of that player, else the last message that ends a round.
-const removerOf = (table: TableView, player: string): PredictedMessageView | null =>
-  table.prediction === null
-    ? null
-    : (table.prediction.messages.find((message) => message.player === player) ?? lastEnding(table) ?? table.prediction.messages.at(-1) ?? null);
+// The predicted message that removed a seat: the newest Leave or Timeout of that player, else the newest message of that
+// player. A short-turn removal has no message of its player, so it names the last message that ends a round. That case is
+// an approximation: the state message has no cause for each removal.
+const removerOf = (table: TableView, player: string): PredictedMessageView | null => {
+  if (table.prediction === null) {
+    return null;
+  }
+  const own = table.prediction.messages.filter((message) => message.player === player);
+
+  return own.filter(({ kind }) => kind !== 'pass').at(-1) ?? own.at(-1) ?? lastEnding(table) ?? table.prediction.messages.at(-1) ?? null;
+};
 
 const removedSeat = (table: TableView, player: string): boolean =>
   table.prediction !== null && seatOf(table.seats, player) !== undefined && seatOf(table.prediction.seats, player) === undefined;
@@ -183,7 +189,9 @@ export const rollbackText = ({ reason, exitCode }: RollbackView, timeoutFailing:
     case 'messageExpired':
       return 'It did not reach the chain before it expired: R3 MessageExpired.';
     case 'timeoutFailing':
-      return `The Timeouts of this round fail with exit code ${timeoutFailing === null ? exitCode : timeoutFailing.exitCode}.`;
+      return timeoutFailing === null && exitCode === null
+        ? 'The Timeouts of this round fail.'
+        : `The Timeouts of this round fail with exit code ${timeoutFailing === null ? exitCode : timeoutFailing.exitCode}.`;
   }
 };
 

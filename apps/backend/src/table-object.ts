@@ -6,14 +6,13 @@ import { nowMs } from './clock';
 import { FeePriceCache, feePricesOfMessage } from './fee-prices';
 import { BudgetSpentError, nextStepAt, RequestBudget } from './request-budget';
 import { alarmMarginMs } from './latency';
-import { COPY_KEY, FAILED_KEY, LAST_TIMEOUT_KEY, maintainerFieldOf, RETRY_KEY, TableReader } from './table-reader';
+import { FAILED_KEY, LAST_TIMEOUT_KEY, maintainerFieldOf, readStoredCopy, RETRY_KEY, TableReader } from './table-reader';
 import { deadlineCheckAt, nextAlarmAt, READ_INTERVAL_MS, SEARCH_GRACE_MS, SEARCH_INTERVAL_MS, timeoutsStopped } from './timeout-schedule';
 import { tonApiOf } from './ton-api';
 import { BACKEND_VERSION } from './version';
 import { maintainerWalletOf, WALLET_OBJECT_NAME } from './wallet-object';
 import type { HelloMessage, LastTimeoutMessage } from '@stdg/backend-api';
 import type { RelayedMessage } from './chain-search';
-import type { TableCopy } from './table-fold';
 import type { DeadlineRetry, FailedTimeouts, LastTimeout, StoredMarker } from './timeout-schedule';
 import type { TonApi } from './ton-api';
 import type { WalletObject } from './wallet-object';
@@ -216,7 +215,7 @@ export class TableObject extends DurableObject<Env> {
   // round. A new round has a later turn deadline, so a changed round sends nothing.
   private async timeoutStep(now: number, blockTime: number | null): Promise<void> {
     const [copy, failed, samples] = await Promise.all([
-      this.ctx.storage.get<TableCopy>(COPY_KEY),
+      readStoredCopy(this.ctx.storage),
       this.ctx.storage.get<FailedTimeouts>(FAILED_KEY),
       this.ctx.storage.get<number[]>(SAMPLES_KEY)
     ]);
@@ -291,7 +290,7 @@ export class TableObject extends DurableObject<Env> {
     }
 
     const [copy, failed] = await Promise.all([
-      this.ctx.storage.get<TableCopy>(COPY_KEY),
+      readStoredCopy(this.ctx.storage),
       this.ctx.storage.get<FailedTimeouts>(FAILED_KEY)
     ]);
     if (copy === undefined || copy.roundId !== marker.roundId || timeoutsStopped(failed, copy.roundId)) {
@@ -384,7 +383,7 @@ export class TableObject extends DurableObject<Env> {
   // The deadline check time of the stored copy (*Timeout scheduling* step 1), or null.
   private async deadlineCheck(): Promise<number | null> {
     const [copy, failed, retry, samples] = await Promise.all([
-      this.ctx.storage.get<TableCopy>(COPY_KEY),
+      readStoredCopy(this.ctx.storage),
       this.ctx.storage.get<FailedTimeouts>(FAILED_KEY),
       this.ctx.storage.get<DeadlineRetry>(RETRY_KEY),
       this.ctx.storage.get<number[]>(SAMPLES_KEY)

@@ -1,6 +1,6 @@
 import { isNotReady, readTableConfig, readTableCopy, readTableVersion, readUpkeepCopy } from './reads';
 import { EMPTY_RECENT, recentMessageOf, withRelayHashes, withTraceRefusals, withTransactions } from './recent-events';
-import { foldTransactions, tableStateOf, tableTransactionOf } from './table-fold';
+import { foldTransactions, storedCopyOf, tableStateOf, tableTransactionOf } from './table-fold';
 import { countFailedTimeouts, failedTimeoutsOf, timeoutsStopped } from './timeout-schedule';
 import { BACKEND_VERSION } from './version';
 import type { Address } from '@ton/core';
@@ -16,6 +16,18 @@ type TableStatus = StateMessage['tableStatus'];
 
 /** The storage key of the table copy. */
 export const COPY_KEY = 'copy';
+
+/**
+ * Reads the stored table copy. A copy of an older backend gets its next seat key from its seats.
+ *
+ * @param storage - The storage of the table object.
+ * @returns The copy, or undefined when the table has none.
+ */
+export const readStoredCopy = async (storage: DurableObjectStorage): Promise<TableCopy | undefined> => {
+  const stored = await storage.get<Parameters<typeof storedCopyOf>[0]>(COPY_KEY);
+
+  return stored === undefined ? undefined : storedCopyOf(stored);
+};
 /** The storage key of the failed Timeouts of the current round id. */
 export const FAILED_KEY = 'failed';
 /** The storage key of the last Timeout to the table. */
@@ -97,7 +109,7 @@ export class TableReader {
     // A later read can store a newer copy during the waits above. So the message takes the stored
     // values after the last wait, and a read that ends last never sends an older state.
     const [copy, lastTimeout, failed, version, config, recent] = await Promise.all([
-      this.storage.get<TableCopy>(COPY_KEY),
+      readStoredCopy(this.storage),
       this.storage.get<LastTimeout>(LAST_TIMEOUT_KEY),
       this.storage.get<FailedTimeouts>(FAILED_KEY),
       this.storage.get<TableVersionMessage>(VERSION_KEY),
@@ -171,7 +183,7 @@ export class TableReader {
   // their events into the copy and finds the failed Timeouts (architecture.md, *Chain reads*). An out-of-date table gets only its upkeep values,
   // from the upkeep getter, and the table object reads no event of it.
   private async readCopy(status: 'ready' | 'outOfDate'): Promise<void> {
-    const stored = await this.storage.get<TableCopy>(COPY_KEY);
+    const stored = await readStoredCopy(this.storage);
     if (stored === undefined) {
       throw new Error(`Table ${this.address} has the status ${status} and no copy`);
     }
@@ -226,7 +238,7 @@ export class TableReader {
   // call between the gets and the put, so the check and the put are one step.
   private async storeNewer(copy: TableCopy, failures: readonly FailedTimeout[], transactions: readonly TonTransaction[] = []): Promise<void> {
     const [stored, failed, retry, recent] = await Promise.all([
-      this.storage.get<TableCopy>(COPY_KEY),
+      readStoredCopy(this.storage),
       this.storage.get<FailedTimeouts>(FAILED_KEY),
       this.storage.get<DeadlineRetry>(RETRY_KEY),
       this.storage.get<Recent>(RECENT_KEY)

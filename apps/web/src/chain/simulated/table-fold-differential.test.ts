@@ -88,7 +88,12 @@ describe('fold of the table events against the getters', () => {
       kinds.push(...transactions.flatMap(({ events }) => events.map(kindOf)));
       copy = foldTransactions(copy, transactions);
 
-      expect({ name, copy }).toEqual({ name, copy: await copyFromGetters(started, await highestLt()) });
+      // The fold has the exact next seat key. The getters give a lower bound of it.
+      const { nextSeatKey: foldedNextSeatKey, ...foldedCopy } = copy;
+      const { nextSeatKey: boundNextSeatKey, ...getterCopy } = await copyFromGetters(started, await highestLt());
+
+      expect({ name, copy: foldedCopy }).toEqual({ name, copy: getterCopy });
+      expect({ name, atOrAboveBound: foldedNextSeatKey >= boundNextSeatKey }).toEqual({ name, atOrAboveBound: true });
     };
     const ok = (name: string, act: () => Promise<Parameters<typeof expectOk>[1]>) =>
       step(name, async () => expectOk(name, await act()));

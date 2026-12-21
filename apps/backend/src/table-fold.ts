@@ -42,6 +42,8 @@ export interface TableCopy {
   readonly gates: { readonly gate1: number; readonly gate2: number } | null;
   /** The last applied `lt`. It only increases. */
   readonly lastLt: bigint;
+  /** The seat key that the next `SeatAdded` of the table takes, or a lower bound of it. */
+  readonly nextSeatKey: number;
 }
 
 /** An event of GameTable that changes a value of the copy (`contracts/table.md`, *Events*). */
@@ -71,7 +73,8 @@ export const EMPTY_COPY: TableCopy = {
   playerOnTurn: null,
   turnDeadlineMs: null,
   gates: null,
-  lastLt: 0n
+  lastLt: 0n,
+  nextSeatKey: 1
 };
 
 /** The getter values of a table that give its copy (`contracts/table.md`, *Getters*). */
@@ -93,6 +96,7 @@ export interface TableGetterValues {
  */
 export const tableCopyOf = ({ seats, balances, ledger, round }: TableGetterValues, lastLt: bigint): TableCopy => {
   const { turn } = round;
+  const seatKeys = [...seats].map(([seatKey]) => Number(seatKey));
 
   return {
     seats: [...seats]
@@ -110,7 +114,8 @@ export const tableCopyOf = ({ seats, balances, ledger, round }: TableGetterValue
     playerOnTurn: turn === null ? null : turn.player.toRawString(),
     turnDeadlineMs: turn === null ? null : Number(turn.deadline) * 1000,
     gates: turn === null ? null : { gate1: Number(turn.gate1), gate2: Number(turn.gate2) },
-    lastLt
+    lastLt,
+    nextSeatKey: Math.max(0, ...seatKeys, Number(round.cursor)) + 1
   };
 };
 
@@ -190,46 +195,137 @@ export const withUpkeep = (copy: TableCopy, upkeep: UpkeepState): TableCopy => (
   turnDeadlineMs: upkeep.turnDeadline === 0n ? null : Number(upkeep.turnDeadline) * 1000
 });
 
+/**
+ * The copy after a `RoundEnded` event: the timeout count of the player and no gate cards.
+ *
+ * @param copy - The copy.
+ * @param player - The raw address of the player of the round.
+ * @param outcome - The outcome of the round.
+ * @returns The new copy.
+ */
+export const withRoundEnded = (copy: TableCopy, player: string, outcome: bigint): TableCopy => ({
+  ...mapSeat(copy, player, (seat) => ({ ...seat, timeoutCount: timeoutCountAfter(outcome, seat.timeoutCount) })),
+  gates: null
+});
+
+/**
+ * The copy after a `SeatRemoved` event.
+ *
+ * @param copy - The copy.
+ * @param player - The raw address of the player.
+ * @returns The new copy.
+ */
+export const withSeatRemoved = (copy: TableCopy, player: string): TableCopy => ({
+  ...copy,
+  seats: copy.seats.filter((seat) => seat.player !== player)
+});
+
+/**
+ * The copy after a `PotEnded` event: no seat is paid.
+ *
+ * @param copy - The copy.
+ * @returns The new copy.
+ */
+export const withPotEnded = (copy: TableCopy): TableCopy => ({
+  ...copy,
+  seats: copy.seats.map((seat) => ({ ...seat, paid: false }))
+});
+
+/**
+ * The copy after a `TurnSkipped` event: the seat has a pending skip.
+ *
+ * @param copy - The copy.
+ * @param player - The raw address of the player.
+ * @returns The new copy.
+ */
+export const withTurnSkipped = (copy: TableCopy, player: string): TableCopy =>
+  mapSeat(copy, player, (seat) => ({ ...seat, pendingSkip: true }));
+
+/**
+ * The copy after a balance change. A balance of 0 removes the entry, as the balance map of the table does.
+ *
+ * @param copy - The copy.
+ * @param player - The raw address of the player.
+ * @param balance - The new balance.
+ * @returns The new copy.
+ */
+export const withBalance = (copy: TableCopy, player: string, balance: bigint): TableCopy => {
+  const { [player]: _, ...others } = copy.balances;
+
+  return { ...copy, balances: balance === 0n ? others : { ...others, [player]: balance } };
+};
+
+/**
+ * The copy after a turn start: the pot blind of the player is paid and a pending skip is removed.
+ *
+ * @param copy - The copy.
+ * @param player - The raw address of the player on turn.
+ * @returns The new copy.
+ */
+export const withTurnStarted = (copy: TableCopy, player: string): TableCopy =>
+  mapSeat(copy, player, (seat) => ({ ...seat, paid: true, pendingSkip: false }));
+
+/**
+ * The copy after a pot change: a `PotChanged` event or a blind charge.
+ *
+ * @param copy - The copy.
+ * @param pot - The new pot.
+ * @returns The new copy.
+ */
+export const withPot = (copy: TableCopy, pot: bigint): TableCopy => ({ ...copy, pot });
+
+/**
+ * The copy after a `SeatAdded` event or a pending Join: an unpaid seat with no pending skip and a
+ * timeout count of 0. The next seat key is the seat key plus 1.
+ *
+ * @param copy - The copy.
+ * @param seatKey - The key of the new seat.
+ * @param player - The raw address of the player.
+ * @returns The new copy.
+ */
+export const withSeatAdded = (copy: TableCopy, seatKey: number, player: string): TableCopy => ({
+  ...copy,
+  seats: [...copy.seats, { seatKey, player, paid: false, pendingSkip: false, timeoutCount: 0 }],
+  nextSeatKey: seatKey + 1
+});
+
+/**
+ * Reads a stored copy. A copy of an older backend has no next seat key, so it gets the lower bound
+ * of its seats.
+ *
+ * @param stored - The stored copy.
+ * @returns The copy.
+ */
+export const storedCopyOf = (stored: Omit<TableCopy, 'nextSeatKey'> & { readonly nextSeatKey?: number }): TableCopy => ({
+  ...stored,
+  nextSeatKey: stored.nextSeatKey ?? Math.max(0, ...stored.seats.map(({ seatKey }) => seatKey)) + 1
+});
+
 const applyEvent = (copy: TableCopy, event: TableEvent): TableCopy => {
   switch (event.$) {
     case 'UpkeepState':
       return withUpkeep(copy, event);
     case 'SeatAdded':
-      return {
-        ...copy,
-        seats: [
-          ...copy.seats,
-          { seatKey: Number(event.seatKey), player: event.player.toRawString(), paid: false, pendingSkip: false, timeoutCount: 0 }
-        ]
-      };
+      return withSeatAdded(copy, Number(event.seatKey), event.player.toRawString());
     case 'SeatRemoved':
-      return { ...copy, seats: copy.seats.filter((seat) => seat.player !== event.player.toRawString()) };
+      return withSeatRemoved(copy, event.player.toRawString());
     case 'TurnSkipped':
-      return mapSeat(copy, event.player.toRawString(), (seat) => ({ ...seat, pendingSkip: true }));
+      return withTurnSkipped(copy, event.player.toRawString());
     case 'RoundStarted':
       // The turn start charged the pot blind and removed a pending skip.
       return {
-        ...mapSeat(copy, event.player.toRawString(), (seat) => ({ ...seat, paid: true, pendingSkip: false })),
+        ...withTurnStarted(copy, event.player.toRawString()),
         roundId: event.roundId,
         gates: { gate1: Number(event.gate1), gate2: Number(event.gate2) }
       };
     case 'RoundEnded':
-      return {
-        ...mapSeat(copy, event.player.toRawString(), (seat) => ({
-          ...seat,
-          timeoutCount: timeoutCountAfter(event.outcome, seat.timeoutCount)
-        })),
-        gates: null
-      };
-    case 'BalanceChanged': {
-      const { [event.player.toRawString()]: _, ...others } = copy.balances;
-
-      return { ...copy, balances: event.balance === 0n ? others : { ...others, [event.player.toRawString()]: event.balance } };
-    }
+      return withRoundEnded(copy, event.player.toRawString(), event.outcome);
+    case 'BalanceChanged':
+      return withBalance(copy, event.player.toRawString(), event.balance);
     case 'PotChanged':
-      return { ...copy, pot: event.pot };
+      return withPot(copy, event.pot);
     case 'PotEnded':
-      return { ...copy, seats: copy.seats.map((seat) => ({ ...seat, paid: false })) };
+      return withPotEnded(copy);
   }
 };
 

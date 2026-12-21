@@ -3,11 +3,14 @@ import '../src/window';
 import {
   BalanceChanged,
   BalanceChangedReason,
+  LedgerView,
   Outcome,
   PotChanged,
   PotEnded,
   RoundEnded,
   RoundStarted,
+  RoundView,
+  Seat,
   SeatAdded,
   SeatRemoved,
   SeatRemovedReason,
@@ -16,12 +19,29 @@ import {
   UpkeepState
 } from '@stdg/contracts-ts/src/gen/GameTable.gen';
 import { describe, expect, test } from 'vitest';
-import { EMPTY_COPY, foldTransactions, tableStateOf, tableTransactionOf } from '../src/table-fold';
+import {
+  EMPTY_COPY,
+  foldTransactions,
+  storedCopyOf,
+  tableCopyOf,
+  tableStateOf,
+  tableTransactionOf,
+  withBalance,
+  withPot,
+  withPotEnded,
+  withRoundEnded,
+  withSeatAdded,
+  withSeatRemoved,
+  withTurnSkipped,
+  withTurnStarted
+} from '../src/table-fold';
 import { addressOf } from './sockets';
 import type { TableCopy, TableEvent, TableTransaction } from '../src/table-fold';
 
 const ALICE = addressOf(0xa1);
 const BOB = addressOf(0xb0);
+const CAROL = addressOf(0xc0);
+const BLIND = 100n;
 const DEADLINE_S = 4_102_444_860;
 
 const transactionAt = (lt: bigint, ...events: TableEvent[]): TableTransaction => ({ lt, events });
@@ -132,5 +152,70 @@ describe('table fold', () => {
     expect(foldTransactions(EMPTY_COPY, [transaction])).toEqual(
       foldTransactions(EMPTY_COPY, [transactionAt(8n, PotChanged.create({ pot: 55n }), seatAdded())])
     );
+  });
+
+  describe('state changes', () => {
+    const ALICE_RAW = ALICE.toRawString();
+    const BOB_RAW = BOB.toRawString();
+    // Alice (key 1, unpaid) is on turn, Bob (key 2) is paid and has a pending skip.
+    const copy: TableCopy = {
+      seats: [
+        { seatKey: 1, player: ALICE_RAW, paid: false, pendingSkip: false, timeoutCount: 0 },
+        { seatKey: 2, player: BOB_RAW, paid: true, pendingSkip: true, timeoutCount: 0 }
+      ],
+      balances: { [ALICE_RAW]: 5n * BLIND },
+      pot: 2n * BLIND,
+      roundId: 1n,
+      playerOnTurn: ALICE_RAW,
+      turnDeadlineMs: DEADLINE_S * 1000,
+      gates: { gate1: 3, gate2: 11 },
+      lastLt: 7n,
+      nextSeatKey: 3
+    };
+    // Folds one transaction at the next lt and keeps the lastLt of the copy, as the state changes do.
+    const foldOf = (from: TableCopy, event: TableEvent): TableCopy => ({
+      ...foldTransactions(from, [transactionAt(from.lastLt + 1n, event)]),
+      lastLt: from.lastLt
+    });
+
+    test('architecture#9 the exported state changes give the same copy as the events that the fold applies', () => {
+      expect(withSeatRemoved(copy, ALICE_RAW)).toEqual(
+        foldOf(copy, SeatRemoved.create({ player: ALICE, reason: SeatRemovedReason.Leave }))
+      );
+      expect(withPotEnded(copy)).toEqual(foldOf(copy, PotEnded.create({ pot: 0n })));
+      expect(withPotEnded(copy).seats.find(({ player }) => player === BOB_RAW)?.paid).toBe(false);
+      expect(withTurnSkipped(copy, ALICE_RAW)).toEqual(foldOf(copy, TurnSkipped.create({ player: ALICE })));
+      expect(withTurnSkipped(copy, ALICE_RAW).seats[0].pendingSkip).toBe(true);
+      expect(withTurnStarted(copy, BOB_RAW).seats[1]).toMatchObject({ paid: true, pendingSkip: false });
+      expect(withTurnStarted(copy, ALICE_RAW).seats).toEqual(foldOf(copy, roundStarted(1n, ALICE)).seats);
+      expect(withRoundEnded(copy, ALICE_RAW, Outcome.Timeout)).toEqual(foldOf(copy, roundEnded(1n, Outcome.Timeout)));
+      expect(withRoundEnded(copy, ALICE_RAW, Outcome.Timeout).seats[0].timeoutCount).toBe(1);
+      expect(withRoundEnded(copy, ALICE_RAW, Outcome.Timeout).gates).toBeNull();
+      expect(withBalance(copy, ALICE_RAW, 0n).balances).not.toHaveProperty(ALICE_RAW);
+      expect(withBalance(copy, ALICE_RAW, 4n * BLIND)).toEqual(foldOf(copy, balanceOf(ALICE, 4n * BLIND)));
+      expect(withPot(copy, 3n * BLIND)).toEqual(foldOf(copy, PotChanged.create({ pot: 3n * BLIND })));
+      expect(withSeatAdded(copy, 3, CAROL.toRawString())).toEqual(foldOf(copy, seatAdded(CAROL, 3n)));
+    });
+
+    test('architecture#10 a stored copy of an older backend gets the lower bound of its seats as its next seat key', () => {
+      const { nextSeatKey: _, ...older } = copy;
+
+      expect(storedCopyOf(older).nextSeatKey).toBe(3);
+      expect(storedCopyOf(copy)).toEqual(copy);
+    });
+
+    test('architecture#10 a folded SeatAdded sets the next seat key to its seat key plus 1, and a copy from the getters takes the highest seat key or cursor plus 1', () => {
+      const seat = Seat.create({ player: ALICE, paid: false, pendingSkip: false, timeoutCount: 0n });
+      const gettersWith = (seatKeys: bigint[], cursor: bigint) => ({
+        seats: seatKeys.map((key): [bigint, Seat] => [key, seat]),
+        balances: [],
+        ledger: LedgerView.create({ pot: 0n, acceptedTotal: 0n, withdrawnTotal: 0n }),
+        round: RoundView.create({ roundId: 0n, turn: null, cursor })
+      });
+
+      expect(foldTransactions(EMPTY_COPY, [transactionAt(1n, seatAdded(ALICE, 4n))]).nextSeatKey).toBe(5);
+      expect(tableCopyOf(gettersWith([2n, 3n], 7n), 1n).nextSeatKey).toBe(8);
+      expect(tableCopyOf(gettersWith([2n, 9n], 7n), 1n).nextSeatKey).toBe(10);
+    });
   });
 });

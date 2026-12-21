@@ -175,19 +175,14 @@ export const ERROR_TEXTS: readonly ErrorText[] = [
   },
 ];
 
-// WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a backend of a different MAJOR.MINOR
-/** The lines of a backend whose MAJOR.MINOR differs from the console (`versioning.md` *Checks of the web client*). */
-export const BACKEND_VERSION_TEXT: ErrorText = {
-  code: '-1',
-  name: 'BackendVersionMismatch',
-  why: 'The backend has version <backendVersion>. The console has version <consoleVersion>. The console sends no action of a player wallet through a backend with a different MAJOR.MINOR.',
-  fix: 'Use a backend of version <consoleVersion>. Or use a console build of version <backendVersion>.',
-};
-// WIP end: docs/specs/demo.md Error texts
-
-// WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a refusal of the relay or for a backend that the console cannot reach
-/** The lines of a message that the relay refused, of a relay request that failed, and of a build with no address (testnet mode). */
-export const RELAY_TEXTS: readonly ErrorText[] = [
+/** The rows of the testnet codes of demo.md *Error texts*, in the order of the spec. */
+export const TESTNET_ERROR_TEXTS: readonly ErrorText[] = [
+  {
+    code: '-1',
+    name: 'BackendVersionMismatch',
+    why: 'The backend has version <backendVersion>. The console has version <consoleVersion>. The console sends no action of a player wallet through a backend with a different MAJOR.MINOR.',
+    fix: 'Use a backend of version <consoleVersion>. Or use a console build of version <backendVersion>.',
+  },
   {
     code: 'R1',
     name: 'RelayRefused',
@@ -202,23 +197,26 @@ export const RELAY_TEXTS: readonly ErrorText[] = [
   },
   {
     code: 'R3',
-    name: 'BuildValueMissing',
-    why: 'The console build has no value for <value>.',
-    fix: 'Set <value> in the environment of the build. Then build the console again.',
+    name: 'MessageExpired',
+    why: 'The message of the <action> did not reach the chain before it expired at <expiry>. The console got no event and no refusal of it.',
+    fix: 'Act again. When this repeats, check that the backend runs.',
+  },
+  {
+    code: 'R4',
+    name: 'TableReadFailed',
+    why: 'The backend could not read the table from the chain, also after its tries.',
+    fix: 'Wait: the console connects again in 10 s. When this repeats, check that the backend runs and that the TON HTTP API answers.',
   },
 ];
-// WIP end: docs/specs/demo.md Error texts
 
 /** The fix text of `C5 WalletTonLow` in testnet mode, which has no faucet (demo.md *Error texts*). */
 export const TESTNET_C5_FIX = 'Send TON to <address>';
 
-// WIP not final: docs/specs/architecture.md Console object, tracked in M4 — a bounce whose failed table transaction is not indexed has no exit code
-/** The lines of a bounced open whose exit code the backend could not read. */
+/** The lines of a bounced open whose exit code the backend could not read (demo.md *Open a table form*). */
 export const BOUNCE_NO_CODE_TEXT = {
   why: 'The deploy of the table bounced. The backend could not read the exit code of the failed table transaction.',
   fix: 'Open a new table.',
 } as const;
-// WIP end: docs/specs/architecture.md Console object
 
 /** The why text and the fix text of a code that no action of the console causes (demo.md *Error texts*). */
 export const FALLBACK_TEXT = {
@@ -242,13 +240,9 @@ export const fillSlots = (template: string, values: SlotValues): string =>
  * @param values - The value of each slot.
  */
 export const refusedReaction = (code: string, name: string, values: SlotValues): RefusedReaction => {
-  // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a backend of a different MAJOR.MINOR
-  const backendText = name === BACKEND_VERSION_TEXT.name ? BACKEND_VERSION_TEXT : null;
-  // WIP end: docs/specs/demo.md Error texts
-  // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a refusal of the relay or for a backend that the console cannot reach
-  const relayText = RELAY_TEXTS.find((row) => row.code === code) ?? null;
-  // WIP end: docs/specs/demo.md Error texts
-  const text = backendText ?? relayText ?? ERROR_TEXTS.find((row) => row.code === code) ?? FALLBACK_TEXT;
+  // A testnet code and a code of the first table can share the code -1, so the name picks the row.
+  const testnetText = TESTNET_ERROR_TEXTS.find((row) => row.code === code && row.name === name) ?? null;
+  const text = testnetText ?? ERROR_TEXTS.find((row) => row.code === code) ?? FALLBACK_TEXT;
   const fix = code === 'C5' && values.address !== undefined ? TESTNET_C5_FIX : text.fix;
 
   return { kind: 'refused', head: `${code} ${name}`, why: `Why: ${fillSlots(text.why, values)}`, fix: `Fix: ${fillSlots(fix, values)}` };

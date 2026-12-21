@@ -4,9 +4,9 @@ import { TEST_KEYS } from './keys';
 import { startSandboxToncenter } from './toncenter';
 
 // The start command of the adapter for the `webServer` list of `apps/web/playwright.fullstack.config.ts`.
-// It seeds the chain, then writes two git-ignored files for the later servers of that list:
-// - `apps/backend/.env.fullstack`: the bindings of `cf dev --mode fullstack`.
-// - `apps/web/.env.fullstack`: the GameLobby and jetton master addresses of `vite build --mode fullstack`.
+// It seeds the chain, then writes the git-ignored file `apps/backend/.env.fullstack` with the bindings
+// of `cf dev --mode fullstack` for the later servers of that list. The console reads the addresses of
+// GameLobby and of the jetton master from the console messages of the backend, so it needs no build value.
 
 const port = Number(process.env.SANDBOX_TONCENTER_PORT);
 if (!Number.isInteger(port) || port <= 0) {
@@ -30,9 +30,5 @@ writeFileSync(
     LOBBY_ADDRESS: adapter.lobbyAddress,
     JETTON_MASTER_ADDRESS: adapter.jettonMasterAddress,
   }),
-);
-writeFileSync(
-  repoFile('apps/web/.env.fullstack'),
-  dotenv({ VITE_STDG_LOBBY_ADDRESS: adapter.lobbyAddress, VITE_STDG_JETTON_MASTER_ADDRESS: adapter.jettonMasterAddress }),
 );
 console.log('The sandbox toncenter adapter serves %s', adapter.url);

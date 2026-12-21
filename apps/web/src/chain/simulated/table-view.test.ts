@@ -39,6 +39,8 @@ const createTableView = (overrides: Partial<TableView> = {}): TableView => ({
   nextCardsResult: null,
   lastTimeout: null,
   timeoutFailing: null,
+  refusals: new Map(),
+  readFailed: false,
   outOfDateVersion: null,
   ...overrides,
 });

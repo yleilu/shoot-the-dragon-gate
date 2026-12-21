@@ -12,6 +12,8 @@ export interface TableChannelOptions {
   /** Gets the backend version of the hello message of each WebSocket. */
   readonly onHello: (version: string) => void;
   readonly onState: (message: StateMessage) => void;
+  /** Gets the close code of each WebSocket. */
+  readonly onClose: (code: number) => void;
 }
 
 /**
@@ -23,7 +25,7 @@ export interface TableChannelOptions {
  * @returns The stop of the channel.
  */
 export const openTableChannel = (options: TableChannelOptions): (() => void) => {
-  const { backendUrl, connect, timer, table, onHello, onState } = options;
+  const { backendUrl, connect, timer, table, onHello, onState, onClose } = options;
 
   return openChannel({
     url: socketUrl(backendUrl, `/tables/${encodeURIComponent(table)}`),
@@ -36,5 +38,6 @@ export const openTableChannel = (options: TableChannelOptions): (() => void) => 
         onState(message);
       }
     },
+    onClose,
   });
 };

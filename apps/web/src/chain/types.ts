@@ -6,8 +6,18 @@ export type Mode = 'simulated' | 'testnet';
 
 export type Outcome = 'adjacent' | 'win' | 'lose' | 'post' | 'sameRank' | 'pass' | 'timeout' | 'leave';
 
-/** The result of a message that the chain connection sent: accepted, or refused by a contract with its exit code. */
-export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly exitCode: number; readonly name: string };
+/** A message that a contract refused, with its exit code and the name of that code. */
+export interface RefusedResult {
+  readonly ok: false;
+  readonly exitCode: number;
+  readonly name: string;
+}
+
+/**
+ * The result of a message that the chain connection sent: accepted, or refused by a contract with its
+ * exit code. In testnet mode, an accepted message holds the hash that the relay returned.
+ */
+export type ActionResult = { readonly ok: true; readonly hash?: string } | RefusedResult;
 
 /**
  * A console refusal of the chain connection (demo.md *Reactions*: *Console refusals*, kinds 2 and
@@ -23,7 +33,6 @@ export type ConsoleRefusal =
       /** The MAJOR.MINOR of the console build. */
       readonly consoleVersion: string;
     }
-  // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a backend of a different MAJOR.MINOR
   | {
       readonly ok: false;
       readonly code: '-1';
@@ -33,7 +42,6 @@ export type ConsoleRefusal =
       /** The MAJOR.MINOR of the console build. */
       readonly consoleVersion: string;
     }
-  // WIP end: docs/specs/demo.md Error texts
   | {
       readonly ok: false;
       readonly code: 'C5';
@@ -48,7 +56,6 @@ export type ConsoleRefusal =
        */
       readonly address?: string;
     }
-  // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a refusal of the relay or for a backend that the console cannot reach
   | {
       readonly ok: false;
       readonly code: 'R1';
@@ -57,14 +64,6 @@ export type ConsoleRefusal =
       readonly error: string;
     }
   | { readonly ok: false; readonly code: 'R2'; readonly name: 'BackendUnreachable' }
-  | {
-      readonly ok: false;
-      readonly code: 'R3';
-      readonly name: 'BuildValueMissing';
-      /** The name of the build variable that has no value. */
-      readonly value: string;
-    }
-  // WIP end: docs/specs/demo.md Error texts
   | {
       readonly ok: false;
       readonly code: 'C6';
@@ -192,6 +191,16 @@ export interface TableView {
    * Testnet mode only: the maintainer field of the state message gives it (demo.md *Maintainer status*).
    */
   readonly timeoutFailing: { readonly exitCode: number } | null;
+  /**
+   * The refused transactions of the table by the hash of their message (demo.md *Reactions*,
+   * **Refused transactions in testnet mode**). Empty in simulated mode.
+   */
+  readonly refusals: ReadonlyMap<string, RefusedResult>;
+  /**
+   * True after the backend closed the WebSocket of the table with 4001, until the next connect gives
+   * a state message (demo.md *Reactions*, **Table read failure**). Always false in simulated mode.
+   */
+  readonly readFailed: boolean;
   // WIP not final: docs/specs/demo.md Version mismatch, tracked in M4 — the page of an out-of-date table shows the mismatch, not the table state
   /** The MAJOR.MINOR.PATCH of an out-of-date table, which has no config. `null` for each other table. Testnet mode only. */
   readonly outOfDateVersion: string | null;
@@ -220,9 +229,7 @@ export interface TableParamsInput {
 export type OpenTableResult =
   | { readonly ok: true; readonly table: string }
   | { readonly ok: false; readonly exitCode: number; readonly name: string }
-  // WIP not final: docs/specs/architecture.md Console object, tracked in M4 — a bounce whose failed table transaction is not indexed has no exit code
   | { readonly ok: false; readonly exitCode: null; readonly name: 'TableDeployBounced' }
-  // WIP end: docs/specs/architecture.md Console object
   | { readonly ok: false; readonly code: 'C8'; readonly name: 'OpenNoReply'; readonly expiry: number };
 
 /** A sent open with its result. The open log gets it when the result is known. */
@@ -253,10 +260,8 @@ export interface ChainSnapshot {
   readonly openLog: readonly OpenLogEntry[];
   /** The last open while it waits for its result, or `null`. */
   readonly pendingOpen: PendingOpen | null;
-  // WIP not final: docs/specs/demo.md Disabled controls, tracked in M4 — the spec has no disabled state before the first console message
   /** Testnet mode: true until the first console message, which gives the seqnos and the fee prices of the sends. */
   readonly connecting: boolean;
-  // WIP end: docs/specs/demo.md Disabled controls
 }
 
 export interface TestControls {

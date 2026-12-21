@@ -4,9 +4,10 @@ import { TABLE_A, TABLE_B, consoleMessage, stateMessage, tableState } from '../s
 import { START_TIME, tick } from './support/console';
 import { CLIENT_VERSION, installFakeBackend, openTestnetConsole } from './support/fake-backend';
 import type { FakeBackendScript } from './support/fake-backend';
-import { tableRows } from './support/lobby';
+import { playedRound, skippedTurn, timeoutRemoval } from '../src/chain/testnet/fake-events';
+import { openButton, tableRows } from './support/lobby';
 import { clippedItems, expectOneRow } from './support/status-bar';
-import { expectReaction } from './support/reaction';
+import { expectHint, expectReaction } from './support/reaction';
 import { playerRow } from './support/table';
 import { expect, test } from './support/test';
 
@@ -211,16 +212,84 @@ test('versioning#3 an out-of-date table shows the mismatch with the table versio
   expect(backend.relayed).toEqual([]);
 });
 
-test('demo#6 before the first console message the status bar shows connecting, and lost contact 10 s after the channel opened', async ({ page }) => {
+test('demo#6 before the first console message the status bar shows connecting with no warning mark, the open button is disabled with the connecting hint, and 10 s after the channel opens the state is lost contact', async ({
+  page,
+}) => {
   await installFakeBackend(page, { console: () => [] });
   await openTestnetConsole(page);
 
   await expect(statusBar(page).getByTestId('maintainer-state')).toHaveText('connecting');
+  await expect(statusBar(page).getByText('⚠')).toHaveCount(0);
+  await expectHint(page, openButton(page), 'Connecting to the backend. The first console message enables this control.');
   await tick(page, 9);
   await expect(statusBar(page).getByTestId('maintainer-state')).toHaveText('connecting');
 
   await tick(page, 1);
   await expect(statusBar(page).getByTestId('maintainer-state')).toHaveText('lost contact');
+  await expect(statusBar(page).getByText('⚠')).toHaveCount(1);
+});
+
+test('demo#6 the first console message enables the open button', async ({ page }) => {
+  await installFakeBackend(page, { console: (addresses) => [consoleWithWallets(addresses)], tables: READY_TABLES });
+  await openTestnetConsole(page);
+
+  await expect(statusBar(page).getByTestId('maintainer-state')).toHaveText('low');
+  await expect(openButton(page)).toBeEnabled();
+});
+
+test('demo#7 the round history of a testnet table page shows the round, the skip and the seat removal of the recent events', async ({ page }) => {
+  const backend = await installFakeBackend(page, { console: (addresses) => [consoleWithWallets(addresses)], tables: READY_TABLES });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+  await expect(playerRow(page, 'Alice')).toBeVisible();
+  const [alice = '', bob = ''] = backend.addresses();
+
+  backend.sendState(
+    TABLE_A,
+    stateMessage({
+      events: [
+        ...playedRound({ lt: 10, roundId: 2, player: alice, gate1: 1, gate2: 12, hitCard: 5, bet: 1_000_000_000n }),
+        skippedTurn(12, bob),
+        timeoutRemoval(13, bob),
+      ],
+    }),
+  );
+
+  const entries = page.getByTestId('history-entry');
+  await expect(entries).toHaveCount(3);
+  await expect(entries.nth(0)).toHaveAttribute('data-kind', 'removal');
+  await expect(entries.nth(0)).toHaveAttribute('data-player', 'Bob');
+  await expect(entries.nth(1)).toHaveAttribute('data-kind', 'skip');
+  await expect(entries.nth(1)).toHaveAttribute('data-player', 'Bob');
+  await expect(entries.nth(2)).toHaveAttribute('data-kind', 'round');
+  await expect(entries.nth(2)).toHaveAttribute('data-round-id', '2');
+  await expect(entries.nth(2)).toHaveAttribute('data-player', 'Alice');
+  await expect(entries.nth(2)).toHaveAttribute('data-outcome', 'win');
+});
+
+test('demo#8 a table WebSocket that closes with 4001 shows R4 TableReadFailed on the table page, and the reaction clears after the next connect gives a state message', async ({
+  page,
+}) => {
+  const backend = await installFakeBackend(page, {
+    console: (addresses) => [consoleWithWallets(addresses)],
+    tables: { ...READY_TABLES, [TABLE_A]: { states: [], close: { code: 4001, reason: 'readFailed' }, reopen: { states: [stateMessage()] } } },
+  });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+
+  await expectReaction(page, 'table-read-failed', {
+    code: 'R4 TableReadFailed',
+    why: 'The backend could not read the table from the chain, also after its tries.',
+    fix: 'Wait: the console connects again in 10 s. When this repeats, check that the backend runs and that the TON HTTP API answers.',
+  });
+  await tick(page, 9);
+  expect(backend.tableOpens(TABLE_A)).toBe(1);
+  await expect(page.getByTestId('table-read-failed')).toBeVisible();
+
+  await tick(page, 1);
+  await expect.poll(() => backend.tableOpens(TABLE_A)).toBe(2);
+  await expect(page.getByTestId('table-read-failed')).toHaveCount(0);
+  await expect(page.getByTestId('pot-blind')).toHaveText('1.00');
 });
 
 test('versioning#3 a table WebSocket that sends a notReady state and closes with code 4000 shows the table as not ready, and the console opens that WebSocket again 10 s later', async ({

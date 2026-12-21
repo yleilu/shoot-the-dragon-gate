@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Address, contractAddress } from '@ton/core';
+import type { ConsoleMessage } from '@stdg/backend-api';
 import {
   DEPOSIT_FORWARD_TON,
   DEPOSIT_TON,
@@ -35,9 +36,11 @@ import type { TestnetTestChain } from './test-support';
 const PRICES = feePricesFromMessage(FEE_PRICES);
 
 /** Starts the connection with a console message that gives Alice the seqno 7, and a ready state of table A. */
-const startWithSeqno7 = async (options: Parameters<typeof startTestnetChain>[0] = {}): Promise<TestnetTestChain> => {
+const startWithSeqno7 = async (
+  options: Parameters<typeof startTestnetChain>[0] & { readonly consoleOverrides?: Partial<ConsoleMessage> } = {},
+): Promise<TestnetTestChain> => {
   const testnet = await startTestnetChain(options);
-  openConsoleChannel(testnet, [TABLE_A], (entry, index) => (index === 0 ? { ...entry, seqno: 7 } : entry));
+  openConsoleChannel(testnet, [TABLE_A], (entry, index) => (index === 0 ? { ...entry, seqno: 7 } : entry), options.consoleOverrides);
   const socket = lastSocket(testnet, `/tables/${TABLE_A}`);
   socket.openWith();
   socket.receive(stateMessage({ table: tableState({ roundId: '3' }) }));
@@ -53,8 +56,8 @@ describe('testnet chain connection, sends', () => {
   test('demo#3 a console message with seqno 7 and a Join then a Leave give 2 signed BOCs with seqnos 7 and 8', async () => {
     const testnet = await startWithSeqno7();
 
-    expect(await testnet.chain.join('Alice', TABLE_A)).toEqual({ ok: true });
-    expect(await testnet.chain.leave('Alice', TABLE_A)).toEqual({ ok: true });
+    expect(await testnet.chain.join('Alice', TABLE_A)).toEqual({ ok: true, hash: '00' });
+    expect(await testnet.chain.leave('Alice', TABLE_A)).toEqual({ ok: true, hash: '00' });
 
     expect(seqnos(testnet)).toEqual([7, 8]);
   });
@@ -152,7 +155,7 @@ describe('testnet chain connection, sends', () => {
     const current = await testnet.chain.shoot('Alice', TABLE_A, UNIT, null, 3n);
 
     expect(stale).toEqual({ ok: false, code: 'C6', name: 'StaleScreen', shown: 2n, round: 3n });
-    expect(current).toEqual({ ok: true });
+    expect(current).toEqual({ ok: true, hash: '00' });
     expect(testnet.relayed).toHaveLength(1);
   });
 
@@ -165,7 +168,7 @@ describe('testnet chain connection, sends', () => {
     const accepted = await testnet.chain.join('Alice', TABLE_A);
 
     expect(refused).toEqual({ ok: false, code: 'R1', name: 'RelayRefused', error: 'the wallet does not have the code of wallet v5r1' });
-    expect(accepted).toEqual({ ok: true });
+    expect(accepted).toEqual({ ok: true, hash: '00' });
     expect(seqnos(testnet)).toEqual([7, 7]);
   });
 
@@ -196,8 +199,8 @@ describe('testnet chain connection, wallet that is not active', () => {
     socket.receive(stateMessage({ table: tableState({ roundId: '3' }) }));
     const alice = helloAddresses(testnet)[0];
 
-    expect(await testnet.chain.deposit('Alice', TABLE_A, 10n * UNIT)).toEqual({ ok: true });
-    expect(await testnet.chain.join('Alice', TABLE_A)).toEqual({ ok: true });
+    expect(await testnet.chain.deposit('Alice', TABLE_A, 10n * UNIT)).toEqual({ ok: true, hash: '00' });
+    expect(await testnet.chain.join('Alice', TABLE_A)).toEqual({ ok: true, hash: '00' });
 
     expect(seqnos(testnet)).toEqual([0, 1]);
     expect(testnet.relayed.map(initAddress)).toEqual([alice, alice]);
@@ -212,24 +215,20 @@ describe('testnet chain connection, wallet that is not active', () => {
   });
 });
 
-describe('testnet chain connection, build values', () => {
-  test('demo#8 a Deposit and an open in a build with no jetton master and no lobby address give R3 BuildValueMissing', async () => {
-    const testnet = await startWithSeqno7({ lobby: null, jettonMaster: null });
+describe('testnet chain connection, contract addresses', () => {
+  // The open test of the lobby below sends to the lobby address of the console message too.
+  test('architecture#4 a Deposit goes to the jetton wallet of the jetton master of the console message, with the hash of the relay', async () => {
+    const otherMaster = `0:${'1'.repeat(64)}`;
+    const testnet = await startWithSeqno7({ consoleOverrides: { jettonMaster: otherMaster } });
+    const alice = Address.parse(helloAddresses(testnet)[0] ?? '');
 
-    expect(await testnet.chain.deposit('Alice', TABLE_A, 10n * UNIT)).toEqual({ ok: false, code: 'R3', name: 'BuildValueMissing', value: 'VITE_STDG_JETTON_MASTER_ADDRESS' });
-    expect(await testnet.chain.openTable('Alice', { blind: UNIT, turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6 })).toEqual({
-      ok: false,
-      code: 'R3',
-      name: 'BuildValueMissing',
-      value: 'VITE_STDG_LOBBY_ADDRESS',
-    });
-    expect(testnet.relayed).toEqual([]);
-  });
+    expect(await testnet.chain.deposit('Alice', TABLE_A, 10n * UNIT)).toEqual({ ok: true, hash: '00' });
+    const [deposit] = testnet.relayed;
+    if (deposit === undefined) {
+      throw new Error('The relay got no Deposit');
+    }
 
-  test('demo#8 a Deposit in a build with a jetton master gives ok', async () => {
-    const testnet = await startWithSeqno7();
-
-    expect(await testnet.chain.deposit('Alice', TABLE_A, 10n * UNIT)).toEqual({ ok: true });
+    expect(internalOf(deposit).to).toBe(jettonWalletOf(alice, Address.parse(otherMaster)).toRawString());
   });
 });
 
@@ -240,7 +239,7 @@ describe('testnet chain connection, relay answer', () => {
     const known = await startWithSeqno7();
 
     expect(await odd.chain.join('Alice', TABLE_A)).toEqual({ ok: false, code: 'R1', name: 'RelayRefused', error: 'the relay gave an answer of an unknown shape' });
-    expect(await known.chain.join('Alice', TABLE_A)).toEqual({ ok: true });
+    expect(await known.chain.join('Alice', TABLE_A)).toEqual({ ok: true, hash: '00' });
   });
 });
 

@@ -14,17 +14,20 @@ export interface ConsoleChannelOptions {
   readonly onConsole: (message: ConsoleMessage) => void;
   /** Runs at each open of the WebSocket, after the console sent its hello. */
   readonly onOpen?: () => void;
+  /** Runs at each close of the WebSocket, before the channel waits to open again. */
+  readonly onClose?: () => void;
 }
 
 /**
  * Opens the console channel (`architecture.md`, *Console object*). At each open, the console sends
- * the addresses of its test player wallets as its first message. The channel opens again after each close.
+ * the addresses of its test player wallets as its first message. The backend closes the channel with
+ * 4001 when its first read fails. The channel opens again after each close.
  *
  * @param options - The backend URL, the socket and timer sources, the wallet addresses and the handlers.
  * @returns The stop of the channel.
  */
 export const openConsoleChannel = (options: ConsoleChannelOptions): (() => void) => {
-  const { backendUrl, connect, timer, addresses, onHello, onConsole, onOpen } = options;
+  const { backendUrl, connect, timer, addresses, onHello, onConsole, onOpen, onClose } = options;
   const hello: ConsoleHello = { kind: 'wallets', addresses };
 
   return openChannel({
@@ -44,5 +47,6 @@ export const openConsoleChannel = (options: ConsoleChannelOptions): (() => void)
         onConsole(message);
       }
     },
+    onClose: onClose === undefined ? undefined : () => onClose(),
   });
 };

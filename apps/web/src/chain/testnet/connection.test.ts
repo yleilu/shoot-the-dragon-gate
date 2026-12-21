@@ -15,6 +15,7 @@ import {
   tableState,
 } from './test-support';
 import type { TestnetTestChain } from './test-support';
+import { playedRound, skippedTurn, timeoutRemoval } from './fake-events';
 
 const OTHER_MINOR = '0.2.0';
 
@@ -299,5 +300,88 @@ describe('testnet chain connection, version of the backend', () => {
     socket.receive(stateMessage());
 
     expect(tableOf(testnet, TABLE_A).compatible).toBe(true);
+  });
+
+  test('demo#7 the recent events of the state messages give the round history, newest first, and an event that comes again adds no entry', async () => {
+    const testnet = await startTestnetChain();
+    openConsoleChannel(testnet);
+    const [alice = '', bob = ''] = helloAddresses(testnet);
+    const socket = lastSocket(testnet, `/tables/${TABLE_A}`);
+    socket.openWith();
+    const round = playedRound({ lt: 10, roundId: 2, player: alice, gate1: 1, gate2: 12, hitCard: 5, bet: UNIT });
+    // A RoundEnded whose RoundStarted dropped from the recent events gives no entry.
+    const [, earlierEnd] = playedRound({ lt: 4, roundId: 1, player: bob, gate1: 1, gate2: 12, hitCard: 5, bet: UNIT });
+
+    socket.receive(stateMessage({ events: [...(earlierEnd === undefined ? [] : [earlierEnd]), ...round] }));
+    socket.receive(stateMessage({ events: [...round, skippedTurn(12, bob), timeoutRemoval(13, bob)] }));
+
+    expect(tableOf(testnet, TABLE_A).history.map(({ kind, seq, player }) => ({ kind, seq, player }))).toEqual([
+      { kind: 'removal', seq: 3, player: 'Bob' },
+      { kind: 'skip', seq: 2, player: 'Bob' },
+      { kind: 'round', seq: 1, player: 'Alice' },
+    ]);
+    expect(tableOf(testnet, TABLE_A).history[2]).toMatchObject({ roundId: 2n, gate1: 1, gate2: 12, hitCard: 5, outcome: 'win', amount: UNIT });
+  });
+
+  test('demo#8 the refused transactions of the state messages give the refusal of each message hash, also after it leaves the last 10', async () => {
+    const testnet = await startTestnetChain();
+    openConsoleChannel(testnet);
+    const [alice = ''] = helloAddresses(testnet);
+    const socket = lastSocket(testnet, `/tables/${TABLE_A}`);
+    socket.openWith();
+
+    socket.receive(stateMessage({ refused: [{ sender: alice, exitCode: 1203, hash: 'join-hash' }] }));
+    socket.receive(stateMessage({ refused: [] }));
+
+    expect(tableOf(testnet, TABLE_A).refusals).toEqual(new Map([['join-hash', { ok: false, exitCode: 1203, name: 'JoinBelowBlind' }]]));
+  });
+
+  test('demo#8 a close with 4001 marks the table read failure, the console opens the channel again 10 s later, and the next state message clears the mark', async () => {
+    const testnet = await startTestnetChain();
+    openConsoleChannel(testnet);
+    const path = `/tables/${TABLE_A}`;
+    const first = lastSocket(testnet, path);
+    first.openWith();
+    first.receive(stateMessage());
+
+    first.closeWith(4001, 'readFailed');
+    const afterClose = tableOf(testnet, TABLE_A).readFailed;
+    testnet.time.advance(10_000);
+    const second = lastSocket(testnet, path);
+    second.openWith();
+    const afterHello = tableOf(testnet, TABLE_A).readFailed;
+    second.receive(stateMessage());
+
+    expect({ afterClose, afterHello, reopened: testnet.socketsOf(path).length }).toEqual({ afterClose: true, afterHello: true, reopened: 2 });
+    expect(tableOf(testnet, TABLE_A).readFailed).toBe(false);
+  });
+
+  test('demo#8 a close with 4000 marks no table read failure', async () => {
+    const testnet = await startTestnetChain();
+    openConsoleChannel(testnet);
+    const socket = lastSocket(testnet, `/tables/${TABLE_A}`);
+    socket.openWith();
+    socket.receive(stateMessage({ table: null, tableStatus: 'notReady' }));
+
+    socket.closeWith(4000, 'notReady');
+
+    expect(tableOf(testnet, TABLE_A).readFailed).toBe(false);
+  });
+
+  test('demo#6 a close of the console channel before a console message gives lost contact at once', async () => {
+    const testnet = await startTestnetChain();
+    const socket = lastSocket(testnet, '/console');
+    socket.openWith();
+
+    socket.closeWith(4001, 'readFailed');
+
+    expect(testnet.chain.snapshot().maintainer.state).toBe('lost contact');
+  });
+
+  test('demo#6 an open console channel before a console message keeps the state connecting', async () => {
+    const testnet = await startTestnetChain();
+    lastSocket(testnet, '/console').openWith();
+
+    expect(testnet.chain.snapshot().maintainer.state).toBe('connecting');
   });
 });

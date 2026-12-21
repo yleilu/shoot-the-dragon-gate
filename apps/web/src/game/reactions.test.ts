@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { OPEN_BOUNCE_WINDOW_S } from '../chain/simulated/open-window';
 import type { ChainSnapshot, SeatView, TableView } from '../chain/types';
 import { UNIT } from './format';
-import { amountReaction, nextCardsReaction, openReaction, tableActionReaction } from './reactions';
+import { amountReaction, nextCardsReaction, openReaction, shownReaction, tableActionReaction } from './reactions';
 import { fullShoe } from './shoe-copy';
 
 const TABLE = '0:aa';
@@ -39,6 +39,8 @@ const createTable = (overrides: Partial<TableView> = {}): TableView => ({
   nextCardsResult: null,
   lastTimeout: null,
   timeoutFailing: null,
+  refusals: new Map(),
+  readFailed: false,
   outOfDateVersion: null,
   ...overrides,
 });
@@ -201,15 +203,16 @@ describe('tableActionReaction', () => {
     });
   });
 
-  test('demo#8 R3 names the build variable that has no value', () => {
-    const result = { ok: false, code: 'R3', name: 'BuildValueMissing', value: 'VITE_STDG_JETTON_MASTER_ADDRESS' } as const;
+  test('demo#8 a refused transaction with the relay hash of a Join shows its refusal in place of ok, and an ok with another hash stays ok', () => {
+    const table = createTable({ refusals: new Map([['join-hash', { ok: false, exitCode: 1203, name: 'JoinBelowBlind' }]]) });
+    const snapshot = createSnapshot(table);
+    const input = { player: 'Carol', action: 'Join' } as const;
+    const sent = tableActionReaction({ ok: true, hash: 'join-hash' }, input, snapshot, TABLE);
+    const other = tableActionReaction({ ok: true, hash: 'other-hash' }, input, snapshot, TABLE);
 
-    expect(tableActionReaction(result, { player: 'Carol', action: 'Deposit' }, createSnapshot(), TABLE)).toEqual({
-      kind: 'refused',
-      head: 'R3 BuildValueMissing',
-      why: 'Why: The console build has no value for VITE_STDG_JETTON_MASTER_ADDRESS.',
-      fix: 'Fix: Set VITE_STDG_JETTON_MASTER_ADDRESS in the environment of the build. Then build the console again.',
-    });
+    expect(sent).toEqual({ kind: 'ok', hash: 'join-hash' });
+    expect(shownReaction(sent, input, snapshot, TABLE)).toMatchObject({ kind: 'refused', head: '1203 JoinBelowBlind' });
+    expect(shownReaction(other, input, snapshot, TABLE)).toEqual({ kind: 'ok', hash: 'other-hash' });
   });
 
   test('demo#8 C6 shows the round of the screen and the round of the chain', () => {

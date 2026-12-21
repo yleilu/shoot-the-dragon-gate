@@ -15,7 +15,7 @@ import { lagText, overlayNextPlayer, overlayState } from '@/game/card-wait';
 import type { LagLine, WaitingScreen } from '@/game/card-wait';
 import { rankOf } from '@/game/cards';
 import { formatDgs } from '@/game/format';
-import { sendingReaction, tableActionReaction } from '@/game/reactions';
+import { sendingReaction, shownReaction, tableActionReaction } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { chainAtom, turnInputAtom } from '@/state/atoms';
 
@@ -165,13 +165,14 @@ const LagBar = ({ lag, onSkipToNow }: { readonly lag: LagLine; readonly onSkipTo
  */
 export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkipToNow }: OnTurnCardWaitProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
-  const [reaction, setReaction] = useState<Reaction | null>(null);
+  const [sent, setSent] = useState<{ readonly input: TableActionInput; readonly reaction: Reaction } | null>(null);
   const { turn, roundId } = table;
+  const reaction = sent === null ? null : shownReaction(sent.reaction, sent.input, snapshot, table.address);
   // The values of a reaction come from the snapshot after the result (demo.md *Reactions*).
   const act: CardAct = (input, run) => {
-    setReaction(sendingReaction());
+    setSent({ input, reaction: sendingReaction() });
     run().then(
-      (result) => setReaction(tableActionReaction(result, input, chain.snapshot(), table.address)),
+      (result) => setSent({ input, reaction: tableActionReaction(result, input, chain.snapshot(), table.address) }),
       (error: unknown) => {
         console.error('The card action of %s failed: %o', input.player, error);
       },

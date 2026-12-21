@@ -2,7 +2,7 @@ import { Address } from '@ton/core';
 import type { ConsoleMessage, StateMessage } from '@stdg/backend-api';
 import { CLIENT_VERSION, majorMinor } from '../../version';
 import type { Clock, Timer } from '../clock';
-import type { ChainConnection, ChainSnapshot, ConsoleRefusal, PlayerResult, TestKeysControl } from '../types';
+import type { ChainConnection, ChainSnapshot, PlayerResult, TestKeysControl } from '../types';
 import { browserConnect } from './channel';
 import type { Connect } from './channel';
 import { openConsoleChannel } from './console-channel';
@@ -13,16 +13,13 @@ import { createRelay } from './relay-client';
 import type { Fetch } from './relay-client';
 import { createWalletSender, depositMessage, openMessage, tableMessages } from './sends';
 import type { BuildOutgoing } from './sends';
-import { mismatchedBackend, outOfDateVersion, tableViewOf, testnetSnapshot } from './snapshot';
+import { withNewEvents, withRefusals } from './recent';
+import { mismatchedBackend, NEW_TABLE_CHANNEL, outOfDateVersion, tableViewOf, testnetSnapshot } from './snapshot';
 import type { TableChannelState, TestnetState } from './snapshot';
 import { openTableChannel } from './table-channel';
 
 export interface TestnetOptions {
   readonly backendUrl: string;
-  /** The address of GameLobby, for the open. `null` when the build has none: the open then fails. */
-  readonly lobby: string | null;
-  /** The address of the jetton master of DGS, for the Deposit. `null` when the build has none: the Deposit then fails. */
-  readonly jettonMaster: string | null;
   readonly clock: Clock;
   readonly timer: Timer;
   /** The storage of the keys of the test player wallets (`demo.md` *Wallets*). */
@@ -58,24 +55,19 @@ const keysOf = (storage: Storage): TestKeys | 'unreadable' => {
   return loaded === null ? createTestKeys(storage) : loaded;
 };
 
-// WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a build with no lobby address or no jetton master address
-type BuildValueMissing = Extract<ConsoleRefusal, { readonly code: 'R3' }>;
-
-/** The address of a build variable, or the refusal `R3 BuildValueMissing` when the build has none. */
-const buildAddress = (address: string | null, variable: string): Address | BuildValueMissing =>
-  address === null ? { ok: false, code: 'R3', name: 'BuildValueMissing', value: variable } : Address.parse(address);
-// WIP end: docs/specs/demo.md Error texts
+/** The close code of a table WebSocket after a failed read of the backend (`architecture.md`, *Backend messages*). */
+const READ_FAILED_CODE = 4001;
 
 /**
  * Starts the chain connection of testnet mode (`demo.md` *Chain connection*). It opens the console
  * channel at once and one table channel for each lobby table of the console messages. It reads each
- * value from these channels, and gives the snapshot in the shape of simulated mode. It has no test
- * controls (`demo.md` *Test controls*).
+ * value from these channels, also the addresses of GameLobby and of the jetton master, and gives the
+ * snapshot in the shape of simulated mode. It has no test controls (`demo.md` *Test controls*).
  *
  * @param options - The backend URL, the browser clock and timer, the storage of the keys and an optional WebSocket source.
  */
 export const createTestnetChain = async (options: TestnetOptions): Promise<ChainConnection> => {
-  const { backendUrl, lobby, jettonMaster, clock, timer, storage, connect = browserConnect, fetch: send = browserFetch, reload = reloadPage } = options;
+  const { backendUrl, clock, timer, storage, connect = browserConnect, fetch: send = browserFetch, reload = reloadPage } = options;
   const listeners = new Set<(snapshot: ChainSnapshot) => void>();
   const keys = keysOf(storage);
   const testWallets = keys === 'unreadable' ? [] : keys.wallets;
@@ -128,10 +120,10 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     stopContact = stop;
   };
 
-  const updateTable = (table: string, change: Partial<TableChannelState>): void => {
+  const updateTable = (table: string, change: (channel: TableChannelState) => Partial<TableChannelState>): void => {
     const channel = state.tables.get(table);
     if (channel !== undefined) {
-      update({ ...state, tables: new Map([...state.tables, [table, { ...channel, ...change }]]) });
+      update({ ...state, tables: new Map([...state.tables, [table, { ...channel, ...change(channel) }]]) });
     }
   };
 
@@ -141,10 +133,20 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
       connect,
       timer,
       table,
-      onHello: (backendVersion) => updateTable(table, { backendVersion }),
+      onHello: (backendVersion) => updateTable(table, () => ({ backendVersion })),
       onState: (message: StateMessage) => {
         observe(message.blockTime);
-        updateTable(table, { state: message });
+        updateTable(table, ({ events, refusals }) => ({
+          state: message,
+          events: withNewEvents(events, message.events),
+          refusals: withRefusals(refusals, message.refused),
+          readFailed: false,
+        }));
+      },
+      onClose: (code) => {
+        if (code === READ_FAILED_CODE) {
+          updateTable(table, () => ({ readFailed: true }));
+        }
       },
     });
   };
@@ -155,7 +157,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     const tables = message.tables.map((address) => Address.parse(address).toRawString());
     const added = tables.filter((table) => !state.tables.has(table));
     const channels = new Map(
-      tables.map((table): [string, TableChannelState] => [table, state.tables.get(table) ?? { backendVersion: null, state: null }]),
+      tables.map((table): [string, TableChannelState] => [table, state.tables.get(table) ?? NEW_TABLE_CHANNEL]),
     );
     opens.read(message.openResults);
     update({ ...state, console: message, noConsoleMessage: false, tables: channels });
@@ -164,19 +166,19 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
 
   openConsoleChannel({
     backendUrl,
-    // WIP not final: docs/specs/demo.md Maintainer status, tracked in M4 — the state connecting before the first console message is not a state of the spec
     // Each connect attempt starts the 10 s again, so a backend that never answers gives lost contact.
     connect: (url) => {
       restartContact();
 
       return connect(url);
     },
-    // WIP end: docs/specs/demo.md Maintainer status
     timer,
     addresses: state.wallets.map(({ address }) => address),
     onHello: (consoleVersion) => update({ ...state, consoleVersion }),
     onConsole,
     onOpen: restartContact,
+    // The backend closes the channel when its first read fails (`architecture.md`, *Console object*).
+    onClose: () => update({ ...state, noConsoleMessage: true }),
   });
 
   timer.every(CHAIN_TIME_STEP_MS, publish);
@@ -191,9 +193,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     const consoleVersion = majorMinor(CLIENT_VERSION);
     const backendVersion = mismatchedBackend(state, table);
     if (backendVersion !== null) {
-      // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a backend of a different MAJOR.MINOR
       return { ok: false, code: '-1', name: 'BackendVersionMismatch', backendVersion: majorMinor(backendVersion), consoleVersion };
-      // WIP end: docs/specs/demo.md Error texts
     }
     const tableVersion = outOfDateVersion(state, table);
     if (tableVersion !== null) {
@@ -205,6 +205,16 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     }
 
     return sender(player, build);
+  };
+
+  // The addresses of GameLobby and of the jetton master come from the console message. A send waits
+  // for the first console message: the open button is disabled until then (*Disabled controls*).
+  const consoleAddress = (pick: (message: ConsoleMessage) => string): Address => {
+    if (state.console === null) {
+      throw new Error('The console has no console message yet, so it knows no contract address');
+    }
+
+    return Address.parse(pick(state.console));
   };
 
   const testKeys: TestKeysControl = {
@@ -225,11 +235,8 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
         listeners.delete(listener);
       };
     },
-    deposit: async (player, table, amount) => {
-      const master = buildAddress(jettonMaster, 'VITE_STDG_JETTON_MASTER_ADDRESS');
-
-      return master instanceof Address ? sendAction(player, table, depositMessage(table, amount, master)) : master;
-    },
+    deposit: (player, table, amount) =>
+      sendAction(player, table, depositMessage(table, amount, consoleAddress(({ jettonMaster }) => jettonMaster))),
     withdraw: (player, table, amount) => sendAction(player, table, tableMessages.withdraw(table, amount)),
     join: (player, table) => sendAction(player, table, tableMessages.join(table)),
     leave: (player, table) => sendAction(player, table, tableMessages.leave(table)),
@@ -237,12 +244,8 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     pass: (player, table, shownRound) => sendAction(player, table, tableMessages.pass(table), shownRound),
     // The query id is the time of the open in ms, so an open after a reload of the console never reuses one.
     openTable: async (opener, params) => {
-      const lobbyAddress = buildAddress(lobby, 'VITE_STDG_LOBBY_ADDRESS');
-      if (!(lobbyAddress instanceof Address)) {
-        return lobbyAddress;
-      }
       const queryId = BigInt(clock.now());
-      const sent = await sender(opener, openMessage(lobbyAddress, queryId, params));
+      const sent = await sender(opener, openMessage(consoleAddress(({ lobby }) => lobby), queryId, params));
       if (!sent.ok) {
         return sent;
       }

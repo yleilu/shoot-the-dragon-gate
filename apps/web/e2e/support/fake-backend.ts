@@ -18,6 +18,8 @@ export interface FakeTableScript {
   readonly states: readonly StateMessage[];
   /** Closes each WebSocket of the table after its states, as the backend does for a table that is not ready. */
   readonly close?: { readonly code: number; readonly reason: string };
+  /** The script of each later WebSocket of the table. The default is this script again. */
+  readonly reopen?: FakeTableScript;
 }
 
 export interface FakeBackendScript {
@@ -31,8 +33,11 @@ export interface FakeBackendScript {
    * The answer of the relay: `'accept'` (the default), `{ refuse: <reason> }` with the status 400, or
    * `'unreachable'`, which aborts the request as a network failure.
    */
-  readonly relay?: 'accept' | { readonly refuse: string } | 'unreachable';
+  readonly relay?: RelayMode;
 }
+
+/** The answer of the fake relay. An accepted message gets the hash `00`. */
+export type RelayMode = 'accept' | { readonly refuse: string } | 'unreachable';
 
 export interface FakeBackend {
   /** Each BOC that the relay got. */
@@ -41,6 +46,12 @@ export interface FakeBackend {
   readonly addresses: () => readonly string[];
   /** The number of opens of the WebSocket of a table. */
   readonly tableOpens: (table: string) => number;
+  /** Sends a state message on the open WebSocket of a table. */
+  readonly sendState: (table: string, message: StateMessage) => void;
+  /** Sends a console message on the open console channel. */
+  readonly sendConsole: (message: ConsoleMessage) => void;
+  /** Changes the answer of the relay for the next requests. */
+  readonly setRelay: (mode: RelayMode) => void;
 }
 
 const helloOf = (version: string | undefined): string => {
@@ -62,8 +73,12 @@ export const installFakeBackend = async (page: Page, script: FakeBackendScript):
   const relayed: string[] = [];
   let addresses: readonly string[] = [];
   const opens = new Map<string, number>();
+  const tableSockets = new Map<string, WebSocketRoute>();
+  let consoleSocket: WebSocketRoute | null = null;
+  let relay: RelayMode = script.relay ?? 'accept';
 
   await page.routeWebSocket('**/console', (socket: WebSocketRoute) => {
+    consoleSocket = socket;
     socket.send(helloOf(script.version));
     socket.onMessage((message) => {
       const hello: unknown = JSON.parse(String(message));
@@ -76,8 +91,11 @@ export const installFakeBackend = async (page: Page, script: FakeBackendScript):
   await page.routeWebSocket(TABLE_PATH, (socket: WebSocketRoute) => {
     const match = TABLE_PATH.exec(new URL(socket.url()).pathname);
     const table = match === null || match[1] === undefined ? '' : decodeURIComponent(match[1]);
-    opens.set(table, (opens.get(table) ?? 0) + 1);
-    const tableScript = script.tables === undefined ? undefined : script.tables[table];
+    const count = (opens.get(table) ?? 0) + 1;
+    opens.set(table, count);
+    tableSockets.set(table, socket);
+    const first = script.tables === undefined ? undefined : script.tables[table];
+    const tableScript = first === undefined || count === 1 || first.reopen === undefined ? first : first.reopen;
     if (tableScript === undefined) {
       return;
     }
@@ -90,7 +108,6 @@ export const installFakeBackend = async (page: Page, script: FakeBackendScript):
   await page.route('**/relay', async (route) => {
     const body: unknown = route.request().postDataJSON();
     relayed.push(typeof body === 'object' && body !== null && 'boc' in body ? String(body.boc) : '');
-    const { relay = 'accept' } = script;
     if (relay === 'unreachable') {
       await route.abort('failed');
 
@@ -100,7 +117,27 @@ export const installFakeBackend = async (page: Page, script: FakeBackendScript):
     await route.fulfill({ status: response.ok ? 200 : 400, json: response });
   });
 
-  return { relayed, addresses: () => addresses, tableOpens: (table) => opens.get(table) ?? 0 };
+  return {
+    relayed,
+    addresses: () => addresses,
+    tableOpens: (table) => opens.get(table) ?? 0,
+    sendState: (table, message) => {
+      const socket = tableSockets.get(table);
+      if (socket === undefined) {
+        throw new Error(`The console opened no WebSocket of the table ${table}`);
+      }
+      socket.send(JSON.stringify(message));
+    },
+    sendConsole: (message) => {
+      if (consoleSocket === null) {
+        throw new Error('The console opened no console channel');
+      }
+      consoleSocket.send(JSON.stringify(message));
+    },
+    setRelay: (mode) => {
+      relay = mode;
+    },
+  };
 };
 
 /**

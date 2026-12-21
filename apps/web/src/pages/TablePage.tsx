@@ -5,11 +5,12 @@ import type { PlayerResult, PlayerView, SeatView, TableView } from '@/chain/type
 import { OnTurnCard } from '@/components/OnTurnCard';
 import { PlayerRow } from '@/components/PlayerRow';
 import type { RowReaction } from '@/components/PlayerRow';
+import { ReactionLines } from '@/components/ReactionLines';
 import { RoundArea } from '@/components/RoundArea';
 import { TestControls } from '@/components/TestControls';
 import { lagLine, pendingNotice, waitLabel } from '@/game/card-wait';
-import { ERROR_TEXTS, FALLBACK_TEXT, fillSlots } from '@/game/error-texts';
-import { sendingReaction, tableActionReaction } from '@/game/reactions';
+import { ERROR_TEXTS, FALLBACK_TEXT, fillSlots, refusedReaction } from '@/game/error-texts';
+import { sendingReaction, shownReaction, tableActionReaction } from '@/game/reactions';
 import type { TableActionInput } from '@/game/reactions';
 import { ackAtom, chainAtom, snapshotAtom } from '@/state/atoms';
 import { CLIENT_VERSION, majorMinor } from '@/version';
@@ -32,6 +33,9 @@ const VERSION_MISMATCH_WHY = (ERROR_TEXTS.find(({ code }) => code === '-1') ?? F
 const mismatchText = (tableVersion: string): string =>
   fillSlots(VERSION_MISMATCH_WHY, { tableVersion: majorMinor(tableVersion), consoleVersion: majorMinor(CLIENT_VERSION) });
 // WIP end: docs/specs/demo.md Version mismatch
+
+// demo.md *Reactions*, **Table read failure**: the reaction of a table WebSocket that the backend closed with 4001.
+const READ_FAILED_REACTION = refusedReaction('R4', 'TableReadFailed', {});
 
 // The seq of the newest history entry, or 0 before the first entry.
 const newestSeq = ({ history }: TableView): number => history[0]?.seq ?? 0;
@@ -76,6 +80,8 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       },
     );
   };
+  const rowReaction = (sent: RowReaction | undefined): RowReaction | null =>
+    sent === undefined ? null : { input: sent.input, reaction: shownReaction(sent.reaction, sent.input, snapshot, address) };
   const ready = isReady(table) ? table : null;
   const stateArea =
     ready === null ? (
@@ -105,13 +111,16 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
     );
   const tableArea = mismatch !== null ? mismatch : stateArea;
   // WIP end: docs/specs/demo.md Version mismatch
+  const readFailed = table.readFailed ? (
+    <ReactionLines reaction={READ_FAILED_REACTION} testId="table-read-failed" className="rounded-lg border border-dashed px-4 py-3" />
+  ) : null;
   const rowOf = (player: PlayerView, seat: SeatView | null): React.JSX.Element => (
     <PlayerRow
       key={player.name}
       player={player}
       table={table}
       seat={seat}
-      reaction={reactions.get(player.name) ?? null}
+      reaction={rowReaction(reactions.get(player.name))}
       onAction={onAction}
       onRefuse={record}
     />
@@ -120,6 +129,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   return (
     <>
       <TestControls table={table} />
+      {readFailed}
       {tableArea}
       <section aria-labelledby="seated-heading" className="flex flex-col gap-2">
         <h2 id="seated-heading" className="text-base font-semibold">

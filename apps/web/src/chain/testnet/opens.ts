@@ -38,11 +38,10 @@ const resultOf = (message: OpenResultMessage): OpenTableResult | null => {
     case 'refused':
       return { ok: false, exitCode: message.exitCode, name: errorName(message.exitCode) };
     case 'bounced':
-      // WIP not final: docs/specs/architecture.md Console object, tracked in M4 — a bounce whose failed table transaction is not indexed has no exit code
+      // A bounce whose failed table transaction the indexer does not show has no exit code (`architecture.md`, *Console object*).
       return message.exitCode === null
         ? { ok: false, exitCode: null, name: 'TableDeployBounced' }
         : { ok: false, exitCode: message.exitCode, name: errorName(message.exitCode) };
-    // WIP end: docs/specs/architecture.md Console object
   }
 };
 

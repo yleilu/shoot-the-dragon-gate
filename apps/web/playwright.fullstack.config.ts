@@ -33,7 +33,7 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
-      // Writes the bindings of the backend and the build values of the console (see its serve.ts).
+      // Writes the bindings of the backend (see its serve.ts). The console build gets no contract address.
       command: 'bun run --cwd ../../packages/sandbox-toncenter start',
       env: { SANDBOX_TONCENTER_PORT: String(ADAPTER_PORT) },
       url: `http://127.0.0.1:${ADAPTER_PORT}/api/v3/masterchainInfo`,

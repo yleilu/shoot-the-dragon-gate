@@ -46,6 +46,8 @@ const createTable = (overrides: Partial<ReadyTableView> = {}): ReadyTableView =>
   nextCardsResult: null,
   lastTimeout: null,
   timeoutFailing: null,
+  refusals: new Map(),
+  readFailed: false,
   outOfDateVersion: null,
   ...overrides,
 });

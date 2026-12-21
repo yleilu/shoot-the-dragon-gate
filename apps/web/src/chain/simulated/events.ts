@@ -42,7 +42,13 @@ const EVENT_WRAPPERS: readonly EventWrapper[] = [
 
 const ID_BITS = 32;
 
-const decodeEvent = (body: Slice): TableEvent | null => {
+/**
+ * Decodes the body of one external out message of a table with the event wrappers.
+ *
+ * @param body - The body of the message.
+ * @returns The event, or `null` for a body that is no table event.
+ */
+export const decodeEvent = (body: Slice): TableEvent | null => {
   if (body.remainingBits < ID_BITS) {
     return null;
   }

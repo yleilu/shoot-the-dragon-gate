@@ -1,34 +1,45 @@
 import type { Page } from '@playwright/test';
-import type { ConsoleMessage } from '@stdg/backend-api';
-import { TABLE_A, consoleMessage, stateMessage } from '../src/chain/testnet/fake-messages';
-import { installFakeBackend, openTestnetConsole, seqnoOf } from './support/fake-backend';
-import type { FakeBackend, FakeBackendScript } from './support/fake-backend';
-import { openButton } from './support/lobby';
-import { expectHint, expectReaction, submitAmount } from './support/reaction';
+import type { ConsoleMessage, OpenResultMessage } from '@stdg/backend-api';
+import { TABLE_A, TABLE_B, consoleMessage, stateMessage } from '../src/chain/testnet/fake-messages';
+import { START_TIME } from './support/console';
+import { CLIENT_VERSION, installFakeBackend, openTestnetConsole, seqnoOf } from './support/fake-backend';
+import type { FakeBackend, FakeBackendScript, FakeTableScript } from './support/fake-backend';
+import { openButton, openTable } from './support/lobby';
+import { expectReaction } from './support/reaction';
 import { playerRow } from './support/table';
 import { expect, test } from './support/test';
 
 const KEYS_ITEM = 'stdg.testKeys';
+const START_MS = START_TIME.getTime();
 const WARNING = 'These keys are test keys. They must never hold real money.';
 
 /** A console message with table A, and a wallet entry with 10 TON for each hello address. Alice has the seqno 7. */
-const consoleWithSeqno7 = (addresses: readonly string[]): ConsoleMessage =>
+const consoleWithSeqno7 = (addresses: readonly string[], openResults: readonly OpenResultMessage[] = []): ConsoleMessage =>
   consoleMessage({
-    tables: [TABLE_A],
+    tables: [TABLE_A, TABLE_B],
+    openResults,
     wallets: addresses.map((address, index) => ({ address, seqno: index === 0 ? 7 : 0, ton: '10000000000', dgs: '0' })),
   });
 
-const openTableA = async (page: Page, relay?: FakeBackendScript['relay']): Promise<FakeBackend> => {
+const gotoTable = async (page: Page, table: string): Promise<void> => {
+  await page.evaluate((address) => {
+    window.location.hash = `#/table/${address}`;
+  }, table);
+  await expect(playerRow(page, 'Alice')).toBeVisible();
+};
+
+const openTableA = async (
+  page: Page,
+  relay?: FakeBackendScript['relay'],
+  tables: Readonly<Record<string, FakeTableScript>> = {},
+): Promise<FakeBackend> => {
   const backend = await installFakeBackend(page, {
     console: (addresses) => [consoleWithSeqno7(addresses)],
-    tables: { [TABLE_A]: { states: [stateMessage()] } },
+    tables: { [TABLE_A]: { states: [stateMessage()] }, [TABLE_B]: { states: [stateMessage()] }, ...tables },
     relay,
   });
   await openTestnetConsole(page);
-  await page.evaluate((table) => {
-    window.location.hash = `#/table/${table}`;
-  }, TABLE_A);
-  await expect(playerRow(page, 'Alice')).toBeVisible();
+  await gotoTable(page, TABLE_A);
 
   return backend;
 };
@@ -125,55 +136,99 @@ test('demo#1 the export of the keys shows the 5 friendly testnet addresses of th
   });
 });
 
-// WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a refusal of the relay or for a backend that the console cannot reach
-test('demo#8 a Join that the relay refuses shows R1 RelayRefused with the reason of the relay', async ({ page }) => {
-  await openTableA(page, { refuse: 'a message goes to an address that is not a contract of this game' });
+test('demo#8 a relay refusal shows R1 RelayRefused with the reason, an unreachable relay shows R2 BackendUnreachable, and a backend of a different MAJOR.MINOR shows -1 BackendVersionMismatch with no send', async ({
+  page,
+}) => {
+  const [major = '', minor = ''] = CLIENT_VERSION.split('.');
+  const consoleVersion = `${major}.${minor}`;
+  const backendVersion = `${major}.${Number(minor) + 1}`;
+  const backend = await openTableA(page, { refuse: 'a message goes to an address that is not a contract of this game' }, {
+    [TABLE_B]: { version: `${backendVersion}.0`, states: [stateMessage()] },
+  });
 
   await pressRow(page, 'Alice', 'Join');
-
   await expectReaction(page, 'row-result-Alice', {
     code: 'R1 RelayRefused',
     why: 'The relay of the backend refused the message: a message goes to an address that is not a contract of this game.',
     fix: 'Report it as a defect, with the reason.',
   });
-});
-
-test('demo#8 a Join whose relay request fails shows R2 BackendUnreachable', async ({ page }) => {
-  await openTableA(page, 'unreachable');
-
+  backend.setRelay('unreachable');
   await pressRow(page, 'Alice', 'Join');
-
   await expectReaction(page, 'row-result-Alice', {
     code: 'R2 BackendUnreachable',
     why: 'The console could not reach the relay of the backend.',
     fix: 'Check that the backend runs and that this browser has a network connection. Then act again.',
   });
-});
+  const relayedBefore = backend.relayed.length;
+  await gotoTable(page, TABLE_B);
+  await pressRow(page, 'Alice', 'Join');
 
-test('demo#8 a Deposit in a build with no jetton master address shows R3 BuildValueMissing and sends nothing', async ({ page }) => {
-  const backend = await openTableA(page);
-
-  const popover = await submitAmount(page, 'Alice', 'Deposit', '5');
-
-  await expectReaction(popover, 'popover-result', {
-    code: 'R3 BuildValueMissing',
-    why: 'The console build has no value for VITE_STDG_JETTON_MASTER_ADDRESS.',
-    fix: 'Set VITE_STDG_JETTON_MASTER_ADDRESS in the environment of the build. Then build the console again.',
+  await expectReaction(page, 'row-result-Alice', {
+    code: '-1 BackendVersionMismatch',
+    why: `The backend has version ${backendVersion}. The console has version ${consoleVersion}. The console sends no action of a player wallet through a backend with a different MAJOR.MINOR.`,
+    fix: `Use a backend of version ${consoleVersion}. Or use a console build of version ${backendVersion}.`,
   });
-  expect(backend.relayed).toEqual([]);
+  expect(backend.relayed).toHaveLength(relayedBefore);
 });
-// WIP end: docs/specs/demo.md Error texts
 
-// WIP not final: docs/specs/demo.md Disabled controls, tracked in M4 — the spec has no disabled state before the first console message
-test('demo#8 before the first console message the open button is disabled with the connecting hint, and the console message enables it', async ({ page }) => {
-  let sendConsole = false;
-  await installFakeBackend(page, { console: (addresses) => (sendConsole ? [consoleWithSeqno7(addresses)] : []) });
+test('demo#8 a refused transaction with the relay hash of a Join shows 1203 JoinBelowBlind in place of ok', async ({ page }) => {
+  const backend = await openTableA(page);
+  await pressRow(page, 'Alice', 'Join');
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
+  const [alice = ''] = backend.addresses();
+
+  // The fake relay returns the hash 00 for each accepted message.
+  backend.sendState(TABLE_A, stateMessage({ refused: [{ sender: alice, exitCode: 1203, hash: '00' }] }));
+
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('1203 JoinBelowBlind');
+  await expect(page.getByTestId('row-result-Alice-why')).toContainText('Alice');
+});
+
+test('demo#8 a refused transaction with a different hash leaves the ok of a Join', async ({ page }) => {
+  const backend = await openTableA(page);
+  await pressRow(page, 'Alice', 'Join');
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
+  const [alice = ''] = backend.addresses();
+
+  // The blind of 2 DGS shows when the page has the state message.
+  backend.sendState(
+    TABLE_A,
+    stateMessage({
+      config: { blind: '2000000000', turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6 },
+      refused: [{ sender: alice, exitCode: 1203, hash: 'ff' }],
+    }),
+  );
+  await expect(page.getByTestId('pot-blind')).toHaveText('2.00');
+
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
+});
+
+test('demo#8 a TableDeployBounced with a null exit code shows TableDeployBounced with no code in the result line and the open log', async ({ page }) => {
+  const backend = await installFakeBackend(page, { console: (addresses) => [consoleWithSeqno7(addresses)] });
   await openTestnetConsole(page);
-
-  await expectHint(page, openButton(page), 'Connecting to the backend. The first console message enables this control.');
-  sendConsole = true;
-  await page.reload();
-
   await expect(openButton(page)).toBeEnabled();
+
+  await openTable(page);
+  // The paused clock gives the open the query id of the start time in ms.
+  const queryId = String(START_MS);
+  await expect.poll(() => backend.relayed.length).toBe(1);
+  // The relay request reaches the fake backend before the console waits for the result of the open.
+  // Each console message of the backend holds the open results, so the fake backend sends one at each
+  // poll until the console shows the result.
+  const bounced = consoleWithSeqno7(backend.addresses(), [{ kind: 'bounced', queryId, exitCode: null }]);
+  await expect
+    .poll(async () => {
+      backend.sendConsole(bounced);
+
+      return page.getByTestId('open-result').textContent();
+    })
+    .toBe('TableDeployBounced');
+
+  await expectReaction(page, 'open-result', {
+    code: 'TableDeployBounced',
+    why: 'The deploy of the table bounced. The backend could not read the exit code of the failed table transaction.',
+    fix: 'Open a new table.',
+  });
+  await expect(page.getByTestId('open-log').locator(`[data-query-id="${queryId}"]`)).toContainText('TableDeployBounced');
+  await expect(page.getByTestId('open-log').locator(`[data-query-id="${queryId}"]`)).not.toContainText('null');
 });
-// WIP end: docs/specs/demo.md Disabled controls

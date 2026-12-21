@@ -51,13 +51,10 @@ const startSimulatedMode = async (): Promise<ChainConnection> => {
 };
 
 // Testnet mode reaches the backend at `VITE_STDG_BACKEND_URL`, else at the origin of the page. The
-// open goes to GameLobby at `VITE_STDG_LOBBY_ADDRESS`, and the Deposit uses the jetton master at
-// `VITE_STDG_JETTON_MASTER_ADDRESS`.
+// console messages of the backend give the addresses of GameLobby and of the jetton master.
 const startTestnetMode = (): Promise<ChainConnection> =>
   createTestnetChain({
     backendUrl: import.meta.env.VITE_STDG_BACKEND_URL ?? window.location.origin,
-    lobby: import.meta.env.VITE_STDG_LOBBY_ADDRESS ?? null,
-    jettonMaster: import.meta.env.VITE_STDG_JETTON_MASTER_ADDRESS ?? null,
     clock: browserClock,
     timer: browserTimer,
     storage: window.localStorage,

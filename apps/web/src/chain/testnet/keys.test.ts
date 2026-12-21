@@ -83,4 +83,15 @@ describe('testnet test keys', () => {
       expect({ index, raw: wallet.address.toRawString() }).toEqual({ index, raw: rawAddresses(keys)[index] });
     });
   });
+
+  test('demo#1 each test player wallet is wallet v5r1 with global id -3, workchain 0 and subwallet 0', () => {
+    const { wallets } = createTestKeys(memoryStorage());
+    const v5r1Code = WalletContractV5R1.create({ walletId: { networkGlobalId: -239 }, publicKey: Buffer.alloc(32) }).init.code;
+
+    expect(wallets.map(({ contract }) => contract.walletId)).toEqual(
+      wallets.map(() => ({ networkGlobalId: -3, context: { walletVersion: 'v5r1', workchain: 0, subwalletNumber: 0 } })),
+    );
+    expect(wallets.map(({ contract }) => contract.init.code.equals(v5r1Code))).toEqual(wallets.map(() => true));
+    expect(wallets.map(({ address }) => address.workChain)).toEqual(wallets.map(() => 0));
+  });
 });

@@ -23,10 +23,8 @@ export const openedTableLabel = (table: string, tables: readonly TableView[]): s
 const paramsText = ({ blind, minPlayers, maxSeats, turnTime, deckCount }: OpenLogEntry['params']): string =>
   `blind ${formatDgs(blind)} · seats ${minPlayers}–${maxSeats} · turn ${turnTime} s · decks ${deckCount}`;
 
-// WIP not final: docs/specs/architecture.md Console object, tracked in M4 — a bounce whose failed table transaction is not indexed has no exit code
 const codeText = (result: Exclude<OpenLogEntry['result'], { readonly ok: true }>): string =>
   'code' in result ? `${result.code} ` : result.exitCode === null ? '' : `${result.exitCode} `;
-// WIP end: docs/specs/architecture.md Console object
 
 const resultText = ({ result }: OpenLogEntry, tables: readonly TableView[]): string =>
   result.ok ? openedTableLabel(result.table, tables) : `${codeText(result)}${result.name}`;

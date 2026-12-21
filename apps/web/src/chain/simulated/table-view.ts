@@ -177,8 +177,21 @@ const foldEvent = (fold: Fold, event: TableEvent, events: readonly TableEvent[],
  * @param names - The player names by raw address.
  */
 export const foldEvents = (view: TableView, events: readonly TableEvent[], names: PlayerNames): TableView =>
-  events.reduce<Fold>((fold, event) => foldEvent(fold, event, events, names), { view, gates: new Map(), pot: view.pot })
-    .view;
+  foldEventGroups(view, [events], names);
+
+/**
+ * Folds the events of several messages, in order, into the event parts of a table view. The gates
+ * of a `RoundStarted` stay for the `RoundEnded` of a later message.
+ *
+ * @param view - The table view before the first message.
+ * @param groups - The events of each message, in order.
+ * @param names - The player names by raw address.
+ */
+export const foldEventGroups = (view: TableView, groups: readonly (readonly TableEvent[])[], names: PlayerNames): TableView =>
+  groups.reduce<Fold>(
+    (outer, events) => events.reduce<Fold>((fold, event) => foldEvent(fold, event, events, names), outer),
+    { view, gates: new Map(), pot: view.pot },
+  ).view;
 
 /** The config of a table, or `null` when `get_version()` gives 0.0.0: the table is not ready (`demo.md` *Table not ready*). */
 const readConfig = async (table: SandboxContract<TestGameTable>): Promise<TableConfigView | null> => {
@@ -310,6 +323,8 @@ export const openTableView = async (
     nextCardsResult: null,
     lastTimeout: null,
     timeoutFailing: null,
+    refusals: new Map(),
+    readFailed: false,
     outOfDateVersion: null,
   };
 

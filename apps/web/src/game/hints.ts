@@ -14,19 +14,12 @@ export const DISABLED_HINTS = {
     'This table runs the production build, which has no next-card queue. Open the page of the test table to set the next cards.',
   stepper: '<label> stops at <value>, one step outside the values that the lobby accepts. Press the other button of the stepper.',
   openButton: 'An open waits for the reply of the lobby. The reply enables the button. With no reply, the expiry of the open at <expiry> enables it.',
-  notReady: 'The table is not ready yet.',
-} as const;
-
-// WIP not final: docs/specs/demo.md Disabled controls, tracked in M4 — the spec has no disabled state before the first console message
-/** The hints of the disabled controls that the spec does not have yet. */
-const WIP_HINTS = {
   connecting: 'Connecting to the backend. The first console message enables this control.',
+  notReady: 'The table is not ready yet.',
+  pending: 'The action of this button waits for its result. The result enables the button.',
 } as const;
-// WIP end: docs/specs/demo.md Disabled controls
 
-const ALL_HINTS = { ...DISABLED_HINTS, ...WIP_HINTS };
-
-export type DisabledControl = keyof typeof ALL_HINTS;
+export type DisabledControl = keyof typeof DISABLED_HINTS;
 
 /**
  * The hint of a disabled control, with the current value in each slot.
@@ -34,4 +27,4 @@ export type DisabledControl = keyof typeof ALL_HINTS;
  * @param control - The control.
  * @param values - The value of each slot of its hint.
  */
-export const hintOf = (control: DisabledControl, values: SlotValues = {}): string => fillSlots(ALL_HINTS[control], values);
+export const hintOf = (control: DisabledControl, values: SlotValues = {}): string => fillSlots(DISABLED_HINTS[control], values);

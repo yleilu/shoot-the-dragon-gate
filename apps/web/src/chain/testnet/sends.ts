@@ -118,7 +118,7 @@ export interface WalletSenderContext {
 }
 
 /** Sends one message of a player wallet, or gives the console refusal `C5 WalletTonLow`. */
-export type WalletSender = (player: string, build: BuildOutgoing) => Promise<{ readonly ok: true } | ConsoleRefusal>;
+export type WalletSender = (player: string, build: BuildOutgoing) => Promise<{ readonly ok: true; readonly hash: string } | ConsoleRefusal>;
 
 /**
  * Creates the sender of the player wallets (`demo.md` *Chain connection*). It sends one message at a
@@ -127,7 +127,8 @@ export type WalletSender = (player: string, build: BuildOutgoing) => Promise<{ r
  * `C5 WalletTonLow` and sends nothing. Else the sender signs the message with the seqno of
  * `nextSeqno` and sends it through the relay. A message that the relay accepts gives `ok`. A message
  * that the relay refuses gives `R1 RelayRefused` with the reason of the relay, and a failed request
- * gives `R2 BackendUnreachable`. Neither counts as sent.
+ * gives `R2 BackendUnreachable`. Neither counts as sent. The `ok` result holds the hash that the relay
+ * returned, which matches the message to its refused transaction (`demo.md` *Reactions*).
  *
  * @param context - The wallets, the clock, the relay and the last console message.
  */
@@ -157,16 +158,14 @@ export const createWalletSender = ({ wallets, clock, relay, lastConsole }: Walle
       // Console seqno 0 is the only sign that the console has of a wallet that is not active.
       const deploy = consoleSeqno === 0;
       const answer = await relay(signPlayerMessage({ wallet, seqno, deploy, nowMs, message: outgoing.message }));
-      // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a refusal of the relay or for a backend that the console cannot reach
       if (answer === 'unreachable') {
         return { ok: false, code: 'R2', name: 'BackendUnreachable' };
       }
       if (!answer.ok) {
         return { ok: false, code: 'R1', name: 'RelayRefused', error: answer.error };
       }
-      // WIP end: docs/specs/demo.md Error texts
       sent.set(player, { seqno, expiresAt: nowMs + WALLET_EXPIRY_MS });
 
-      return { ok: true };
+      return { ok: true, hash: answer.hash };
     });
 };

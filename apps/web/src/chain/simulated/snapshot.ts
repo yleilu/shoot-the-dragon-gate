@@ -68,8 +68,6 @@ export const readSnapshot = async (
     tables,
     openLog,
     pendingOpen,
-    // WIP not final: docs/specs/demo.md Disabled controls, tracked in M4 — the spec has no disabled state before the first console message
     connecting: false,
-    // WIP end: docs/specs/demo.md Disabled controls
   };
 };

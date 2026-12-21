@@ -1,7 +1,8 @@
 import { Address } from '@ton/core';
-import type { ConsoleMessage, MaintainerStatusMessage, StateMessage, TableVersionMessage, TurnMessage } from '@stdg/backend-api';
+import type { ConsoleMessage, MaintainerStatusMessage, StateMessage, TableEventMessage, TableVersionMessage, TurnMessage } from '@stdg/backend-api';
 import { CLIENT_VERSION, majorMinor } from '../../version';
-import type { ChainSnapshot, OpenLogEntry, PendingOpen, MaintainerState, MaintainerStatus, PlayerView, TableConfigView, TableView, TurnView } from '../types';
+import type { ChainSnapshot, OpenLogEntry, PendingOpen, MaintainerState, MaintainerStatus, PlayerView, RefusedResult, TableConfigView, TableView, TurnView } from '../types';
+import { historyOf } from './recent';
 
 /** One test player wallet: its player name and its raw address. */
 export interface TestnetWallet {
@@ -15,7 +16,16 @@ export interface TableChannelState {
   readonly backendVersion: string | null;
   /** The last state message, or `null` before the first one. */
   readonly state: StateMessage | null;
+  /** Each recent event of the state messages, in `lt` order (`architecture.md` *State message*). */
+  readonly events: readonly TableEventMessage[];
+  /** The refusal of each refused transaction of the state messages, by the hash of its message. */
+  readonly refusals: ReadonlyMap<string, RefusedResult>;
+  /** True after a close with 4001, until the next state message (`demo.md` *Reactions*, **Table read failure**). */
+  readonly readFailed: boolean;
 }
+
+/** The channel state of a table before its first message. */
+export const NEW_TABLE_CHANNEL: TableChannelState = { backendVersion: null, state: null, events: [], refusals: new Map(), readFailed: false };
 
 /** The state of the testnet chain connection, from the messages of its channels. */
 export interface TestnetState {
@@ -107,8 +117,9 @@ export const tableViewOf = (state: TestnetState, address: string, label: string)
   const { wallets } = state;
   const seats = table === null ? [] : table.seats.map((seat) => ({ ...seat, player: nameOf(wallets, seat.player) }));
   const lastTimeout = message === null ? null : message.maintainer.lastTimeout;
+  const { events, refusals, readFailed } = channel === undefined ? NEW_TABLE_CHANNEL : channel;
 
-  return {
+  const view: TableView = {
     address,
     isTestTable: false,
     label,
@@ -131,13 +142,16 @@ export const tableViewOf = (state: TestnetState, address: string, label: string)
     nextCardsResult: null,
     lastTimeout: lastTimeout === null ? null : { roundId: BigInt(lastTimeout.roundId), state: lastTimeout.state },
     timeoutFailing: message === null ? null : message.maintainer.timeoutFailing,
+    refusals,
+    readFailed,
     // WIP not final: docs/specs/demo.md Version mismatch, tracked in M4 — the page of an out-of-date table shows the mismatch, not the table state
     outOfDateVersion: message !== null && message.tableStatus === 'outOfDate' && message.version !== null ? versionText(message.version) : null,
     // WIP end: docs/specs/demo.md Version mismatch
   };
+
+  return { ...view, history: historyOf(view, events, new Map(wallets.map(({ name, address: wallet }) => [wallet, name]))) };
 };
 
-// WIP not final: docs/specs/demo.md Maintainer status, tracked in M4 — the state connecting before the first console message is not a state of the spec
 const NO_MAINTAINER: Omit<MaintainerStatusMessage, 'state'> & { readonly state: MaintainerState } = {
   address: '',
   ton: '0',
@@ -145,7 +159,6 @@ const NO_MAINTAINER: Omit<MaintainerStatusMessage, 'state'> & { readonly state: 
   lastTimeout: null,
   state: 'connecting',
 };
-// WIP end: docs/specs/demo.md Maintainer status
 
 /**
  * The maintainer status of the status bar. The console message gives it. With no console message
@@ -193,7 +206,5 @@ export const testnetSnapshot = (
   tables: [...state.tables.keys()].map((address, index) => tableViewOf(state, address, `Table #${index}`)),
   openLog: opens.openLog(),
   pendingOpen: opens.pendingOpen(),
-  // WIP not final: docs/specs/demo.md Disabled controls, tracked in M4 — the spec has no disabled state before the first console message
   connecting: state.console === null,
-  // WIP end: docs/specs/demo.md Disabled controls
 });

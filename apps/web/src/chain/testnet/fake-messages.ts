@@ -16,10 +16,16 @@ export const FEE_PRICES: ConsoleMessage['feePrices'] = {
 export const TABLE_A = `0:${'a'.repeat(64)}`;
 export const TABLE_B = `0:${'b'.repeat(64)}`;
 
+/** The test addresses of GameLobby and of the jetton master of DGS, in the raw form. */
+export const LOBBY = `0:${'d'.repeat(64)}`;
+export const JETTON_MASTER = `0:${'e'.repeat(64)}`;
+
 /** A console message with one lobby table, an ok maintainer and no wallet. */
 export const consoleMessage = (overrides: Partial<ConsoleMessage> = {}): ConsoleMessage => ({
   kind: 'console',
   blockTime: START_MS,
+  lobby: LOBBY,
+  jettonMaster: JETTON_MASTER,
   feePrices: FEE_PRICES,
   maintainer: { address: `0:${'c'.repeat(64)}`, ton: '5000000000', timeoutsSent: 2, lastTimeout: null, state: 'ok' },
   tables: [TABLE_A],
@@ -38,7 +44,7 @@ export const tableState = (overrides: Partial<TableStateMessage> = {}): TableSta
   ...overrides,
 });
 
-/** A state message of a ready table of version 0.1.0 with `tableState()`, a blind of 1 DGS and an empty maintainer field. */
+/** A state message of a ready table of version 0.1.0 with `tableState()`, a blind of 1 DGS, no recent event and an empty maintainer field. */
 export const stateMessage = (overrides: Partial<StateMessage> = {}): StateMessage => ({
   kind: 'state',
   table: tableState(),
@@ -47,6 +53,8 @@ export const stateMessage = (overrides: Partial<StateMessage> = {}): StateMessag
   version: { major: 0, minor: 1, patch: 0 },
   blockTime: START_MS,
   feePrices: FEE_PRICES,
+  events: [],
+  refused: [],
   maintainer: { lastTimeout: null, timeoutFailing: null },
   ...overrides,
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ERROR_TEXTS, FALLBACK_TEXT } from '../src/game/error-texts';
+import { ERROR_TEXTS, FALLBACK_TEXT, TESTNET_ERROR_TEXTS } from '../src/game/error-texts';
 import { plainCell, specTableRows } from './spec-tables';
 
 // The Fix cells of 1203 and 1402 end with a sentence that defines the slot <short> for the reader of
@@ -14,6 +14,13 @@ const specRows = specTableRows('Error texts').map(([code = '', name = '', from =
   fix: withoutShortDefinition(plainCell(fix)),
 }));
 
+const testnetRows = specTableRows('Error texts', '**Testnet codes.**').map(([code = '', name = '', , why = '', fix = '']) => ({
+  code,
+  name: plainCell(name),
+  why: plainCell(why),
+  fix: plainCell(fix),
+}));
+
 describe('demo.md Error texts', () => {
   test('demo#8 the console holds each row of the table, in the order of the spec', () => {
     expect(ERROR_TEXTS.map(({ code, name }) => `${code} ${name}`)).toEqual(specRows.map(({ code, name }) => `${code} ${name}`));
@@ -23,6 +30,10 @@ describe('demo.md Error texts', () => {
     const row = ERROR_TEXTS.find((candidate) => candidate.code === code);
 
     expect(row).toMatchObject({ why, fix });
+  });
+
+  test('demo#8 the console holds each row of the testnet codes, in the order of the spec', () => {
+    expect(TESTNET_ERROR_TEXTS).toEqual(testnetRows);
   });
 
   test('demo#8 the fallback lines are the lines of the spec', () => {

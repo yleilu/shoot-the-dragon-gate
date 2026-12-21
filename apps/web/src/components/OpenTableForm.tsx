@@ -107,9 +107,7 @@ export const OpenTableForm = (): React.JSX.Element => {
   const [counts, setCounts] = useState(DEFAULT_COUNTS);
   const [open, setOpen] = useAtom(openResultAtom);
   const sending = open !== null && open.reaction.kind === 'sending';
-  // WIP not final: docs/specs/demo.md Disabled controls, tracked in M4 — the spec has no disabled state before the first console message
   const openHint = connecting ? hintOf('connecting') : sending ? openButtonHint(pendingOpen) : null;
-  // WIP end: docs/specs/demo.md Disabled controls
 
   const resultOf = (sent: OpenLogEntry | ConsoleRefusal): OpenResult => {
     if ('result' in sent && sent.result.ok) {

@@ -9,6 +9,7 @@
     "contracts:deploy": "bun run packages/ci-checks/src/contracts-deploy.ts",
     "testnet:sweep": "bun run packages/ci-checks/src/testnet-sweep.ts",
     "console-check": "bun run packages/ci-checks/src/console-search.ts",
+    "fixed-key-check": "bun run packages/ci-checks/src/fixed-key-search.ts",
     "jetton-check": "bun run packages/ci-checks/src/jetton-hash.ts",
     "abi-check": "bun run packages/ci-checks/src/abi-diff.ts",
     "version-check": "bun run packages/ci-checks/src/version-check.ts",

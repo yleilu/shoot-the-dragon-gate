@@ -87,6 +87,13 @@ Each requirement ends with the test that checks it. A test file that does not ex
 - **R27.** The hint of a disabled control shows on keyboard focus too, and a disabled control stays in the tab order (finding L2). The row on turn has a text label, not only a color (finding L3). Test: `apps/web/e2e/misuse-on-turn-card.e2e.ts`, case 18 with the keyboard. Also `apps/web/e2e/held-screen.e2e.ts`, case "seat-row countdown", reads the label "on turn".
 - **R28.** The round history shows a player with no player name as a short address, with the full address in the hint (finding F5). So the Outcome column stays in view at 1280 × 800. Test: `apps/web/e2e/testnet-reads.e2e.ts`, case "unknown player in the round history".
 
+**Final state-confusion review**
+
+- **R29.** *(proposed)* In testnet mode, a seated player whose key is not in this browser gets a row in *Seated players*. The row shows the short address, the player balance, the skip mark and the turn label, and no action. Each place that names that player shows the short address: the row, the seat ring, the card header and the Next step line. The on-turn card reads the player balance of that player from the state of the table. Test: `apps/web/e2e/testnet-reads.e2e.ts`, case "seated player with no key".
+- **R30.** *(proposed)* In testnet mode, the status bar of each page shows the console channel item: "backend live" or "⚠ backend offline · last update <time>". While the console channel is offline, the table list, the wallet balances and the maintainer values show in the muted color. Test: `apps/web/e2e/testnet-reads.e2e.ts`, case "console channel drop and reconnect".
+- **R31.** *(proposed)* In testnet mode, while the table channel is offline, each value from the state messages shows in the muted color, not only the countdowns. Rule 0 of the Next step line tells the tester that the turn, the balances and the Timeout state can be old. While a waiting screen shows, the line adds the rule 1 text after rule 0. Test: `apps/web/e2e/testnet-reads.e2e.ts`, case "table channel drop and reconnect".
+- **R32.** *(proposed)* The Open a table form keeps its field values across a page change. Its result line names the values of the sent open. Test: `apps/web/e2e/lobby.e2e.ts`, case "form values after a page change".
+
 ## Non-goals
 
 - The one-command local demo. P2 holds it.

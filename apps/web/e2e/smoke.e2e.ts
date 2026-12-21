@@ -23,3 +23,24 @@ test('the network fixture fails a test that loads an external URL', async ({ pag
 
   expect(outcome).toBe('blocked');
 });
+
+test('start view: the page shows the mode and the start line with the console script blocked', async ({ page }) => {
+  await page.route('**/*.js', (route) => route.abort());
+  await page.goto('/');
+
+  await expect(page.getByText('Starting the simulated chain…')).toBeVisible();
+  await expect(page.getByText('simulated chain · offline')).toBeVisible();
+
+  await page.goto('/?mode=testnet');
+
+  await expect(page.getByText('Connecting to the backend…')).toBeVisible();
+  await expect(page.getByText('TON testnet')).toBeVisible();
+});
+
+test('start failure: the page shows the error and a Reload button', async ({ page }) => {
+  await page.goto('/?startFail=1');
+
+  await expect(page.getByText(/^⚠ The simulated chain did not start\. Error: .+\.$/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+  await expect(page.getByTestId('status-bar')).toHaveCount(0);
+});

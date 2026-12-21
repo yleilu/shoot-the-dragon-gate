@@ -86,6 +86,15 @@ const offline = (lastUpdate: number | null): ChannelState => ({ live: false, las
 const UNKNOWN = `0:${'ab'.repeat(30)}12cd`;
 
 describe('nextStepText', () => {
+  test('the Next step line gives no full-address hint for a player with a name', () => {
+    const table = createTable({ turn: createTurn({ player: UNKNOWN }) });
+
+    const step = nextStepText(createInput({ table, names: new Map([[UNKNOWN, 'Bobby']]) }));
+
+    expect(step.text).toBe('Shoot or Pass for Bobby.');
+    expect(step.unknown).toBeNull();
+  });
+
   test('the Next step line names an unknown player by its short address', () => {
     const table = createTable({ turn: createTurn({ player: UNKNOWN }), seats: [createSeat({ player: UNKNOWN }), createSeat({ seatKey: 1, player: 'Alice' })] });
 

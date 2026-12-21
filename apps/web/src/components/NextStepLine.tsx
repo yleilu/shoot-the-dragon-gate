@@ -59,7 +59,7 @@ const screensText = (screensAfter: number, label: string): string =>
 export const nextStepText = (input: NextStepInput): NextStep => {
   const { turn } = input.table;
   const label = turn === null ? null : playerLabel(turn.player, input.names);
-  const unknown = turn === null || label === null || label === turn.player ? null : { label, address: turn.player };
+  const unknown = turn === null || label === null || label === turn.player || input.names.has(turn.player) ? null : { label, address: turn.player };
 
   return { ...stepOf(input), unknown };
 };

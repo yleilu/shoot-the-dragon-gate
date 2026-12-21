@@ -13,6 +13,8 @@ export interface Sent {
 export interface BlockStep {
   readonly sent: Sent;
   readonly transactions: readonly BlockchainTransaction[];
+  /** True when the trace of the send ends in this block. Its finality block is the next block. */
+  readonly last: boolean;
 }
 
 /** The blocks of the simulated chain (`demo.md` *Blocks*). */
@@ -145,7 +147,7 @@ export const createBlocks = (blockchain: Blockchain, blockMs: number): Blocks =>
       end(trace);
     }
 
-    return { sent: trace.sent, transactions: trace.transactions.slice(before) };
+    return { sent: trace.sent, transactions: trace.transactions.slice(before), last: trace.due === 0 };
   };
 
   const runBlock = async (): Promise<readonly BlockStep[]> => {

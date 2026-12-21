@@ -47,6 +47,7 @@ export const createMaintainer = (context: MaintainerContext): Maintainer => {
     const previous = lastTimeouts.get(table);
     lastTimeouts.set(table, { roundId, state: 'sent' });
     sent += 1;
+    // WIP not final: docs/specs/demo.md Blocks, tracked in P3 — the Timeout sends at once inside the block job, also with blocks
     const result = await fillerGuard(table, null, () =>
       tables.send({
         table,
@@ -57,6 +58,7 @@ export const createMaintainer = (context: MaintainerContext): Maintainer => {
         send: () => contract.sendTimeout(maintainer.getSender(), minTon('Timeout', world.feePrices()), { roundId }),
       }),
     );
+    // WIP end: docs/specs/demo.md Blocks
     if (result.ok) {
       lastTimeouts.set(table, { roundId, state: 'confirmed' });
     } else if (previous === undefined) {

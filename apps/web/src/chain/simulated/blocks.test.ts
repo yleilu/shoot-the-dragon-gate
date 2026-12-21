@@ -158,8 +158,9 @@ describe('blocks of the simulated chain', () => {
     expect(hops.at(-1)?.block).toBe(entry.lastBlock);
     expect(entry.lastBlock).toBeGreaterThan(entry.block);
     expect(blockOfResult).toEqual([entry.lastBlock + 1]);
-    expect(historyAt.get(entry.lastBlock)).toBe(0);
-    expect(historyAt.get(entry.lastBlock + 1)).toBe(1);
+    // The snapshot read at the end of the last block holds the entry, and the snapshot of the block before does not.
+    expect(historyAt.get(entry.lastBlock - 1)).toBe(0);
+    expect(historyAt.get(entry.lastBlock)).toBe(1);
   });
 
   test('demo#2 a Deposit takes more blocks than a Pass', async () => {

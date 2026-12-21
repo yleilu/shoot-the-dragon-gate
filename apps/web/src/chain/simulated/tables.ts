@@ -18,7 +18,7 @@ interface TableEntry {
   view: TableView;
 }
 
-/** A send on the list of a block, with the `seq` of each history entry that waits for its finality block. */
+/** A send on the list of a block, with the `seq` of each history entry that waits for the last block of its trace. */
 interface Waiting {
   readonly table: string | null;
   readonly held: Set<number>;
@@ -51,14 +51,15 @@ export interface TableRegistry {
   readonly add: (contract: SandboxContract<TestGameTable>, identity: TableIdentity) => Promise<void>;
   /** True when the registry holds the table at the raw address `table`. */
   readonly has: (table: string) => boolean;
-  /** The view of the table with each history entry, also an entry that waits for its finality block. */
+  /** The view of the table with each history entry, also an entry that waits for the last block of its trace. */
   readonly view: (table: string) => TableView;
   readonly contract: (table: string) => SandboxContract<TestGameTable>;
-  /** The view of each table. A history entry shows from the finality block of its send (`demo.md` *Blocks*). */
+  /** The view of each table. A history entry shows from the block of the last transaction of its send (`demo.md` *Blocks*). */
   readonly views: () => readonly TableView[];
   /**
    * Folds the table events of the transactions of one block, in the order in which they ran. Each
-   * new history entry waits for the finality block of its send.
+   * new history entry waits until the block of the last transaction of its send. Then the snapshot
+   * that the block reads at its end holds it, and the page shows it at the finality block.
    */
   readonly foldBlock: (steps: readonly BlockStep[]) => void;
   /**
@@ -128,8 +129,10 @@ export const createTableRegistry = (world: SimulatedWorld, blocks: Blocks = crea
     entry.view = foldEvents(entry.view, decodeEvents(result.transactions, entry.contract.address), names);
   };
 
+  // WIP not final: docs/specs/demo.md Blocks, tracked in P3 — the maintainer, the next cards and the open send at once, also with blocks
   const sendLogged = async (message: LoggedSend): Promise<LoggedResult> =>
     record(message, await message.send(), blocks.current(), blocks.current());
+  // WIP end: docs/specs/demo.md Blocks
 
   const settledOf = async (message: TableSend | LoggedSend, sent: Sent): Promise<ActionResult> => {
     const own: Waiting = { table: 'table' in message ? message.table : null, held: new Set(), stepped: false };
@@ -147,7 +150,7 @@ export const createTableRegistry = (world: SimulatedWorld, blocks: Blocks = crea
     }
   };
 
-  // The `seq` of each history entry of `table` that waits for the finality block of its send.
+  // The `seq` of each history entry of `table` that waits for the last block of its trace.
   const heldOf = (table: string): ReadonlySet<number> =>
     new Set([...waiting.values()].filter((own) => own.table === table).flatMap(({ held }) => [...held]));
 
@@ -158,13 +161,10 @@ export const createTableRegistry = (world: SimulatedWorld, blocks: Blocks = crea
   };
 
   const foldBlock = (steps: readonly BlockStep[]): void => {
-    const owned = steps.flatMap(({ sent, transactions }) => {
+    const owned = steps.flatMap(({ sent, transactions, last }) => {
       const own = waiting.get(sent);
-      if (own !== undefined) {
-        own.stepped = true;
-      }
 
-      return own === undefined || own.table === null ? [] : [{ own, table: own.table, transactions }];
+      return own === undefined || own.table === null ? [] : [{ own, table: own.table, transactions, last }];
     });
     new Set(owned.map(({ table }) => table)).forEach((table) => {
       const entry = entryOf(table);
@@ -180,7 +180,12 @@ export const createTableRegistry = (world: SimulatedWorld, blocks: Blocks = crea
         view.history.filter(({ seq }) => !seen.has(seq)).forEach(({ seq }) => ofTable[index]?.own.held.add(seq));
       });
       entry.view = folded.at(-1) ?? entry.view;
+      ofTable.forEach(({ own }) => {
+        own.stepped = true;
+      });
     });
+    // The snapshot that this block reads at its end holds the history of each trace that ends in this block.
+    owned.filter(({ last }) => last).forEach(({ own }) => own.held.clear());
   };
 
   return {
@@ -193,6 +198,7 @@ export const createTableRegistry = (world: SimulatedWorld, blocks: Blocks = crea
     views: () => [...entries.entries()].map(([address, { view }]) => shown(address, view)),
     foldBlock,
     enqueue: async (message) => ({ settled: settledOf(message, await blocks.enqueue(message.send)) }),
+    // WIP not final: docs/specs/demo.md Blocks, tracked in P3 — the maintainer, the next cards and the open send at once, also with blocks
     send: async ({ table, ...message }) => {
       const entry = entryOf(table);
       const { result, outcome } = await sendLogged(message);
@@ -202,6 +208,7 @@ export const createTableRegistry = (world: SimulatedWorld, blocks: Blocks = crea
     },
     sendOther: async (message) => (await sendLogged(message)).outcome,
     sendLogged,
+    // WIP end: docs/specs/demo.md Blocks
     refresh: async () => {
       await Promise.all(
         [...entries.values()].map(async (entry) => {

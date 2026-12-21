@@ -154,6 +154,18 @@ The backend has these parts:
 
 The backend uses no Postgres or Supabase database, no global block watcher and no lock between processes. A Durable Object runs one request at a time, so one table object needs no lock. The seats and the deadlines are on-chain, so the backend keeps no other source of them.
 
+### Local run
+
+Serves intents 2, 3 and 4.
+
+The backend also runs on the local machine, in workerd through `cf dev --mode fullstack`. The full-stack test and the local demo of `demo.md` use this run.
+
+- The backend reads its bindings from `apps/backend/.env.fullstack`. The toncenter adapter of `packages/sandbox-toncenter` writes that file when it starts.
+- The TON HTTP API is the toncenter adapter in front of a `@ton/sandbox` chain. The chain time of that chain follows the wall clock at each request.
+- The maintainer key is the maintainer key of the fixed test keys (`demo.md`, *Terms*). It holds no real funds.
+- Each start begins with empty Durable Object storage.
+- The free-plan limits of *Backend platform* do not apply to the local run.
+
 ### TON HTTP API
 
 Serves intents 2 and 4.
@@ -464,7 +476,7 @@ These checks need a live Cloudflare deploy and testnet TON. The operator must lo
 - The block lag on a live deploy.
 - A full Timeout on testnet from a deployed backend.
 
-The automated tests run the backend in workerd with a fake TON HTTP API and a fake block time. They use no network (principle 5). The one exception is the full-stack test of `demo.md`. It runs the backend on the local machine against a sandbox chain that answers as toncenter, with the real clock. A fixed random seed makes its results repeat (principle 5).
+The automated tests run the backend in workerd with a fake TON HTTP API and a fake block time. They use no network (principle 5). The exceptions are the full-stack test and the smoke check of the local demo of `demo.md`. They run the backend on the local machine against a sandbox chain that answers as toncenter, with the real clock (see *Local run*). A fixed random seed makes their results repeat (principle 5).
 
 ## Acceptance criteria
 

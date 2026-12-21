@@ -23,21 +23,21 @@ related:
 This spec sets how the system splits the work between the contracts, the backend and later clients, and where the trust boundary is.
 
 ### Intent
-1. The contracts must decide every game result and every balance change. The backend decides only when a message is sent.
+1. The contracts must decide every game result and every balance change. The backend decides only when a message is sent. A prediction of the backend decides nothing and needs no change to a contract. The contract accepts an action only before the turn deadline. Only the contract removes a seat. The backend only sends the trigger. Only the backend computes a prediction. A client shows the prediction of the state message and computes no prediction of its own. So each browser of a table shows the same prediction.
 2. The maintainer must be one authenticated address that the operator controls. The backend uses it, and it pays the gas of each Timeout.
 3. When the backend stops, the game may pause. A pause must never change a balance or a game result. The README must state this risk under `## Known risks`.
-4. Clients (the backend and a later web page) must read the game state from the events and the getters of the contracts.
-5. *(proposed)* The backend must send a prediction to the browsers of the table when it sends a Timeout. It must also send one when it relays a Pass of the player on turn or a Leave of a seated player. The backend must not wait for the chain to confirm the message. This applies to each Timeout, not only to the second Timeout in a row.
-6. *(proposed)* A prediction must hold only values that the table copy of the backend gives before the draw: the round end, the timeout count, a seat removal, the pot check, the next player, a short-turn skip or removal, the blind charge and a turn of none. A prediction must never hold gate cards, a hit card, an outcome of a draw, a turn deadline or a new round id.
-7. *(proposed)* The backend must not predict a Join. A relayed Join makes no prediction of its own.
-8. *(proposed)* The backend must never predict a Shoot: no hit card, no outcome, no money change and no turn pass.
-9. *(proposed)* A prediction must use the same table rules as the contract, on the same input, and must give the same output. So a prediction differs from the chain only when its message fails, or when a different message changes the input first.
-10. *(proposed)* The backend must fold each relayed Leave and each relayed Join into the current prediction at once. So the predicted next player follows the seat order.
-11. *(proposed)* The backend must remove a prediction in three cases: the chain confirms its message, the message fails, or the confirmed state shows that the message cannot apply. Each state message must give each removed prediction with its outcome and the reason of a rollback. So each browser of the table reverts the same prediction for the same reason.
-12. *(proposed)* Predictions must apply only in testnet mode and in the local demo of `demo.md`. Simulated mode makes no prediction.
+4. Clients (the backend and a later web page) must read the game state from the events and the getters of the contracts. The backend must send a prediction only as a separate field of the state message, next to the confirmed table copy. The confirmed copy must never hold a predicted value.
+5. The backend must send a prediction to the browsers of the table when it sends a Timeout. It must also send one when it relays a Pass of the player on turn or a Leave of a seated player. The backend must not wait for the chain to confirm the message. This applies to each Timeout, not only to the second Timeout in a row.
+6. A prediction must hold only values that the table copy of the backend gives before the draw: the round end, the timeout count, a seat removal, the pot check, the next player, a short-turn skip or removal, the blind charge and a turn of none. A prediction must never hold gate cards, a hit card, an outcome of a draw, a turn deadline or a new round id.
+7. The backend must not predict a Join. A relayed Join makes no prediction of its own.
+8. The backend must never predict a Shoot: no hit card, no outcome, no money change and no turn pass.
+9. A prediction must use the same table rules as the contract, on the same input, and must give the same output. So a prediction differs from the chain only when its message fails, or when a different message changes the input first.
+10. The backend must fold each relayed Leave and each relayed Join into the current prediction at once. So the predicted next player follows the seat order.
+11. The backend must remove a prediction in three cases: the chain confirms its message, the message fails, or the confirmed state shows that the message cannot apply. Each state message must give each removed prediction with its outcome and the reason of a rollback. So each browser of the table reverts the same prediction for the same reason.
+12. Predictions must apply only in testnet mode and in the local demo of `demo.md`. Simulated mode makes no prediction.
 
 ### Mandated mechanism
-- **MM1.** *(proposed)* The backend computes each prediction with one implementation of the turn pass, the seat removal and the pot check. A differential test on the sandbox compares each prediction with the result of the contract, in the same way as `apps/web/src/chain/simulated/table-fold-differential.test.ts` — serves intent 9.
+- **MM1.** The backend computes each prediction with one implementation of the turn pass, the seat removal and the pot check. A differential test on the sandbox compares each prediction with the result of the contract, in the same way as `apps/web/src/chain/simulated/table-fold-differential.test.ts` — serves intent 9.
 
 ## Design
 

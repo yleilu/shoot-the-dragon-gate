@@ -334,30 +334,37 @@ export class TableObject extends DurableObject<Env> {
   // a table that can predict, the Timeout also becomes a predicted message of the player on turn, and
   // the browsers get a state message at once. Returns false when the send failed.
   private async sendTimeout(roundId: bigint, player: string | null): Promise<boolean> {
+    let sent: Awaited<ReturnType<WalletObject['sendTimeout']>>;
     try {
       // The value pays the gas that the chain charges now, so fee prices 60 s old or older get a read first.
       const value = minTon('Timeout', feePricesOfMessage(await this.feePrices.get(true)));
       // The generated type of a binding to a class of this Worker is `DurableObjectNamespace<undefined>`,
       // so the class type comes from this cast.
       const wallets = this.env.WALLET as unknown as DurableObjectNamespace<WalletObject>;
-      const sent = await wallets.getByName(WALLET_OBJECT_NAME).sendTimeout({ table: this.address, roundId, value });
+      sent = await wallets.getByName(WALLET_OBJECT_NAME).sendTimeout({ table: this.address, roundId, value });
       const recheckAt = sent.expiresAt + SEARCH_GRACE_MS;
       const searchAt = Math.min(sent.sentAt + SEARCH_INTERVAL_MS, recheckAt);
       await this.ctx.storage.put<StoredMarker | LastTimeout>({
         [MARKER_KEY]: { hash: sent.hash, roundId, seqno: sent.seqno, sentAt: sent.sentAt, recheckAt, searchAt },
         [LAST_TIMEOUT_KEY]: { roundId, sentAt: sent.sentAt, state: 'sent' }
       });
-      if (player !== null && (await this.reader.predictionBase()) !== null) {
-        await this.predictions.addTimeout({ hash: sent.hash, roundId, player, sentAt: sent.sentAt });
-      }
-      await this.pushState();
-
-      return true;
     } catch (error) {
       console.error('The Timeout of round %s to table %s failed: %o', roundId.toString(), this.address, error);
 
       return false;
     }
+
+    // The message is on its way: a fault of the prediction or of the push must not make a second Timeout.
+    try {
+      if (player !== null && (await this.reader.predictionBase()) !== null) {
+        await this.predictions.addTimeout({ hash: sent.hash, roundId, player, sentAt: sent.sentAt });
+      }
+      await this.pushState();
+    } catch (error) {
+      console.error('The prediction of the Timeout of round %s to table %s failed: %o', roundId.toString(), this.address, error);
+    }
+
+    return true;
   }
 
   // A read at an alarm. It also keeps one block lag sample (architecture.md, *Latency stats*).

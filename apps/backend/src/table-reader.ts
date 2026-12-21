@@ -114,7 +114,10 @@ export class TableReader {
     const tableStatus = await this.status();
 
     const [blockTime, feePrices] = await Promise.all([this.api.getBlockTime(), this.feePrices.get()]);
-    await this.storage.put(BLOCK_TIME_KEY, blockTime);
+    // Two reads at the same time can finish in the other order: an older block time never replaces a newer one.
+    if (blockTime > ((await this.storage.get<number>(BLOCK_TIME_KEY)) ?? 0)) {
+      await this.storage.put(BLOCK_TIME_KEY, blockTime);
+    }
 
     return this.stateOf(tableStatus, blockTime, feePrices);
   }

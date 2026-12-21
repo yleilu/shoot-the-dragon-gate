@@ -1,10 +1,10 @@
 // The first import: it sets `globalThis.window` before a TON library loads.
 import '../src/window';
-import { Outcome, SeatRemovedReason } from '@stdg/contracts-ts/src/gen/GameTable.gen';
+import { Join, Outcome, Pass, RoundEnded, RoundStarted, SeatAdded, SeatRemovedReason, UpkeepState } from '@stdg/contracts-ts/src/gen/GameTable.gen';
 import { abortAllDurableObjects, reset, runInDurableObject } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { PREDICTED_KEY, PredictionStore, REMOVED_KEY } from '../src/prediction-store';
-import { advanceBy, FAKE_START_MS, useFakeClock } from './fake-clock';
+import { advanceBy, advanceTo, FAKE_START_MS, useFakeClock } from './fake-clock';
 import { addTableTransaction, setTableGetters } from './fake-table';
 import { useFakeTonApi } from './fake-ton-api';
 import { expectNoDrawValues, turnPassEvents } from './prediction-fixtures';
@@ -16,6 +16,7 @@ import type { FakeTableState } from './fake-table';
 import type { FakeTonApi } from './fake-ton-api';
 import type { FailedTimeouts } from '../src/timeout-schedule';
 import type { PredictedEntry, RemovedEntry } from '../src/predictions';
+import type { Cell } from '@ton/core';
 import type { ClientSocket } from './sockets';
 import type { TimeoutFixtures } from './timeout-fixtures';
 
@@ -90,6 +91,7 @@ describe('Timeout predictions of the table object', () => {
 
   afterEach(() => {
     closeSockets();
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -198,6 +200,134 @@ describe('Timeout predictions of the table object', () => {
   test('architecture#11 a failed Timeout after 2 earlier failures rolls back as Timeout failing, because the count before the fold is 2', async () => {
     expect(await failedTimeoutWithCountBefore(2)).toMatchObject({ outcome: 'rolledBack', reason: 'timeoutFailing', exitCode: null });
     expect((await storedOf<FailedTimeouts>('failed'))?.count).toBe(3);
+  });
+
+  describe('the rollback of a predicted Timeout', () => {
+    const bodyOf = (cell: Cell): string => cell.toBoc().toString('base64');
+    const recheckAtOf = async (): Promise<number> => (await storedOf<{ recheckAt: number }>('marker'))?.recheckAt as number;
+    const removedOf = async (): Promise<RemovedEntry[]> => (await storedOf<RemovedEntry[]>(REMOVED_KEY)) ?? [];
+    const predictionOf = async (socket: ClientSocket): Promise<NonNullable<StateMessage['prediction']>> => {
+      const { prediction } = await stateWhere(socket, withPrediction);
+      expectNoDrawValues(prediction as NonNullable<typeof prediction>, '3');
+
+      return prediction as NonNullable<typeof prediction>;
+    };
+    // Bob is on the last seat and on turn: with Alice first, the predicted next player is Alice.
+    const bobOnTurn = (): FakeTableState => ({ ...baseState(0), turn: { player: BOB, gate1: 4, gate2: 9, deadlineS: DEADLINE_MS / 1000 } });
+
+    test('architecture#11 a Join that the chain applies before a predicted Timeout changes the next player and gives differs', async () => {
+      setTable(bobOnTurn());
+      const socket = await openTableSocket(TABLE);
+      await fixtures.fireDeadline();
+      expect((await predictionOf(socket)).table.turn?.player).toBe(alice);
+      const bobBase = bobOnTurn();
+      setTable({
+        ...bobBase,
+        seats: [...bobBase.seats, { seatKey: 3, player: CAROL, timeoutCount: 0 }],
+        balances: [...bobBase.balances, [CAROL, 10n * BLIND]],
+        roundId: 4n,
+        turn: { player: CAROL, gate1: 4, gate2: 9, deadlineS: NEXT_DEADLINE_MS / 1000 }
+      });
+      fake.transactions.push({
+        account: TABLE_RAW,
+        hash: 'join-carol',
+        lt: takeLt(),
+        nowMs: 0,
+        inMessageHash: 'join-carol-message',
+        inMessage: { source: CAROL.toRawString(), body: bodyOf(Join.toCell(Join.create())) },
+        events: [bodyOf(SeatAdded.toCell(SeatAdded.create({ seatKey: 3n, player: CAROL })))]
+      });
+      fixtures.applyTimeout(0, { events: turnPassEvents({ roundId: 3n, player: BOB, outcome: Outcome.Timeout, next: CAROL, nextDeadlineS: NEXT_DEADLINE_MS / 1000 }) });
+      await advanceBy(SEARCH_INTERVAL_MS, stubs());
+
+      expect((await stateWhere(socket, withRemoved)).removedPredictions.at(-1)).toMatchObject({ outcome: 'rolledBack', reason: 'differs' });
+    });
+
+    test('architecture#11 a predicted Timeout that fails with exit code 1100 gives exitCode 1100', async () => {
+      const socket = await openTableSocket(TABLE);
+      await fixtures.fireDeadline();
+      await predictionOf(socket);
+      fixtures.applyTimeout(0, { exitCode: FAILED_EXIT_CODE });
+      await advanceBy(SEARCH_INTERVAL_MS, stubs());
+
+      expect((await stateWhere(socket, withRemoved)).removedPredictions.at(-1)).toMatchObject({ outcome: 'rolledBack', reason: 'exitCode', exitCode: FAILED_EXIT_CODE });
+    });
+
+    test('architecture#11 a Shoot before a predicted Timeout changes the round with no RoundEnded of the Timeout and gives roundChanged', async () => {
+      const socket = await openTableSocket(TABLE);
+      await fixtures.fireDeadline();
+      await predictionOf(socket);
+      setTable({ ...baseState(0), roundId: 4n, turn: { player: BOB, gate1: 4, gate2: 9, deadlineS: NEXT_DEADLINE_MS / 1000 } });
+      const ended = RoundEnded.create({ roundId: 3n, player: ALICE, outcome: Outcome.Win, hitCard: null, choice: null, bet: 0n, amount: 0n });
+      const started = RoundStarted.create({ roundId: 4n, player: BOB, gate1: 3n, gate2: 11n });
+      const upkeep = UpkeepState.create({ roundId: 4n, playerOnTurn: BOB, turnDeadline: BigInt(NEXT_DEADLINE_MS / 1000) });
+      fake.transactions.push({
+        account: TABLE_RAW,
+        hash: 'shoot-alice',
+        lt: takeLt(),
+        nowMs: 0,
+        inMessageHash: 'shoot-alice-message',
+        inMessage: { source: ALICE.toRawString(), body: bodyOf(Pass.toCell(Pass.create())) },
+        events: [RoundEnded.toCell(ended), RoundStarted.toCell(started), UpkeepState.toCell(upkeep)].map(bodyOf)
+      });
+      await advanceBy(SEARCH_INTERVAL_MS, stubs());
+
+      expect((await stateWhere(socket, withRemoved)).removedPredictions.at(-1)).toMatchObject({ outcome: 'rolledBack', reason: 'roundChanged' });
+    });
+
+    test('architecture#11 a dropped Timeout signed again keeps the prediction with the hash of the new message and no removed prediction', async () => {
+      const socket = await openTableSocket(TABLE);
+      await fixtures.fireDeadline();
+      await predictionOf(socket);
+      await advanceTo(await recheckAtOf(), stubs());
+      await until(() => fake.sentBocs.length === 2);
+
+      expect(await storedOf<PredictedEntry[]>(PREDICTED_KEY)).toEqual([expect.objectContaining({ kind: 'timeout', hash: 'fake-hash-2', roundId: 3n })]);
+      expect(await removedOf()).toEqual([]);
+      expect((await stateWhere(socket, withPrediction)).removedPredictions).toEqual([]);
+    });
+
+    test('architecture#11 the third failed Timeout of one round id gives timeoutFailing', async () => {
+      const socket = await openTableSocket(TABLE);
+      await fixtures.failThreeTimeouts();
+      await stateWhere(socket, withRemoved);
+
+      expect((await removedOf()).map(({ reason }) => reason)).toEqual(['exitCode', 'exitCode', 'timeoutFailing']);
+    });
+
+    test('architecture#11 two browsers of one table get the same removed prediction', async () => {
+      const [first, second] = [await openTableSocket(TABLE), await openTableSocket(TABLE)] as [ClientSocket, ClientSocket];
+      await fixtures.fireDeadline();
+      await predictionOf(first);
+      fixtures.applyTimeout(0, { exitCode: FAILED_EXIT_CODE });
+      await advanceBy(SEARCH_INTERVAL_MS, stubs());
+      const [stateFirst, stateSecond] = [await stateWhere(first, withRemoved), await stateWhere(second, withRemoved)];
+
+      expect(stateFirst.removedPredictions).toHaveLength(1);
+      expect(stateSecond.removedPredictions).toEqual(stateFirst.removedPredictions);
+    });
+  });
+
+  test('architecture#1 a failure of the prediction step after the send keeps the marker, adds no retry and sends no second Timeout', async () => {
+    const failing = vi.spyOn(PredictionStore.prototype, 'addTimeout').mockRejectedValue(new Error('storage fault'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await openTableSocket(TABLE);
+    await fixtures.fireDeadline();
+    await advanceBy(SEARCH_INTERVAL_MS, stubs());
+
+    expect(failing).toHaveBeenCalled();
+    expect(fake.sentBocs).toHaveLength(1);
+    expect(await storedOf('marker')).toMatchObject({ hash: 'fake-hash-1', roundId: 3n });
+    expect(await storedOf('retry')).toBeUndefined();
+  });
+
+  test('architecture#4 a read that sees an older block time keeps the stored block time', async () => {
+    fake.blockTimeMs = FAKE_START_MS + 20_000;
+    await tableStub().wake(null);
+    fake.blockTimeMs = FAKE_START_MS + 10_000;
+    await tableStub().wake(null);
+
+    expect(await storedOf<number>('blockTime')).toBe(FAKE_START_MS + 20_000);
   });
 
   describe('the prediction store', () => {

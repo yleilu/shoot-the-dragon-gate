@@ -188,10 +188,28 @@ export const foldEvents = (view: TableView, events: readonly TableEvent[], names
  * @param names - The player names by raw address.
  */
 export const foldEventGroups = (view: TableView, groups: readonly (readonly TableEvent[])[], names: PlayerNames): TableView =>
-  groups.reduce<Fold>(
-    (outer, events) => events.reduce<Fold>((fold, event) => foldEvent(fold, event, events, names), outer),
-    { view, gates: new Map(), pot: view.pot },
-  ).view;
+  foldEachGroup(view, groups, names).at(-1) ?? view;
+
+/**
+ * Folds the events of several messages, in order, as `foldEventGroups` does. Gives the view after
+ * each message, so that a caller can tell which message made each history entry.
+ *
+ * @param view - The table view before the first message.
+ * @param groups - The events of each message, in order.
+ * @param names - The player names by raw address.
+ */
+export const foldEachGroup = (
+  view: TableView,
+  groups: readonly (readonly TableEvent[])[],
+  names: PlayerNames,
+): readonly TableView[] =>
+  groups
+    .reduce<readonly Fold[]>((folds, events) => {
+      const outer = folds.at(-1) ?? { view, gates: new Map(), pot: view.pot };
+
+      return [...folds, events.reduce<Fold>((fold, event) => foldEvent(fold, event, events, names), outer)];
+    }, [])
+    .map((fold) => fold.view);
 
 /** The config of a table, or `null` when `get_version()` gives 0.0.0: the table is not ready (`demo.md` *Table not ready*). */
 const readConfig = async (table: SandboxContract<TestGameTable>): Promise<TableConfigView | null> => {

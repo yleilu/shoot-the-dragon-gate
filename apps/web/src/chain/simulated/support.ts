@@ -5,6 +5,8 @@ import { feePricesOf } from '@stdg/contracts-ts';
 import type { FeePrices } from '@stdg/contracts-ts';
 import { UNIT } from '../../game/format';
 import type { Clock, Timer } from '../clock';
+import { createSerialRunner } from '../serial';
+import type { SerialRunner } from '../serial';
 import type { ChainSnapshot, OpenLogEntry, PlayerResult, PlayerView, TableParamsInput, TableView } from '../types';
 import { createSimulatedChain } from './chain';
 import type { SimulatedChain } from './chain';
@@ -53,6 +55,8 @@ export interface FakeClock extends Clock {
 export interface FakeTimer extends Timer {
   /** Runs each registered job one time. */
   readonly fire: () => void;
+  /** The interval of each registered `every` job, in milliseconds. */
+  readonly intervals: () => readonly number[];
 }
 
 /** A clock that moves only through `set` and `advance`. */
@@ -72,7 +76,7 @@ export const createFakeClock = (startMs: number = START_MS): FakeClock => {
 
 /** A timer that runs its jobs only through `fire`. */
 export const createFakeTimer = (): FakeTimer => {
-  const jobs = new Set<() => void>();
+  const jobs = new Map<() => void, number>();
   const once = new Set<() => void>();
 
   return {
@@ -83,20 +87,21 @@ export const createFakeTimer = (): FakeTimer => {
         once.delete(run);
       };
     },
-    every: (_ms, run) => {
-      jobs.add(run);
+    every: (ms, run) => {
+      jobs.set(run, ms);
 
       return () => {
         jobs.delete(run);
       };
     },
     fire: () => {
-      jobs.forEach((run) => run());
+      [...jobs.keys()].forEach((run) => run());
       [...once].forEach((run) => {
         once.delete(run);
         run();
       });
     },
+    intervals: () => [...jobs.values()],
   };
 };
 
@@ -106,12 +111,16 @@ export interface TestChain {
   readonly world: SimulatedWorld;
   readonly clock: FakeClock;
   readonly timer: FakeTimer;
+  /** The serial runner of the chain. A test queues an empty job on it to wait for the queued jobs. */
+  readonly run: SerialRunner;
 }
 
 export interface TestChainOptions {
   readonly maintainerTon?: bigint;
   readonly playerTon?: Readonly<Partial<Record<string, bigint>>>;
   readonly testTableVersion?: string;
+  /** The block interval in milliseconds. The default is 0. */
+  readonly blockMs?: number;
 }
 
 /**
@@ -125,11 +134,13 @@ const TEST_RANDOM_SEED = Buffer.alloc(32, 1);
 export const startTestChain = async (options: TestChainOptions = {}): Promise<TestChain> => {
   const clock = createFakeClock();
   const timer = createFakeTimer();
-  const world = await startSimulated({ nowSeconds: Math.floor(START_MS / 1e3), ...options });
+  const run = createSerialRunner();
+  const { blockMs, ...worldOptions } = options;
+  const world = await startSimulated({ nowSeconds: Math.floor(START_MS / 1e3), ...worldOptions });
   world.blockchain.random = TEST_RANDOM_SEED;
-  const chain = await createSimulatedChain({ clock, timer, world });
+  const chain = await createSimulatedChain({ clock, timer, world, run, blockMs });
 
-  return { chain, world, clock, timer };
+  return { chain, world, clock, timer, run };
 };
 
 /** Sets the fake clock to `ms`, fires the timer and waits for the snapshot of that tick. */

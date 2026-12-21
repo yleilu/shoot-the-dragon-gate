@@ -1,5 +1,5 @@
 ---
-title: P5 — Predicted results of table game play
+title: P4 — Predicted results of table game play
 created: 2026-12-22T02:24:36+08:00
 tags:
   - prd
@@ -8,7 +8,7 @@ type: prd
 status: draft
 ---
 
-# P5 — Predicted results of table game play
+# P4 — Predicted results of table game play
 
 ## Purpose
 
@@ -53,8 +53,8 @@ Out of scope, by the scope of R8: Deposit, Withdraw, wallet balances, jetton tra
 - **R4.** When the chain confirms the Timeout, the console must remove the mark.
 - **R5.** When the Timeout fails, the console must revert the predicted state. An example is a Timeout that fails because the maintainer TON is too low.
 - **R6.** Until the chain confirms the Timeout, the console must send no Shoot and no Pass of the next player. The chain still has the old turn, so the table would refuse the message.
-- **R7.** P5 must change no contract. The contract stays the only authority. Only an action before the turn deadline succeeds. Only the contract removes a seat. The backend only sends the trigger.
-- **R8.** P5 must predict only the results that change the game state of a table. Wallet balances, Deposit, Withdraw, the lobby list, the open of a table and jetton transfers are out of scope.
+- **R7.** P4 must change no contract. The contract stays the only authority. Only an action before the turn deadline succeeds. Only the contract removes a seat. The backend only sends the trigger.
+- **R8.** P4 must predict only the results that change the game state of a table. Wallet balances, Deposit, Withdraw, the lobby list, the open of a table and jetton transfers are out of scope.
 - **R9.** The backend must predict each Timeout, not only the second Timeout in a row.
 - **R10.** A prediction must hold only values that the table copy of the backend gives before the draw (findings 2 and 3):
   - The round end and the timeout count.
@@ -84,7 +84,7 @@ Out of scope, by the scope of R8: Deposit, Withdraw, wallet balances, jetton tra
 - **R22.** Predictions apply in testnet mode and in the local demo of P2. Simulated mode makes no prediction, because the sandbox applies each message in the same step (finding 9).
 - **R23.** Automated tests must cover each case of R13, R14, R26 and R27, and the send blocks of R6, R11, R24 and R25. Each test runs with no human step (principle 8).
 - **R24.** After a predicted seat removal, the removed player must not send a Join to that table until the chain confirms the removal. Until the confirmed state shows that the seat is gone, the console keeps the Join of that player disabled. Its hint names the wait. When the removal reverts, the player keeps the seat, and Join does not apply.
-- **R25.** For each prediction of P5, the console must send no action whose chain check depends on a predicted change before the chain confirms that change. The console disables each such action, with a hint that names the wait. When the prediction reverts, the action follows the reverted state.
+- **R25.** For each prediction of P4, the console must send no action whose chain check depends on a predicted change before the chain confirms that change. The console disables each such action, with a hint that names the wait. When the prediction reverts, the action follows the reverted state.
 - **R26.** When the backend sends a predicted Timeout, the Timeout overlay must show "Timed out" with the mark of R3, and its button must work at once. After the click, the card shows the predicted turn of the next player (R11). Shoot and Pass of that turn stay disabled until confirmation (R25). On a rollback, the card returns to the confirmed state and shows the notice of R13.
 - **R27.** The round history must keep one entry for each prediction that the console rolls back, with the mark "rolled back". The entry must look different from an entry of a chain event.
 - **R28.** The backend prediction must use the same table rules as the contract, on the same input, and must give the same output. So a prediction differs from the chain only when the transaction fails, or when a different message changes the input first (finding 10).

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { fillSlots } from './error-texts';
-import { DISABLED_HINTS, ESTIMATED_TIME_HINT, SHORT_TURN_TIME_HINT, TIME_READOUT_HINT, hintOf } from './hints';
+import { DISABLED_HINTS, ESTIMATED_TIME_HINT, SEATED_WITHDRAW_HINT, SHORT_TURN_TIME_HINT, TIME_READOUT_HINT, hintOf } from './hints';
 
 describe('hintOf', () => {
   test('demo#8 the hint of a quick step shows the step, its amount and the max bet', () => {
@@ -42,7 +42,7 @@ describe('the estimated time hint', () => {
 describe('Move DGS hints', () => {
   test('demo#8 the Max hint and the seated Withdraw hint have the texts of demo.md', () => {
     expect(DISABLED_HINTS.maxUnread).toBe('The console did not read this balance yet. The first read enables Max.');
-    expect(DISABLED_HINTS.seatedWithdraw).toBe(
+    expect(SEATED_WITHDRAW_HINT).toBe(
       'A seated player cannot withdraw. Press Leave first. Press to see the table refuse it: 1500 SeatedWithdraw.',
     );
   });

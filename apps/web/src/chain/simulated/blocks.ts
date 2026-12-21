@@ -15,6 +15,8 @@ export interface BlockStep {
   readonly transactions: readonly BlockchainTransaction[];
   /** True when the trace of the send ends in this block. Its finality block is the next block. */
   readonly last: boolean;
+  /** True when the trace threw in this block. It has no result, so it gets no `onEnded`. */
+  readonly error: boolean;
 }
 
 /** True for the last transaction that a trace runs. Each later message of the trace drops (misuse case 42). */
@@ -159,7 +161,7 @@ export const createBlocks = (blockchain: Blockchain, blockMs: number): Blocks =>
       end(trace);
     }
 
-    return { sent: trace.sent, transactions: trace.transactions.slice(before), last: trace.due === 0 };
+    return { sent: trace.sent, transactions: trace.transactions.slice(before), last: trace.due === 0, error: trace.error !== null };
   };
 
   const runBlock = async (): Promise<readonly BlockStep[]> => {

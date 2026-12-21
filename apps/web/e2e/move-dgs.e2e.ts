@@ -157,3 +157,51 @@ test('demo#1 the 1203 fix button sets the short amount while the popover is open
 
   await expect(amount).toHaveValue('0.000000001');
 });
+
+test('demo#1 Escape closes the popover and the focus returns to the row button that opened it', async ({ page }) => {
+  await openTestTable(page);
+  const button = page.getByTestId('move-withdraw-Alice');
+
+  await button.focus();
+  await expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('move-deposit-Alice')).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape');
+  // The focus return of the popover runs in a timer of 0 ms, and the page has a fake clock.
+  await page.clock.runFor(1);
+
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('demo#1 the 1203 fix button opens the popover with the focus in the amount field', async ({ page }) => {
+  await openTestTable(page);
+  await deposit(page, 'Carol', '0.999999999');
+  await rowAction(page, 'Carol', 'Join');
+
+  await page.getByRole('button', { name: 'Deposit 0.000000001 DGS', exact: true }).click();
+
+  await expect(page.getByRole('dialog').getByRole('textbox')).toBeFocused();
+});
+
+test('demo#1 after a press outside the popover, the pressed field keeps the focus', async ({ page }) => {
+  await openTestTable(page);
+  await page.evaluate(() => {
+    const field = document.createElement('input');
+    field.id = 'outside-field';
+    document.body.append(field);
+  });
+
+  await page.getByTestId('move-deposit-Alice').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.locator('#outside-field').click();
+  // The focus return of the popover runs in a timer of 0 ms, and the page has a fake clock.
+  await page.clock.runFor(1);
+
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('#outside-field')).toBeFocused();
+});

@@ -188,11 +188,11 @@ export const createTableRegistry = (world: SimulatedWorld, blocks: Blocks = crea
 
   const foldBlock = (steps: readonly BlockStep[]): void => {
     endedInBlock = new Set();
-    const all = steps.flatMap(({ sent, transactions, last }) => {
+    const all = steps.flatMap(({ sent, transactions, last, error }) => {
       const own = waiting.get(sent);
       own?.transactions.push(...transactions);
 
-      return own === undefined ? [] : [{ own, transactions, last }];
+      return own === undefined ? [] : [{ own, transactions, last, error }];
     });
     const owned = all.flatMap(({ own, transactions, last }) => (own.table === null ? [] : [{ own, table: own.table, transactions, last }]));
     new Set(owned.map(({ table }) => table)).forEach((table) => {
@@ -212,12 +212,15 @@ export const createTableRegistry = (world: SimulatedWorld, blocks: Blocks = crea
         own.stepped = true;
       });
     });
-    all.filter(({ last }) => last).forEach(({ own }) => {
+    all.filter(({ last }) => last).forEach(({ own, error }) => {
       own.ended = true;
       if (own.table !== null) {
         endedInBlock.add(own.table);
       }
-      own.message.onEnded?.(loggedOf(resultOf(own.transactions)));
+      // A trace that threw has no result: `settled` rejects, and no `onEnded` reads a result that is not there.
+      if (!error) {
+        own.message.onEnded?.(loggedOf(resultOf(own.transactions)));
+      }
     });
   };
 

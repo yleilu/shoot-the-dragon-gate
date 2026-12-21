@@ -170,6 +170,8 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
               balance={balance}
               blind={table.config === null ? null : table.config.blind}
               seated={seat !== null}
+              consoleStale={consoleStale}
+              tableStale={tableStale}
               hint={hint}
               pending={{ Deposit: isPending('Deposit'), Withdraw: isPending('Withdraw') }}
               reaction={popoverReaction()}

@@ -671,6 +671,11 @@ test('demo#6 old console values are muted while the console channel is offline, 
   await expectStale(page.getByTestId('readout-balance'), false);
   await expectStale(page.getByTestId('table-balance-Alice'), false);
   await expectStale(page.getByTestId('pot-size'), false);
+  const popover = await openMoveDgs(page, 'Alice', 'Deposit');
+  await expectStale(popover.getByText('In wallet:').locator('..'), true);
+  await popover.getByRole('radio', { name: 'Withdraw' }).click();
+  await expectStale(popover.getByText('In table:').locator('..'), false);
+  await page.keyboard.press('Escape');
 
   await tick(page, 10);
 

@@ -4,6 +4,7 @@ import { Hint } from '@/components/Hint';
 import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
 import { MUTED_DASHED, SegmentedChoice } from '@/components/SegmentedChoice';
+import { StaleValue } from '@/components/StaleValue';
 import { WalletValue } from '@/components/WalletValue';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
@@ -33,6 +34,10 @@ interface MoveDgsPopoverProps {
   readonly blind: bigint | null;
   /** True for a seated player: the Withdraw stays enabled, with a muted look and a hint. */
   readonly seated: boolean;
+  /** True while the console channel is offline: the wallet balance shows muted (demo.md *Status bar*, Old values). */
+  readonly consoleStale: boolean;
+  /** True while the table channel is offline: the player balance shows muted. */
+  readonly tableStale: boolean;
   /** The hint of the two disabled row buttons (the table is not ready, the keys are unreadable), or `null`. */
   readonly hint: string | null;
   readonly pending: { readonly Deposit: boolean; readonly Withdraw: boolean };
@@ -58,7 +63,7 @@ const submitText = (direction: Direction, text: string): string => {
 };
 
 /** The content of the popover. It mounts at each open, so each open starts with the direction of the opener and an empty field. */
-const MoveForm = ({ dgs, balance, blind, seated, pending, reaction, preset, start, onSend, onRefuse }: FormProps): React.JSX.Element => {
+const MoveForm = ({ dgs, balance, blind, seated, consoleStale, tableStale, pending, reaction, preset, start, onSend, onRefuse }: FormProps): React.JSX.Element => {
   const inputId = useId();
   const { mode } = useAtomValue(snapshotAtom);
   const [direction, setDirection] = useState<Direction>(preset === null ? start : preset.direction);
@@ -121,14 +126,18 @@ const MoveForm = ({ dgs, balance, blind, seated, pending, reaction, preset, star
           },
         ]}
       />
-      <p className="font-mono text-[13px] text-muted-foreground">
-        {direction === 'Deposit' ? 'In wallet: ' : 'In table: '}
+      <p className="font-mono text-[13px]">
+        <span className="text-muted-foreground">{direction === 'Deposit' ? 'In wallet: ' : 'In table: '}</span>
         {direction === 'Deposit' ? (
-          <WalletValue text={unread ? '—' : formatDgs(shown)} reading={unread} stale={false} />
+          <StaleValue stale={consoleStale && !unread}>
+            <WalletValue text={unread ? '—' : formatDgs(shown)} reading={unread} stale={false} />
+            {unread ? '' : ' DGS'}
+          </StaleValue>
         ) : (
-          <span>{formatDgs(balance)}</span>
+          <StaleValue stale={tableStale}>
+            <span>{formatDgs(balance)}</span> DGS
+          </StaleValue>
         )}
-        {unread ? '' : ' DGS'}
       </p>
       <form
         className="flex flex-col gap-2.5"
@@ -170,6 +179,12 @@ const MoveForm = ({ dgs, balance, blind, seated, pending, reaction, preset, star
  */
 export const MoveDgsPopover = ({ name, hint, open, onOpenChange, ...form }: MoveDgsPopoverProps): React.JSX.Element => {
   const anchor = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  // The row button that opened the popover. `open` is `null` while the close runs, so the ref keeps it.
+  const opener = useRef<Direction>('Deposit');
+  if (open !== null) {
+    opener.current = open;
+  }
 
   return (
     <Popover open={open !== null} onOpenChange={(next) => (next ? undefined : onOpenChange(null))}>
@@ -184,6 +199,8 @@ export const MoveDgsPopover = ({ name, hint, open, onOpenChange, ...form }: Move
                 size="sm"
                 data-testid={`move-${direction.toLowerCase()}-${name}`}
                 data-state={open === direction ? 'open' : 'closed'}
+                aria-haspopup="dialog"
+                aria-expanded={open === direction}
                 aria-disabled={hint === null ? undefined : true}
                 className="px-2.5 data-[state=open]:bg-input/50"
                 onClick={() => onOpenChange(open === direction ? null : direction)}
@@ -195,9 +212,22 @@ export const MoveDgsPopover = ({ name, hint, open, onOpenChange, ...form }: Move
         </Hint>
       </PopoverAnchor>
       <PopoverContent
+        ref={content}
         align="end"
         aria-label="Move DGS"
         className="flex w-72 flex-col gap-2.5 rounded-lg"
+        onOpenAutoFocus={(event) => {
+          // A fix button (a preset) opens the popover with the amount ready: the field takes the focus, not the Deposit radio.
+          if (form.preset !== null) {
+            event.preventDefault();
+            content.current?.querySelector<HTMLInputElement>('input[inputmode="decimal"]')?.focus();
+          }
+        }}
+        onCloseAutoFocus={(event) => {
+          // The focus returns to the row button that opened the popover, also after Escape.
+          event.preventDefault();
+          anchor.current?.querySelector<HTMLElement>(`[data-testid="move-${opener.current.toLowerCase()}-${name}"]`)?.focus();
+        }}
         onInteractOutside={(event) => {
           // A press on the row buttons is not an outside press: the buttons open, switch or close the popover.
           if (event.target instanceof Node && anchor.current?.contains(event.target) === true) {

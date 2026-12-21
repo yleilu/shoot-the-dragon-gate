@@ -5,10 +5,12 @@ import { Hint } from '@/components/Hint';
 import { openedTableLabel } from '@/components/OpenLog';
 import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
+import { StaleValue } from '@/components/StaleValue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { checkAmountText } from '@/game/amount-text';
+import { isOffline } from '@/game/channel';
 import { formatClock, formatTon } from '@/game/format';
 import { hintOf } from '@/game/hints';
 import { amountReaction, openReaction, sendingReaction } from '@/game/reactions';
@@ -101,7 +103,7 @@ const openButtonHint = (pendingOpen: PendingOpen | null): string | null =>
  */
 export const OpenTableForm = (): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
-  const { players, pendingOpen, connecting } = useAtomValue(snapshotAtom);
+  const { players, pendingOpen, connecting, consoleChannel } = useAtomValue(snapshotAtom);
   const [opener, setOpener] = useState(() => (players.length === 0 ? '' : players[0].name));
   const [blindText, setBlindText] = useState(DEFAULT_BLIND);
   const [turnTime, setTurnTime] = useState(DEFAULT_TURN_TIME);
@@ -169,7 +171,10 @@ export const OpenTableForm = (): React.JSX.Element => {
             <SelectContent>
               {players.map(({ name, ton }) => (
                 <SelectItem key={name} value={name}>
-                  {name} <span className="font-mono text-muted-foreground">· {formatTon(ton, 2)} TON</span>
+                  {name}{' '}
+                  <StaleValue stale={isOffline(consoleChannel)}>
+                    <span className="font-mono text-muted-foreground">· {formatTon(ton, 2)} TON</span>
+                  </StaleValue>
                 </SelectItem>
               ))}
             </SelectContent>

@@ -131,8 +131,8 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
   const tableChannel = table === null ? undefined : tableChannels.get(table);
   // On a table page, the state Timeout failing of the table takes the place of each other state (demo.md *Maintainer status*).
   const failing = tableView === undefined ? null : tableView.timeoutFailing;
-  // The states ok and connecting are neutral. Each other state shows the mark ⚠.
   const consoleStale = isOffline(consoleChannel);
+  // The states ok and connecting are neutral. Each other state shows the mark ⚠.
   const warning = failing !== null || (state !== 'ok' && state !== 'connecting');
 
   return (

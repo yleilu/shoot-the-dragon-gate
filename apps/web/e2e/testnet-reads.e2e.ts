@@ -484,6 +484,9 @@ test('demo#6 old table values are muted while the table channel is offline, and 
   await backend.closeTable(TABLE_A, 1006);
 
   await expect(statusBar(page).getByTestId('table-channel')).toContainText('table offline');
+  // The pointer can have left the seat while the page re-rendered, so it enters again.
+  await page.getByTestId('ring-seat-Alice').hover();
+  await expect(page.getByTestId('ring-balance-Alice')).toBeVisible();
   for (const value of values()) {
     await expectStale(value, true);
   }
@@ -520,6 +523,7 @@ test('demo#6 old console values are muted while the console channel is offline, 
     page.getByTestId('wallet-dgs-Alice'),
     statusBar(page).getByTestId('maintainer-ton'),
     statusBar(page).getByTestId('maintainer-sent'),
+    page.getByRole('combobox', { name: 'Opener' }),
     ...[2, 3, 4, 5, 6, 7].map((column) => row.locator('td').nth(column)),
   ];
   for (const value of lobbyValues()) {
@@ -535,6 +539,10 @@ test('demo#6 old console values are muted while the console channel is offline, 
   await expectStale(statusBar(page).getByTestId('maintainer-state'), false);
   await gotoTable(page, TABLE_A);
   await expectStale(page.getByTestId('wallet-balance-Alice'), true);
+  backend.sendState(TABLE_A, aliceOnTurn(backend.addresses(), START_MS));
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+  await expectStale(page.getByTestId('readout-wallet'), true);
+  await expectStale(page.getByTestId('readout-balance'), false);
   await expectStale(page.getByTestId('table-balance-Alice'), false);
   await expectStale(page.getByTestId('pot-size'), false);
 
@@ -542,6 +550,7 @@ test('demo#6 old console values are muted while the console channel is offline, 
 
   await expect(statusBar(page).getByTestId('console-channel')).toHaveText('backend live');
   await expectStale(page.getByTestId('wallet-balance-Alice'), false);
+  await expectStale(page.getByTestId('readout-wallet'), false);
   await expectStale(statusBar(page).getByTestId('maintainer-ton'), false);
 });
 

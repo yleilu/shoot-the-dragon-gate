@@ -1,4 +1,4 @@
-import type { HistoryEntry, MaintainerStatus, RemovalEntry, RoundEntry, TurnView } from '../chain/types';
+import type { HistoryEntry, MaintainerStatus, Mode, RemovalEntry, RoundEntry, TurnView } from '../chain/types';
 
 /** The state of the Timeout overlay of the on-turn card (demo.md *On-turn card*, **Timeout overlay**). */
 export type OverlayState = 'none' | 'waiting' | 'stuck' | 'timedOut';
@@ -116,3 +116,27 @@ export const lagLine = (history: readonly HistoryEntry[], acked: number, roundId
 /** The text of the lag line: "Chain is at round <N>, <K> screens left". */
 export const lagText = ({ roundId, left }: LagLine): string =>
   `Chain is at round ${roundId}, ${left} ${left === 1 ? 'screen' : 'screens'} left`;
+
+/**
+ * The Timeout sentence of the Next step line (demo.md *Round area*, rule 2).
+ *
+ * @param mode - The mode of the console.
+ * @param maintainer - The maintainer status.
+ * @param timeoutFailing - The state Timeout failing of the table, or `null`.
+ */
+export const timeoutSentence = (
+  mode: Mode,
+  maintainer: MaintainerStatus,
+  timeoutFailing: { readonly exitCode: number } | null,
+): string => {
+  if (maintainer.state === 'too low') {
+    return mode === 'simulated'
+      ? 'The maintainer TON is too low. Press "Faucet +10 TON" in the status bar.'
+      : 'The maintainer TON is too low, so no Timeout comes. The backend operator must fund the maintainer wallet.';
+  }
+  if (mode === 'testnet' && timeoutFailing !== null) {
+    return `The Timeouts of this round fail with exit code ${timeoutFailing.exitCode}. Report it as a defect, with the code.`;
+  }
+
+  return 'Wait for the Timeout. The maintainer sends it.';
+};

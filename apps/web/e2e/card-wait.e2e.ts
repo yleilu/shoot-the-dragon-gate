@@ -29,7 +29,7 @@ test('demo#4 round#1 adjacent gates show one button and wait for the click', asy
   await expect(card.getByRole('button', { name: 'Pass' })).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Shoot' })).toHaveCount(0);
   await expect(page.getByTestId('bet-amount')).toHaveCount(0);
-  await expect(page.getByTestId('next-step')).toHaveText('Click "No move, next round" on the on-turn card');
+  await expect(page.getByTestId('next-step')).toContainText('Click "No move, next round" to go to it.');
   const sent = (await messageLog(page)).length;
 
   await card.getByRole('button', { name: 'No move, next round' }).click();
@@ -113,7 +113,7 @@ test('demo#2 the Timeout overlay covers the card with no button, then shows the 
   await expect(overlay).toContainText('Bob has timed out');
   await expect(overlay).toContainText('Next on turn: Alice');
   await expect(overlayButton(page)).toBeVisible();
-  await expect(page.getByTestId('next-step')).toHaveText('Click "Timed out, next round" on the on-turn card');
+  await expect(page.getByTestId('next-step')).toContainText('Click "Timed out, next round" to go to it.');
   const sent = (await messageLog(page)).length;
 
   await overlayButton(page).click();

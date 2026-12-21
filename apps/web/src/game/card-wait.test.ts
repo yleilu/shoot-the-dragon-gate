@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { MaintainerStatus, RemovalEntry, RoundEntry, SkipEntry, TurnView } from '../chain/types';
-import { lagLine, lagText, overlayNextPlayer, overlayState, pendingNotice, waitLabel } from './card-wait';
+import { lagLine, lagText, overlayNextPlayer, overlayState, pendingNotice, timeoutSentence, waitLabel } from './card-wait';
 
 const DEADLINE = 1000;
 
@@ -153,5 +153,32 @@ describe('demo#1 demo#7 the lag line', () => {
   test('demo#1 the lag text uses "screen" for 1 and "screens" for more', () => {
     expect(lagText({ roundId: 1024n, left: 1 })).toBe('Chain is at round 1024, 1 screen left');
     expect(lagText({ roundId: 7n, left: 2 })).toBe('Chain is at round 7, 2 screens left');
+  });
+});
+
+describe('timeoutSentence', () => {
+  const maintainer = (state: MaintainerStatus['state']): MaintainerStatus => ({ address: '0:aa', ton: 0n, timeoutsSent: 0, state });
+
+  test('simulated too low asks for the faucet', () => {
+    expect(timeoutSentence('simulated', maintainer('too low'), null)).toBe(
+      'The maintainer TON is too low. Press "Faucet +10 TON" in the status bar.',
+    );
+  });
+
+  test('testnet too low asks the backend operator', () => {
+    expect(timeoutSentence('testnet', maintainer('too low'), null)).toBe(
+      'The maintainer TON is too low, so no Timeout comes. The backend operator must fund the maintainer wallet.',
+    );
+  });
+
+  test('testnet Timeout failing names the exit code', () => {
+    expect(timeoutSentence('testnet', maintainer('ok'), { exitCode: 1100 })).toBe(
+      'The Timeouts of this round fail with exit code 1100. Report it as a defect, with the code.',
+    );
+  });
+
+  test('else the maintainer sends it', () => {
+    expect(timeoutSentence('testnet', maintainer('ok'), null)).toBe('Wait for the Timeout. The maintainer sends it.');
+    expect(timeoutSentence('simulated', maintainer('ok'), null)).toBe('Wait for the Timeout. The maintainer sends it.');
   });
 });

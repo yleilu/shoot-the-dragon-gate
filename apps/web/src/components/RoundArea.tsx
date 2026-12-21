@@ -1,6 +1,6 @@
 import type { ChainSnapshot, ReadyTableView, TableView } from '@/chain/types';
 import { CardFace } from '@/components/CardFace';
-import { NextStepLine } from '@/components/NextStepLine';
+import { NextStepLine, nextStepText } from '@/components/NextStepLine';
 import { PotPanel } from '@/components/PotPanel';
 import { RoundHistory } from '@/components/RoundHistory';
 import { SeatRing } from '@/components/SeatRing';
@@ -28,21 +28,35 @@ interface RoundAreaProps {
   readonly snapshot: ChainSnapshot;
   /** The label of the button that the on-turn card waits for, or `null`. */
   readonly waitLabel: string | null;
+  /** The number of waiting screens after the shown screen (`<K>` of the lag line). */
+  readonly screensAfter: number;
 }
 
 /**
  * The round area of a table page (demo.md *Round area*): the next step line, the cards, the pot,
  * the seat ring and the round history. It shows no turn deadline.
  */
-export const RoundArea = ({ table, snapshot, waitLabel }: RoundAreaProps): React.JSX.Element => {
+export const RoundArea = ({ table, snapshot, waitLabel, screensAfter }: RoundAreaProps): React.JSX.Element => {
   const { gate1, gate2, hitCard } = roundCards(table);
+  // WIP not final: docs/specs/demo.md Round area, tracked in P3 — the table channel and the names of the players of other browsers come in later tasks
+  const step = nextStepText({
+    table,
+    chainTime: snapshot.chainTime,
+    mode: snapshot.mode,
+    maintainer: snapshot.maintainer,
+    shownLabel: waitLabel,
+    screensAfter,
+    tableChannel: null,
+    names: new Map(snapshot.players.map(({ address, name }) => [address, name])),
+  });
+  // WIP end: docs/specs/demo.md Round area
 
   return (
     <section
       aria-label="Round area"
       className="flex min-w-[460px] flex-[3_1_0] flex-col gap-4 rounded-lg border bg-card px-6 py-5"
     >
-      <NextStepLine table={table} chainTime={snapshot.chainTime} maintainerState={snapshot.maintainer.state} waitLabel={waitLabel} />
+      <NextStepLine step={step} />
       <div className="flex items-baseline gap-3">
         <h2 className="text-base font-semibold">
           Round #<span className="font-mono">{table.roundId.toString()}</span>

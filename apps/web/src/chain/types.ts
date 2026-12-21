@@ -163,6 +163,14 @@ export interface LastTimeout {
   readonly state: 'sent' | 'confirmed';
 }
 
+/** The table channel of a table in testnet mode (demo.md *Terms*, **Table channel**). */
+export interface ChannelState {
+  /** True while the WebSocket of the table is open. */
+  readonly live: boolean;
+  /** The time of the last state message, in Unix seconds. `null` before the first message. */
+  readonly lastUpdate: number | null;
+}
+
 export interface TableView {
   readonly address: string;
   readonly isTestTable: boolean;

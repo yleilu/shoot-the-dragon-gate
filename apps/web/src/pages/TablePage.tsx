@@ -98,7 +98,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       </p>
     ) : (
       <div className="flex flex-wrap items-stretch gap-5">
-        <RoundArea table={ready} snapshot={snapshot} waitLabel={waitLabel(notice)} />
+        <RoundArea table={ready} snapshot={snapshot} waitLabel={waitLabel(notice)} screensAfter={lag?.left ?? 0} />
         <OnTurnCard
           table={table}
           snapshot={snapshot}

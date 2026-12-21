@@ -12,11 +12,12 @@ status: draft
 
 ## Purpose
 
-The test console of `docs/specs/demo.md` must handle each state of the page, and each state must follow good web interaction practice. This PRD holds the fixes from three inputs:
+The test console of `docs/specs/demo.md` must handle each state of the page, and each state must follow good web interaction practice. This PRD holds the fixes from four inputs:
 
 1. A design draft for the waiting screens of the on-turn card. A waiting screen is an adjacent-gates card, a "Timed out" overlay or a removal screen. While a waiting screen shows, the Next step line and the Timeout overlay read the turn on the chain. So the card of player A can show the expired turn of player B, and that overlay makes the button of player A inert.
 2. An audit of the console against an interaction checklist: 10 medium findings (M1 to M10) and 6 low findings (L1 to L6).
 3. A design review of the waiting-screen design and of the audit findings. It gave proposals for M1, M4, M5, M6, M9 and M10, and 6 new findings (F1 to F6).
+4. A run of the demo. It gave two changes: one control for Deposit and Withdraw in place of the two balance popovers, and fixed seat places on the seat ring (R33 to R35).
 
 The checklist uses these sources:
 
@@ -93,6 +94,12 @@ Each requirement ends with the test that checks it. A test file that does not ex
 - **R30.** In testnet mode, the status bar of each page shows the console channel item: "backend live" or "⚠ backend offline · last update <time>". While the console channel is offline, the table list, the wallet balances and the maintainer values show in the muted color. Test: `apps/web/e2e/testnet-reads.e2e.ts`, case "console channel drop and reconnect".
 - **R31.** In testnet mode, while the table channel is offline, each value from the state messages shows in the muted color, not only the countdowns. Rule 0 of the Next step line tells the tester that the turn, the balances and the Timeout state can be old. While a waiting screen shows, the line adds the rule 1 text after rule 0. Test: `apps/web/e2e/testnet-reads.e2e.ts`, case "table channel drop and reconnect".
 - **R32.** The Open a table form keeps its field values across a page change. Its result line names the values of the sent open. Test: `apps/web/e2e/lobby.e2e.ts`, case "form values after a page change".
+
+**Deposit, Withdraw and the seat ring**
+
+- **R33.** Each player row shows both balances as plain text in one cell: "Wallet <n> DGS → Table <n> DGS". The row has one control "Move DGS" in place of the two balance popovers. The control opens a popover with a direction toggle: Deposit (wallet to table) and Withdraw (table to wallet). The popover has the button Max and the presets "1 blind" and "5 blinds". After the press of the submit button, the popover shows a confirming state until the result. Test: `apps/web/e2e/move-dgs.e2e.ts`, case "popover parts", and `apps/web/e2e/table-page.e2e.ts`, case "a table page shows the player rows with each action and the status bar".
+- **R34.** For a seated player, the Withdraw of the Move DGS popover shows in the muted color with a hint, but the tester can still press it. The table then refuses it with `1500 SeatedWithdraw`, so the demo shows that the contract refuses it. Test: `apps/web/e2e/misuse-balance-popover.e2e.ts`, case 23. The control has no `aria-disabled`, its hint shows, and the reaction shows `1500 SeatedWithdraw`.
+- **R35.** The seat ring keeps a fixed place for each seat. It never rotates to put the player on turn at the top. Test: `apps/web/e2e/table-page.e2e.ts`, case "seat ring keeps its places". Over 3 turns, each seat keeps its place on the ring.
 
 ## Non-goals
 

@@ -64,6 +64,9 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **Maintainer status:** the address of the maintainer wallet, its TON balance, the number of Timeouts that it sent, its last Timeout, and its state: ok, low, too low, connecting, lost contact or Timeout failing (see *Maintainer status*).
 - **Player name:** the label that the console gives each player wallet. The page shows a player by this label.
 - **Wallet balance:** the DGS balance of the jetton wallet of a player wallet.
+- **Balance readout:** the text of a player row that shows the wallet balance and the player balance of that player (see *Page layout*).
+- **Move DGS popover:** the popover of a player row that sends a Deposit or a Withdraw (see *Move DGS popover*).
+- **Direction:** the choice of the Move DGS popover between Deposit (wallet to table) and Withdraw (table to wallet).
 - **On-turn card:** the card on a table page that follows the player on turn. It shows the readouts of that player and holds the bet controls, Pass and Shoot (see *On-turn card*).
 - **Max bet:** the largest bet that the bet limits of `gameplay/round.md` allow for the player on turn (see *On-turn card*).
 - **Shoe copy:** the copy of the shoe of a table that the console keeps from the events of the table (see *Shoe copy*).
@@ -179,7 +182,7 @@ The lobby page shows these areas:
 3. **Open log:** a list of each `OpenTable` request that the console sent, with its result.
 4. **Player wallets:** one row for each player wallet, with its TON balance and its DGS balance. In simulated mode, each row also has the faucet buttons (see *Test controls*).
 
-   In testnet mode, a balance that the console did not read yet shows "—" in Geist Mono, with the hint "Reading the wallet…". This rule applies to each place that shows a TON balance or a wallet balance: the player wallet rows, the wallet popover of a player row, the opener select of the Open a table form and the Wallet readout of the on-turn card. A dash is not a number, so the rule "each number shows one state" holds (*Visual style*).
+   In testnet mode, a balance that the console did not read yet shows "—" in Geist Mono, with the hint "Reading the wallet…". This rule applies to each place that shows a TON balance or a wallet balance: the player wallet rows, the balance readout of a player row, the Available line of the Move DGS popover, the opener select of the Open a table form and the Wallet readout of the on-turn card. A dash is not a number, so the rule "each number shows one state" holds (*Visual style*).
 5. **Status bar:** a bar that stays at the bottom of the page while the page scrolls. It shows the maintainer status (see *Maintainer status* and *Status bar*).
 
 The lobby checks each open (principle 1). The console decides no result.
@@ -194,8 +197,8 @@ The page of a table shows these areas:
 
 Each player row has these parts:
 
-- A balance popover for the jetton balance of the wallet. It holds the action Deposit: a jetton transfer from the wallet to the table (see `contracts/jetton.md`).
-- A balance popover for the player balance in the table. It holds the action Withdraw.
+- The balance readout: plain text in one cell, in the form "Wallet <n> DGS → Table <n> DGS". The first `<n>` is the wallet balance. The second `<n>` is the player balance in the table. The readout is not a button.
+- The control "Move DGS". It opens the Move DGS popover, which sends the actions Deposit and Withdraw. Deposit is a jetton transfer from the wallet to the table (see `contracts/jetton.md`). Withdraw moves DGS from the player balance back to the wallet.
 - The actions Join, Leave, Shoot and Pass.
 - The reaction to the last action of the row (see *Reactions*). For example, a Join from a player whose player balance is less than one blind shows `1203 JoinBelowBlind` with its why line and its fix line, and the seated players stay unchanged.
 - The skip mark, on the row of a seated player with a pending skip.
@@ -206,7 +209,7 @@ The table checks each action, also Deposit and Withdraw (principle 1). The conso
 **Unknown player.** In testnet mode, a seated player can have a key that is not in this browser, for example a key of a different browser. The console has no player name for that player.
 
 - Each place that names a player shows that player as the short address of *Status bar*, rule 3, with the full address in the hint. These places are the player rows, the seat ring, the header of the on-turn card, the Next step line and the round history.
-- The row of that player shows the short address, the player balance, the skip mark and the turn label. It has no balance popover action and no Join, Leave, Shoot or Pass, because the console cannot sign for that wallet.
+- The row of that player shows the short address, the player balance, the skip mark and the turn label. It has no "Move DGS" control and no Join, Leave, Shoot or Pass, because the console cannot sign for that wallet.
 - The on-turn card, the seat ring and the row read the player balance of that player from the state of the table, as for each other player.
 - When that player is on turn, the on-turn card disables Shoot and Pass. Each one has a hint (*Disabled controls*). The bet controls and the High or Low choice stay as the turn screen sets them.
 
@@ -232,6 +235,29 @@ The start view finds the mode in the same order as the console: the URL paramete
 When the simulated chain does not start, the page shows the same frame with the line "⚠ The simulated chain did not start. <name>: <message>.", with the name and the message of the error, and one button "Reload".
 
 **Table page before its first state.** In testnet mode, a table page shows "Reading table <address>…" with a spinner until the first state message of the table. `<address>` is the short address (*Status bar*, rule 3). The page shows that the chain has no table at the address only after the first lobby table list holds no such table. A table page never shows "not ready" for a table that it did not read. "not ready" means only a table of version 0.0.0 (*Table not ready*).
+
+### Move DGS popover
+
+Serves intents 1, 8 and 12.
+
+The control "Move DGS" of a player row opens a small popover below the control. The popover has these parts:
+
+1. **Direction toggle:** two options, "Deposit" (wallet → table) and "Withdraw" (table → wallet). Each open of the popover selects Deposit.
+2. **Available line:** "Available: <n> DGS". In Deposit, `<n>` is the wallet balance. In Withdraw, `<n>` is the player balance. A balance that the console did not read yet shows "—" (*Page layout*, area 4).
+3. **Amount field:** a DGS amount as text (*Reactions*, **Console refusals**, kind 1).
+4. **Quick amounts:** three buttons that fill the amount field. They send nothing.
+   - **Max:** the exact amount of the Available line, with all its decimals. While the Available line shows "—", Max is disabled (*Disabled controls*).
+   - **1 blind:** the blind of the table.
+   - **5 blinds:** 5 times the blind of the table.
+5. **Submit button:** its text follows the direction and the amount field, in the form "<direction> <amount> DGS". Examples are "Deposit 10 DGS" and "Withdraw 10 DGS". The field can hold no number (*Reactions*, **Console refusals**, kind 1, check 3). Then the text is "Deposit" or "Withdraw" with no amount. The button stays enabled, so each console refusal of the amount text stays reachable.
+6. **Confirming state:** from the press to the result, the submit button shows a spinner and the text "Confirming…" (*Reactions*, **Pending actions**). The direction toggle, the amount field and the quick amounts are disabled until the result too (*Disabled controls*).
+7. **Result:** the reaction of the action, below the amount field (*Reactions*). When the table accepts the action, the reaction shows "ok · Table <before> → <after> DGS". `<before>` is the player balance at the press. `<after>` is the player balance after the result.
+
+The popover never blocks an amount above the Available line. A quick amount can also fill such an amount. The contracts check each amount (*Visual style*). So each refusal of a Deposit or a Withdraw by a contract stays reachable (*Misuse cases*, cases 20 to 28).
+
+**Withdraw of a seated player.** For a seated player, the Withdraw option of the direction toggle and the submit button in Withdraw show in the muted color. Each one has the hint "A seated player cannot withdraw. Press Leave first." The hint shows when the pointer is on the control or when the control has the keyboard focus. These two controls are not disabled. A press of the option selects Withdraw. A press of the submit button sends the Withdraw, and the table refuses it with `1500 SeatedWithdraw` (misuse case 23). So the tester sees that the table checks the Withdraw (principle 1).
+
+**Fix button of `1203 JoinBelowBlind`.** In the result area of a player row, the reaction of `1203 JoinBelowBlind` has the button "Deposit <short> DGS" after its fix line. `<short>` is the value slot of the fix line. A press opens the Move DGS popover of that row in Deposit, with `<short>` in the amount field. The press sends nothing.
 
 ### Status bar
 
@@ -316,7 +342,10 @@ The round area of a table page has these parts:
 4. **Seat ring:** to the right of the pot, in a column with a fixed width:
    - The seat ring is a ring in the shape of a pill.
    - The ring shows only the seated players, in the seat order. It shows no empty seat and no join slot.
-   - The player on turn is at the top of the ring. The other seated players follow clockwise, in the seat order.
+   - The first player in the seat order is at the top of the ring. The other seated players follow clockwise, in the seat order, at equal spacing.
+   - Each seat keeps its place on the ring from turn to turn. The ring never rotates to put the player on turn at the top. Only a change of the seated players (a Join, a Leave or a seat removal) changes the places and the spacing.
+   - The ring marks the player on turn in its place: the avatar of that player has an outline ring, and the name of that player has the foreground color. The names of the other players have the muted color.
+   - The caption below the seat count is "seated · min <minPlayers>". It has no mark of a turn order. The ring has the accessible name "Seats in seat order".
    - When the pointer is on a player of the ring, the ring shows these values of the player:
      - The player name and the place in the seat order.
      - The player balance and the wallet balance.
@@ -699,7 +728,7 @@ Serves intents 8, 10 and 12.
 Each action that a control sends gets a visible result next to that control. No press is silent. A control that sends no message, for example the button of a waiting screen, shows its result as the change of the page that its section sets. For an action, the reaction shows these texts:
 
 1. While the message of the action waits for its result, the reaction shows "sending".
-2. When the contract accepts the action and the action changes the state of the table, the reaction shows "ok".
+2. When the contract accepts the action and the action changes the state of the table, the reaction shows "ok". For a Deposit or a Withdraw of the Move DGS popover, the change of the player balance follows "ok" (*Move DGS popover*, result).
 3. When the contract accepts the action and the action changes no balance, no seat and no turn, the reaction shows "ok · no change" and a why line.
 4. When a contract or the console refuses the action, the reaction shows three lines:
    - The code and its name, after the mark ⚠ (*Visual style*). For example: `⚠ 1203 JoinBelowBlind`.
@@ -715,7 +744,7 @@ The reaction shows in the area of the control that caused it:
 |---|---|
 | Join, Leave, Shoot and Pass of a player row | The result area of that row |
 | Pass and Shoot of the on-turn card | Below Pass and Shoot, while the card shows the turn screen of the round of the action. Else the result area of the row of the player of the action, with "(card)" after the action name, for example "Shoot (card) · sending". |
-| Deposit and Withdraw of a balance popover | In the popover, below the amount field. The result area of the row shows the same code and name. |
+| Deposit and Withdraw of the Move DGS popover | In the popover, below the amount field (*Move DGS popover*). The result area of the row shows the same code and name. |
 | The open button of the Open a table form | The result line of the form. The open log shows the same code and name. |
 | Send and Clear of the next cards control | The message result of the popover |
 
@@ -725,7 +754,7 @@ The reaction stays until the next action of the same row, popover or form. A rea
 
 **Screen reader.** Each reaction area is a polite live region (`aria-live="polite"`). A screen reader reads a new reaction with no move of the focus.
 
-**Pending actions.** Each control of the table above shows a spinner from the press to the result of its action: the chain result or a refusal. During that time, the control is disabled. Its hint shows while it is disabled (*Disabled controls*). The open button shows the spinner until the reply of the lobby to the open (*Open a table form*), or until `C8 OpenNoReply`. The open log shows each open that waits for its result as a row with a spinner. These rules apply in both modes.
+**Pending actions.** Each control of the table above shows a spinner from the press to the result of its action: the chain result or a refusal. During that time, the control is disabled. Its hint shows while it is disabled (*Disabled controls*). The submit button of the Move DGS popover also shows the text "Confirming…" during that time (*Move DGS popover*). The open button shows the spinner until the reply of the lobby to the open (*Open a table form*), or until `C8 OpenNoReply`. The open log shows each open that waits for its result as a row with a spinner. These rules apply in both modes.
 
 **Results of an accepted message in testnet mode.** In testnet mode, the relay accepts a message before the chain applies it. So the pending state of an action ends in one of three ways:
 
@@ -737,16 +766,16 @@ The reaction stays until the next action of the same row, popover or form. A rea
 
 **Reaction layout.** A reaction of any length never moves the other parts of its row or its form:
 
-- The result area of each player row has the same fixed place and the same fixed width in each row. Long text wraps inside the result area. So the parts of all player rows, for example the balance popovers and the actions, line up in columns.
+- The result area of each player row has the same fixed place and the same fixed width in each row. Long text wraps inside the result area. So the parts of all player rows, for example the balance readouts, the control "Move DGS" and the actions, line up in columns.
 - On a refusal, the result line of the Open a table form shows `TableOpenRefused`, the separator "·", the mark ⚠, the code and its name on one line, for example `TableOpenRefused · ⚠ 1005 BlindZero`. These parts never wrap apart. The why line and the fix line show below that line. The result line of `C8 OpenNoReply` has no `TableOpenRefused` and no separator, because the lobby sent no message.
 
 **Console refusals.** The console refuses an action before the send only for a value that no contract checks. So a console refusal never replaces a check of a contract (*Visual style*). The console has three kinds of console refusal:
 
-1. **Amount text.** The Deposit field, the Withdraw field and the blind field each hold a DGS amount as text. A text that no message can carry gets a console refusal. The console runs these checks in this order on the text with no space at its start or end:
+1. **Amount text.** The amount field of the Move DGS popover, in each direction, and the blind field each hold a DGS amount as text. A text that no message can carry gets a console refusal. The console runs these checks in this order on the text with no space at its start or end:
    1. A leading "-", then a number: `C2 NegativeAmount`.
    2. A number with more than 9 decimals: `C3 TooManyDecimals`.
    3. A text that is not a number: `C1 NotAnAmount`. A number is one or more digits, then optionally a point and one or more digits. So an empty text, "abc", "1,5", "1.2.3" and ".5" are not numbers.
-   4. In the Deposit field and the Withdraw field, an amount of 0: `C7 ZeroAmount`. No contract refuses an amount of 0, and the action would change no balance. The blind field skips this check, because the lobby refuses a blind of 0 with `1005 BlindZero`.
+   4. In the amount field of the Move DGS popover, an amount of 0: `C7 ZeroAmount`. No contract refuses an amount of 0, and the action would change no balance. The blind field skips this check, because the lobby refuses a blind of 0 with `1005 BlindZero`.
    5. An amount above the largest `coins` value of a message, 2^120 − 1 smallest units (1329227995784915872903807060.280344575 DGS): `C4 AmountTooLarge`.
 2. **Wallet TON.** Before each send from a player wallet, the chain connection reads the TON balance of that wallet. It compares the balance with the TON of the message plus the wallet fee reserve. The TON of the message is the TON that the console adds to it: the minimum TON of the message (see *Chain connection*), the TON of a deposit, or the open minimum. When the balance is less, the chain connection sends nothing and returns `C5 WalletTonLow`. The wallet could not pay for the message, so no contract sees it.
 3. **Stale screen.** A Shoot message and a Pass message hold no round id, so the table cannot tell which screen the tester saw. The on-turn card gives the chain connection the round id of its turn screen with each Shoot and each Pass. In the same send slot (*Chain time*, step 4), the chain connection compares that round id with the current round id of the table. When they differ, it sends nothing and returns `C6 StaleScreen`. In testnet mode, the chain connection uses the round id of the last state that it read. A Shoot or a Pass of the card can wait for its result. Then the chain connection also refuses each Shoot and each Pass of the card of the same table and the same round id with `C6 StaleScreen`. The relay accepts a message before the chain applies it, so the last read state can still show the old round. The Shoot and the Pass of a player row carry no round id, and the table checks them.
@@ -853,12 +882,16 @@ Each control that the page disables has a hint. The hint shows when the pointer 
 | A stepper button of the Open a table form | The stepper is at the end of its range | "`<label>` stops at `<value>`, one step outside the values that the lobby accepts. Press the other button of the stepper." |
 | The open button of the Open a table form | The last open waits for its result, and its expiry time has not passed (*Open a table form*) | "An open waits for the reply of the lobby. The reply enables the button. With no reply, the expiry of the open at `<expiry>` enables it." |
 | The open button of the Open a table form | Testnet mode, before the first console message | "Connecting to the backend. The first console message enables this control." |
-| Join, Leave, Shoot, Pass, Deposit and Withdraw of a table that is not ready | The version of the table is 0.0.0 (*Table not ready*) | "The table is not ready yet." |
-| Join, Leave, Shoot, Pass, Deposit and Withdraw, and Send and Clear of the next cards control | Its action is pending (*Reactions*, **Pending actions**) | "The action of this button waits for its result. The result enables the button." |
+| Join, Leave, Shoot, Pass and "Move DGS" of a table that is not ready | The version of the table is 0.0.0 (*Table not ready*) | "The table is not ready yet." |
+| Join, Leave, Shoot, Pass, and Send and Clear of the next cards control | Its action is pending (*Reactions*, **Pending actions**) | "The action of this button waits for its result. The result enables the button." |
+| The submit button, the direction toggle, the amount field and the quick amounts of the Move DGS popover | Its Deposit or its Withdraw is pending (*Move DGS popover*, confirming state) | "The action of this button waits for its result. The result enables the button." |
+| Max of the Move DGS popover | The Available line shows "—" (*Move DGS popover*) | "The console did not read this balance yet. The first read enables Max." |
 | Shoot and Pass of the on-turn card | Testnet mode, and the player on turn has no key in this browser (*Page layout*, **Unknown player**) | "This browser has no key for `<onTurn>`. The browser that holds the key can act for this player." |
-| Join, Leave, Shoot, Pass, Deposit and Withdraw, and the open button | Testnet mode, and the console cannot read the stored test keys | "The test keys in this browser are unreadable. Press "Clear keys" in the Test keys panel." |
+| Join, Leave, Shoot, Pass, "Move DGS" and the open button | Testnet mode, and the console cannot read the stored test keys | "The test keys in this browser are unreadable. Press "Clear keys" in the Test keys panel." |
 
 In testnet mode, `<expiry>` of an open with no lobby transaction is the expiry time of its message plus 10 s (*Open a table form*).
+
+The Withdraw option and the submit button in Withdraw of a seated player are not disabled controls. They show in the muted color with a hint, and a press sends the Withdraw (*Move DGS popover*, **Withdraw of a seated player**).
 
 ### Misuse cases
 
@@ -887,15 +920,15 @@ Each row is one misuse case of a person at the console. "Refused" names the code
 | 17 | On-turn card | A press of the button of a waiting screen after the chain moved on | Allowed: the button sends no message. Before the click, the card shows only the waiting screen, with no overlay of a different turn, and its button is enabled. The card then shows the next screen, and the lag line shows the screens that are left (*On-turn card*). |
 | 18 | On-turn card | A press of a bet control or of High or Low during the deadline lock | Nothing changes. The control is disabled, and its hint shows (*Disabled controls*). |
 | 19 | On-turn card | A press of a quick step whose amount is above the max bet | Nothing changes. The step is disabled, and its hint shows. |
-| 20 | Deposit | An amount above the wallet balance | Refused: `47 BalanceError`. No balance changes. |
-| 21 | Deposit | An amount of 0 | Refused: `C7 ZeroAmount`. |
-| 22 | Withdraw | An amount above the player balance, from a player with no seat | Refused: `1501 AboveBalance`. |
-| 23 | Withdraw | Any amount from a seated player, also an amount above the player balance | Refused: `1500 SeatedWithdraw`. The table runs this check first. |
-| 24 | Withdraw | An amount of 0 from a player with no seat | Refused: `C7 ZeroAmount`. |
-| 25 | Deposit, Withdraw, blind field | A number with a leading "-", for example "-5" | Refused: `C2 NegativeAmount`. |
-| 26 | Deposit, Withdraw, blind field | A text that is not a number: an empty text, "abc", "1,5", "1.2.3" or ".5" | Refused: `C1 NotAnAmount`. |
-| 27 | Deposit, Withdraw, blind field | A number with more than 9 decimals, for example "0.0000000001" | Refused: `C3 TooManyDecimals`, with `<decimals>` 10. |
-| 28 | Deposit, Withdraw, blind field | An amount above the largest `coins` value, for example "2000000000000000000000000000" | Refused: `C4 AmountTooLarge`. |
+| 20 | Move DGS, Deposit | An amount above the wallet balance, typed or filled with a quick amount | Refused: `47 BalanceError`. No balance changes. |
+| 21 | Move DGS, Deposit | An amount of 0 | Refused: `C7 ZeroAmount`. |
+| 22 | Move DGS, Withdraw | An amount above the player balance, from a player with no seat | Refused: `1501 AboveBalance`. |
+| 23 | Move DGS, Withdraw | A press of the muted Withdraw option and the muted submit button of a seated player, with any amount, also an amount above the player balance | Before the press, both controls show the hint "A seated player cannot withdraw. Press Leave first." The press sends the Withdraw. Refused: `1500 SeatedWithdraw`. The table runs this check first. |
+| 24 | Move DGS, Withdraw | An amount of 0 from a player with no seat | Refused: `C7 ZeroAmount`. |
+| 25 | Move DGS amount field in each direction, blind field | A number with a leading "-", for example "-5" | Refused: `C2 NegativeAmount`. |
+| 26 | Move DGS amount field in each direction, blind field | A text that is not a number: an empty text, "abc", "1,5", "1.2.3" or ".5" | Refused: `C1 NotAnAmount`. |
+| 27 | Move DGS amount field in each direction, blind field | A number with more than 9 decimals, for example "0.0000000001" | Refused: `C3 TooManyDecimals`, with `<decimals>` 10. |
+| 28 | Move DGS amount field in each direction, blind field | An amount above the largest `coins` value, for example "2000000000000000000000000000" | Refused: `C4 AmountTooLarge`. |
 | 29 | Each action of a player wallet | An action from a player wallet whose TON balance is less than the TON of the message plus the wallet fee reserve | Refused: `C5 WalletTonLow`. |
 | 30 | Open a table form | Deck count 0, or deck count 16 | Refused: `1000 DeckCount`. |
 | 31 | Open a table form | Min players 1 | Refused: `1001 MinPlayers`. |
@@ -926,7 +959,7 @@ A game on TON testnet needs testnet TON and a deployed backend. The operator mus
 
 ## Acceptance criteria
 
-- [ ] One page of the console shows at least two player rows and the status bar. Each row has Join, Leave, Shoot and Pass, and its balance popovers have Deposit and Withdraw. (intent 1)
+- [ ] One page of the console shows at least two player rows and the status bar. Each row has the balance readout "Wallet <n> DGS → Table <n> DGS" as plain text, Join, Leave, Shoot, Pass and the control "Move DGS". The Move DGS popover has the direction toggle with Deposit and Withdraw. (intent 1)
 - [ ] In each mode, the page has no control that sends a Timeout or another message of the maintainer. A search of the page components of `apps/web` finds no build of a Timeout message. The search finds it only in the simulated maintainer of the chain connection. (intent 1)
 - [ ] `apps/web/package.json` declares Vite, React, TypeScript, Tailwind CSS 4 and Jotai. `apps/web/components.json` exists for shadcn/ui. `bun install` and the build of `apps/web` succeed at the root. (MM1)
 - [ ] With the network blocked, the console in simulated mode plays a full game: two players deposit, join, shoot and pass, and one player leaves and withdraws. (intent 2)
@@ -1003,8 +1036,8 @@ A game on TON testnet needs testnet TON and a deployed backend. The operator mus
 - [ ] A misuse test with a fake browser clock covers cases 15 and 18. The start funding of the maintainer wallet is below the Timeout reserve, so that no Timeout comes. In the last 2 s before the turn deadline, the bet controls and the High or Low choice are disabled, and their hint shows. After the turn deadline and before the Timeout, a press of Shoot and a press of Pass each show `1302 TurnExpired`, with the turn deadline and the chain time in the why line. (intent 8)
 - [ ] A misuse test covers case 16. The test presses Shoot of the on-turn card and then Pass, with no wait. The chain connection records one Shoot and no Pass. The round history shows the round of the Shoot. The reaction of the Pass shows `C6 StaleScreen`, not "ok" of the Shoot, in the place that *Reactions* sets for the shown screen. Its why line holds the round id of the old screen and the current round id. A second run in testnet mode with a fake backend does the same steps, and the fake backend receives one signed BOC. (intents 8 and 10)
 - [ ] A misuse test covers case 17. It leaves an adjacent-gates card with no click until the Timeout of the next turn succeeds. Before the click, no Timeout overlay covers the adjacent-gates card, and its button is enabled. A click of "No move, next round" sends no message, and the card shows the "Timed out" overlay of that turn. (intents 8 and 10)
-- [ ] A misuse test of the balance popovers covers cases 20 to 24. For case 20, the why line shows the wallet balance and the amount. For cases 21 and 24, the reaction shows `C7 ZeroAmount`, the chain connection records no message, and each balance stays unchanged. For case 23, the test uses an amount above the player balance, and the reaction shows `1500 SeatedWithdraw`. (intent 8)
-- [ ] A misuse test covers cases 25 to 28 in the Deposit field, the Withdraw field and the blind field. For each text of the cases, the reaction shows the code of the case and the text in the why line. The chain connection records no message. (intent 8)
+- [ ] A misuse test of the Move DGS popover covers cases 20 to 24. For case 20, the why line shows the wallet balance and the amount. Case 20 runs once with a typed amount and once with an amount from a quick amount. For cases 21 and 24, the reaction shows `C7 ZeroAmount`, the chain connection records no message, and each balance stays unchanged. For case 23, the player is seated. The Withdraw option and the submit button in Withdraw show in the muted color, and they have no `aria-disabled`. Each one shows the hint "A seated player cannot withdraw. Press Leave first." on the pointer and on the keyboard focus. The test presses the submit button with an amount above the player balance. The chain connection records one Withdraw message, and the reaction shows `1500 SeatedWithdraw`. (intent 8)
+- [ ] A misuse test covers cases 25 to 28 in the amount field of the Move DGS popover, in each direction, and in the blind field. For each text of the cases, the reaction shows the code of the case and the text in the why line. The chain connection records no message. (intent 8)
 - [ ] A misuse test covers case 29. It sets the start funding of one player wallet to 0.05 TON. A press of Join on the row of that player shows `C5 WalletTonLow`, with 0.05 TON and the TON that a Join needs in the why line. After one press of "+10 TON" for that player and a deposit of one blind, a press of Join seats the player. (intent 8)
 - [ ] A misuse test of the Open a table form covers cases 30 to 37. For each refused case, the result line of the form shows the reaction with the values of the form, and the open log shows the same code and name. The table list gets no new entry. For case 35, the turn time select offers only 5 s, 15 s, 30 s and 60 s. For case 37, each stepper button at the end of its range is disabled, and its hint shows. (intent 8)
 - [ ] A misuse test of the next cards control covers cases 38 to 40. For case 39, the test table has 1 deck, and the rounds draw each card of rank 6 before the test presses Send with a rank 6. The message result shows `1702 NotInShoe` with the rank 6. (intent 8)
@@ -1014,7 +1047,7 @@ A game on TON testnet needs testnet TON and a deployed backend. The operator mus
 - [ ] A bun test reads the codes of the table of *Error texts* from this spec and the codes that the misuse tests check. It fails when a code of the table has no misuse test that shows it. (intent 8)
 - [ ] A full-stack test runs three parts on the local machine: the console in testnet mode, the backend of `apps/backend`, and the contracts of the Acton build on a `@ton/sandbox` chain. An adapter in front of the sandbox chain answers as toncenter. The test opens a table through the Open a table form, seats players and plays rounds. Then it lets one turn expire. The status bar shows the last Timeout as "sent" and then as "confirmed", and the turn moves to the next player. CI runs this test. The sandbox chain uses a fixed random seed, so the results repeat (principle 5). The test can use the real clock. (intent 3)
 - [ ] The same full-stack test checks that the round history of the table page shows an entry for each round that it plays, and that one action that the table refuses shows the reaction of its exit code in place of "ok". (intents 3, 7 and 8)
-- [ ] A CI smoke check runs `bun run demo:local` after `bun install`, in a checkout with no output of the Acton build. The command runs `acton build`. The check reads the printed URL, opens it, and presses Deposit for one player. The row shows "ok". Then the check sends SIGINT. The command exits, and no process listens on the ports of the three parts. (intent 9)
+- [ ] A CI smoke check runs `bun run demo:local` after `bun install`, in a checkout with no output of the Acton build. The command runs `acton build`. The check reads the printed URL, opens it, and sends a Deposit for one player with the Move DGS popover. The reaction shows "ok". Then the check sends SIGINT. The command exits, and no process listens on the ports of the three parts. (intent 9)
 - [ ] In the local demo, on a new browser profile, the lobby page shows a TON balance above 0 for each of the 5 player wallets. It shows a DGS balance above 0 for each of them too. After a clear of the keys, the wallet addresses are the addresses of the fixed test keys again. The status bar names the chain "local sandbox". (intent 9)
 - [ ] The full-stack test and the local demo run at the same time on one machine, and both start. (intent 9)
 - [ ] A search of the console build for TON testnet finds no fixed test key. (intent 9)
@@ -1022,7 +1055,7 @@ A game on TON testnet needs testnet TON and a deployed backend. The operator mus
 - [ ] An automated browser test in testnet mode with a fake backend covers each row of the testnet codes of *Error texts*. The fake relay refuses a Join with a reason: the row shows `R1 RelayRefused` with that reason in the why line. The fake backend does not answer the relay: the row shows `R2 BackendUnreachable`. The hello message of the table WebSocket gives a backend version with a different MAJOR.MINOR: the row shows `-1 BackendVersionMismatch` with both versions in the why line. The chain connection records no message. Each reaction shows the code and its name, the why line and the fix line. (intent 8)
 - [ ] An automated browser test in testnet mode with a fake backend sends an open result `TableDeployBounced` with a null exit code. The result line of the form shows ⚠ `TableDeployBounced` with no code and no `TableOpenRefused`, and the why line and the fix line of *Open a table form*. The open log shows `TableDeployBounced` with no code. (intent 8)
 - [ ] An automated browser test in testnet mode with a fake backend presses Join. The fake relay returns a hash. The next state message holds a refused transaction with that hash and the exit code 1203. The result area of the row shows the reaction of `1203 JoinBelowBlind` in place of "ok". (intent 8)
-- [ ] An automated browser test in testnet mode with a fake backend presses Deposit with an amount above the wallet balance. The fake relay returns a hash, and the next state message holds a refused transaction with that hash and the exit code 47. The balance popover shows `47 BalanceError` with its why line and its fix line, and no `R3 MessageExpired` follows. (intent 8)
+- [ ] An automated browser test in testnet mode with a fake backend sends a Deposit with the Move DGS popover, with an amount above the wallet balance. The fake relay returns a hash, and the next state message holds a refused transaction with that hash and the exit code 47. The Move DGS popover shows `47 BalanceError` with its why line and its fix line, and no `R3 MessageExpired` follows. (intent 8)
 - [ ] An automated browser test in testnet mode with a fake backend sends state messages whose recent events hold a round, a skip and a seat removal. The round history shows one entry for each of them. (intent 7)
 - [ ] An automated browser test in each mode presses Join. Until the result of the Join, the Join button shows a spinner, it is disabled, and its hint shows. After the result, the button is enabled. The test presses the open button. Until the reply of the lobby, the open button shows a spinner. The open log shows the open as a row with a spinner. (intent 8)
 - [ ] An automated browser test in testnet mode with a fake backend and a fake browser clock presses Join. The fake relay returns a hash. Until a state message holds an event with that hash, the Join button shows a spinner. Then the reaction shows "ok", and the button is enabled. The test presses Leave, and the fake backend sends no event and no refused transaction with its hash. 69 s after the signing, the Leave button still shows the spinner. 70 s after the signing, the reaction shows `R3 MessageExpired` with the expiry time in the why line, and the Leave button is enabled. (intent 8)
@@ -1049,7 +1082,7 @@ A game on TON testnet needs testnet TON and a deployed backend. The operator mus
 - [ ] An automated browser test in testnet mode with a fake backend and a fake browser clock sends an open that gets no lobby transaction. 10 s after the expiry time of its message, the result line of the form shows `R3 MessageExpired`, and the open button is enabled. (intent 12)
 - [ ] A test of the chain connection of testnet mode with a fake relay that never answers sends a Join. After 10 s, the Join returns `R2 BackendUnreachable`. A send of a different player that waits behind it then goes to the relay. (intent 12)
 - [ ] An automated browser test in testnet mode with a fake backend closes the table channel. The status bar shows "⚠ table offline · last update <time>", the Next step line shows the drop, and each countdown shows "≤ <s> s left". Pass and Shoot stay enabled. The readouts of the on-turn card, the row balances and the Timeout values of the status bar show in the muted color. A second run closes the channel while an adjacent-gates card waits: the Next step line shows the drop text, then the rule 1 text with "≤ <s> s left". After the next state message, the status bar shows "table live", the muted color goes, and the Next step line shows its earlier rule. (intent 12)
-- [ ] An automated browser test in testnet mode with a fake backend holds back the first console message and the first state message. The lobby heading shows "reading the chain…", each wallet balance shows "—", and the State column of each table entry shows "reading…", not "not ready". The wallet popover of a player row, the opener select of the Open a table form and the Wallet readout of the on-turn card show "—" too. A table page opened by its URL shows "Reading table <address>…", not "not ready" and not that the chain has no table. After a console message with an empty table list, the lobby shows "No table on the chain. Open one with the form below.". (intent 12)
+- [ ] An automated browser test in testnet mode with a fake backend holds back the first console message and the first state message. The lobby heading shows "reading the chain…", each wallet balance shows "—", and the State column of each table entry shows "reading…", not "not ready". The balance readout of a player row, the Available line of the Move DGS popover in Deposit, the opener select of the Open a table form and the Wallet readout of the on-turn card show "—" too. A table page opened by its URL shows "Reading table <address>…", not "not ready" and not that the chain has no table. After a console message with an empty table list, the lobby shows "No table on the chain. Open one with the form below.". (intent 12)
 - [ ] An automated browser test loads the page with the script blocked and finds the start view text. A second test makes the start of the simulated chain fail through the test handle. The page shows "⚠ The simulated chain did not start." with the error name and the button "Reload". (intent 12)
 - [ ] An automated browser test in testnet mode with a fake backend covers misuse cases 43 and 45. One click on "Clear keys" leaves the 5 keys in `localStorage`, shows the confirmation and moves the focus to "Cancel". Esc shows the normal row. "Clear the keys" removes the keys. With unreadable stored keys, the open button is disabled, and its hint shows. (intents 1 and 8)
 - [ ] An automated browser test reads the accessibility tree of a table page. Each reaction area and the Next step line have `aria-live="polite"`. Each turn countdown value has `role="timer"`. (intent 12)
@@ -1060,3 +1093,6 @@ A game on TON testnet needs testnet TON and a deployed backend. The operator mus
 - [ ] A test of the chain connection of testnet mode has a pending card Shoot of round 5 at table A. A card Pass of round 5 at table B goes to the relay. A second card Pass of round 5 at table A gets `C6 StaleScreen`. (intent 10)
 - [ ] An automated browser test in testnet mode with a fake backend closes the console channel. The status bar of the lobby page and of the table page shows "⚠ backend offline · last update <time>". The table list, the wallet balances and the maintainer balance show in the muted color. After the next console message, the status bar shows "backend live", and the muted color goes. At a page width of 1280 px, the status bar with both channel items offline is one line high. Each channel item shortens from its end to fit, its hint shows the full text, and its first words stay in view. (intent 12)
 - [ ] An automated browser test in simulated mode sets the fields of the Open a table form, presses the open button, opens a table page and comes back to the lobby page. The fields show the values that the test set. The result line names the deck count, the min players, the max seats, the blind and the turn time of the sent open. (intent 12)
+- [ ] An automated browser test in simulated mode, on the test table with a blind of 1 DGS, opens the Move DGS popover of a bench player. Deposit is selected, and the Available line shows the wallet balance. After a press of Withdraw, the Available line shows the player balance. Max fills the exact Available amount. "1 blind" fills 1 and "5 blinds" fills 5. With 10 in the amount field, the submit button shows "Deposit 10 DGS" in Deposit and "Withdraw 10 DGS" in Withdraw. After the press of "Deposit 10 DGS", the submit button shows a spinner and "Confirming…" until the result. Then the reaction shows "ok · Table <before> → <after> DGS", with `<after>` 10 above `<before>`. The balance readout of the row shows the new wallet balance and the new player balance. (intents 1 and 8)
+- [ ] The same test presses Join for a bench player whose player balance is less than one blind. The reaction of `1203 JoinBelowBlind` has the button "Deposit <short> DGS". A press opens the Move DGS popover of that row in Deposit, with `<short>` in the amount field, and the chain connection records no message. (intent 8)
+- [ ] An automated browser test in simulated mode, on the test table, seats 3 players and plays 3 turns. After each turn, each seat of the seat ring keeps its place, and the first player in the seat order is at the top. Only the avatar of the player on turn has the outline ring. After a Join of a fourth player, the ring shows 4 seats in the seat order, with the first player at the top. The caption has no turn mark, and the ring has the accessible name "Seats in seat order". (intent 1)

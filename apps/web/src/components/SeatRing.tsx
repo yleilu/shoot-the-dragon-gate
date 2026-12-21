@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { PlayerView, ReadyTableView, SeatView, TableView } from '@/chain/types';
 import { StaleValue } from '@/components/StaleValue';
-import { formatDgs } from '@/game/format';
+import { formatDgs, formatDgsOrDash } from '@/game/format';
 import { cn } from '@/lib/utils';
 
 // The pill of the mockup: a 264 × 150 box, a straight part of 2 × 66 px and a radius of 46 px.
@@ -84,7 +84,7 @@ const SeatDetail = ({ seat, place, table, player, below, tableStale, consoleStal
         </StaleValue>{' '}
         · wallet{' '}
         <StaleValue stale={consoleStale}>
-          <span data-testid={`ring-wallet-${seat.player}`}>{player === undefined ? '—' : formatDgs(player.dgs)}</span>
+          <span data-testid={`ring-wallet-${seat.player}`}>{player === undefined ? '—' : formatDgsOrDash(player.dgs)}</span>
         </StaleValue>
       </span>
       <br />

@@ -5,6 +5,7 @@ import { CountdownTimer } from '@/components/CountdownTimer';
 import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
 import { StaleValue } from '@/components/StaleValue';
+import { READING_WALLET_HINT } from '@/components/WalletValue';
 import { rankOf } from '@/game/cards';
 import type { Countdown } from '@/game/countdown';
 import { formatDgs } from '@/game/format';
@@ -97,6 +98,8 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
   const balance = table.balances.get(address) ?? 0n;
   // A table that is not ready takes no action of a player (demo.md *Table not ready*).
   const hint = table.ready ? null : hintOf('notReady');
+  // The popover of a wallet that the console did not read yet stays disabled, with the hint of the dash (demo.md *Page layout*, area 4).
+  const walletHint = hint === null && dgs === null ? READING_WALLET_HINT : hint;
   const isPending = (action: TableActionInput['action']): boolean => pending.has(rowPendingKey(table.address, { player: name, action }));
 
   return (
@@ -143,7 +146,7 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
               balance={dgs}
               action="Deposit"
               reaction={popoverReaction('Deposit')}
-              hint={hint}
+              hint={walletHint}
               pending={isPending('Deposit')}
               onSend={(amount) => run({ action: 'Deposit', amount }, () => chain.deposit(name, table.address, amount))}
               onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Deposit' }, reaction: refused })}

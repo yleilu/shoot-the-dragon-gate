@@ -134,6 +134,7 @@ export const tableViewOf = (state: TestnetState, address: string, label: string)
     address,
     isTestTable: false,
     label,
+    read: message === null ? 'reading' : 'ready',
     ready: message !== null && message.tableStatus !== 'notReady',
     config: message === null ? null : configOf(message),
     compatible: message !== null && message.tableStatus !== 'outOfDate' && mismatchedBackend(state, address) === null,
@@ -192,7 +193,7 @@ const playersOf = ({ wallets, console: message }: TestnetState): PlayerView[] =>
   wallets.map(({ name, address }) => {
     const data = message === null ? undefined : message.wallets.find((wallet) => rawOf(wallet.address) === address);
 
-    return { name, address, ton: data === undefined ? 0n : BigInt(data.ton), dgs: data === undefined ? 0n : BigInt(data.dgs) };
+    return { name, address, ton: data === undefined ? null : BigInt(data.ton), dgs: data === undefined ? null : BigInt(data.dgs) };
   });
 
 /**

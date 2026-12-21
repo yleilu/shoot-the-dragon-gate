@@ -87,8 +87,10 @@ export type PlayerResult = ActionResult | ConsoleRefusal;
 export interface PlayerView {
   readonly name: string;
   readonly address: string;
-  readonly ton: bigint;
-  readonly dgs: bigint;
+  /** `null` in testnet mode until the console read the balance (demo.md *Page layout*, area 4). */
+  readonly ton: bigint | null;
+  /** `null` in testnet mode until the console read the balance (demo.md *Page layout*, area 4). */
+  readonly dgs: bigint | null;
 }
 
 export interface MaintainerStatus {
@@ -175,6 +177,11 @@ export interface TableView {
   readonly address: string;
   readonly isTestTable: boolean;
   readonly label: string;
+  /**
+   * `'reading'` in testnet mode until the console read a state message of the table, also while each read fails.
+   * Otherwise `'ready'` (demo.md *Page layout*, area 1).
+   */
+  readonly read: 'reading' | 'ready';
   /** False when `get_version()` gives 0.0.0: the table holds no config yet (`demo.md` *Table not ready*). */
   readonly ready: boolean;
   /** `null` while the table is not ready. */

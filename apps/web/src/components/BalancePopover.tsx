@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { checkAmountText } from '@/game/amount-text';
-import { formatDgs } from '@/game/format';
+import { formatDgsOrDash } from '@/game/format';
 import { amountReaction } from '@/game/reactions';
 import type { Reaction } from '@/game/reactions';
 
@@ -15,7 +15,8 @@ interface BalancePopoverProps {
   readonly testId: string;
   /** The name of the balance on the trigger, for example "wallet". */
   readonly label: string;
-  readonly balance: bigint;
+  /** `null` while the console did not read the balance yet: the trigger shows a dash. */
+  readonly balance: bigint | null;
   /** The action of the popover: "Deposit" or "Withdraw". */
   readonly action: 'Deposit' | 'Withdraw';
   /** The reaction to the last action of the popover, or `null` when the last action of the row was another one. */
@@ -41,7 +42,7 @@ const AMOUNT_SLOT = 'inline-block w-[14ch] truncate text-right tabular-nums';
  */
 export const BalancePopover = ({ testId, label, balance, action, reaction, hint, pending, onSend, onRefuse }: BalancePopoverProps): React.JSX.Element => {
   const inputId = useId();
-  const amount = formatDgs(balance);
+  const amount = formatDgsOrDash(balance);
   const [text, setText] = useState('');
   const send = (): void => {
     const checked = checkAmountText(text, { zeroCheck: true });

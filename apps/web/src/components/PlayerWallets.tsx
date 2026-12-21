@@ -1,10 +1,10 @@
 import { useAtomValue } from 'jotai';
 import { useState } from 'react';
 import type { ActionResult, PlayerView, TableView, TestControls } from '@/chain/types';
-import { StaleValue } from '@/components/StaleValue';
 import { Button } from '@/components/ui/button';
+import { WalletValue } from '@/components/WalletValue';
 import { isOffline } from '@/game/channel';
-import { formatDgs, formatTon } from '@/game/format';
+import { formatDgsOrDash, formatTonOrDash } from '@/game/format';
 import { chainAtom, snapshotAtom } from '@/state/atoms';
 
 const seatsText = (player: string, tables: readonly TableView[]): string => {
@@ -75,14 +75,12 @@ const WalletRow = ({ player, tables, testControls, stale }: WalletRowProps): Rea
       <div className="flex-auto" />
       <div className="flex gap-4 font-mono text-[13px]">
         <span>
-          <span className="text-muted-foreground">TON</span> <StaleValue stale={stale}>
-            <span data-testid={`wallet-ton-${name}`}>{formatTon(ton, 2)}</span>
-          </StaleValue>
+          <span className="text-muted-foreground">TON</span>{' '}
+          <WalletValue testId={`wallet-ton-${name}`} text={formatTonOrDash(ton, 2)} reading={ton === null} stale={stale} />
         </span>
         <span>
-          <span className="text-muted-foreground">wallet</span> <StaleValue stale={stale}>
-            <span data-testid={`wallet-dgs-${name}`}>{formatDgs(dgs)}</span>
-          </StaleValue>{' '}
+          <span className="text-muted-foreground">wallet</span>{' '}
+          <WalletValue testId={`wallet-dgs-${name}`} text={formatDgsOrDash(dgs)} reading={dgs === null} stale={stale} />{' '}
           DGS
         </span>
       </div>

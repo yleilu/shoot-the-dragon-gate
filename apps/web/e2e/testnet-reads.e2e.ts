@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import type { ConsoleMessage, TableEventMessage } from '@stdg/backend-api';
 import { TABLE_A, TABLE_B, consoleMessage, stateMessage, tableState } from '../src/chain/testnet/fake-messages';
+import { shortAddress } from '../src/game/format';
 import { START_TIME, tick } from './support/console';
 import { CLIENT_VERSION, installFakeBackend, openTestnetConsole } from './support/fake-backend';
 import type { FakeBackendScript } from './support/fake-backend';
@@ -280,7 +281,7 @@ test('demo#7 a table page that opens before the first state message shows no wai
   });
   await openTestnetConsole(page);
   await gotoTable(page, TABLE_A);
-  await expect(page.getByTestId('table-state')).toHaveText('not ready');
+  await expect(page.getByTestId('table-reading')).toBeVisible();
   const [, bob = '', carol = ''] = backend.addresses();
 
   backend.sendState(TABLE_A, twoRemovals(bob, carol));
@@ -581,4 +582,103 @@ test('demo#6 both channels drop while a waiting screen shows: the Next step line
   await expect(statusBar(page).getByTestId('table-channel')).toContainText('table offline');
   await expect(statusBar(page).getByTestId('console-channel')).toContainText('backend offline');
   await expect(page.getByTestId('removal-screen')).toBeVisible();
+});
+
+const READING_WALLET = 'Reading the wallet…';
+
+/** Moves the pointer onto the hint holder of a value and checks the hint text. */
+const expectWalletHint = async (page: Page, value: Locator): Promise<void> => {
+  await value.locator('xpath=ancestor::*[@data-hint][1]').hover();
+  await expect(page.getByRole('tooltip')).toHaveText(READING_WALLET);
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+};
+
+test('demo#12 first load: before the first console message the lobby shows "reading the chain…", a dash with the hint in each wallet row and in the opener select, and the first console message with no table shows the empty list text', async ({
+  page,
+}) => {
+  const backend = await installFakeBackend(page, { console: () => [] });
+  await openTestnetConsole(page);
+
+  await expect(page.getByTestId('tables-reading')).toHaveText('reading the chain…');
+  await Promise.all(
+    PLAYERS.map(async (name) => {
+      await expect(page.getByTestId(`wallet-ton-${name}`)).toHaveText('—');
+      await expect(page.getByTestId(`wallet-dgs-${name}`)).toHaveText('—');
+    }),
+  );
+  await expectWalletHint(page, page.getByTestId('wallet-ton-Alice'));
+  await expectWalletHint(page, page.getByTestId('wallet-dgs-Alice'));
+  await expect(page.getByTestId('open-form').getByRole('combobox')).toContainText('Alice · — TON');
+  await expect(page.getByTestId('tables-empty')).toHaveCount(0);
+
+  backend.sendConsole(consoleMessage({ tables: [] }));
+
+  await expect(page.getByTestId('tables-empty')).toHaveText('No table on the chain. Open one with the form below.');
+  await expect(page.getByTestId('tables-reading')).toHaveCount(0);
+});
+
+test('demo#12 first load: the State column shows "reading…" before the first state message, also while the read fails with R4, and a table that is not ready shows "not ready"', async ({
+  page,
+}) => {
+  const notReady = stateMessage({ tableStatus: 'notReady', config: null, version: { major: 0, minor: 0, patch: 0 } });
+  const backend = await installFakeBackend(page, {
+    console: (addresses) => [consoleWithWallets(addresses)],
+    tables: { [TABLE_A]: { states: [], close: { code: 4001, reason: 'readFailed' } }, [TABLE_B]: { states: [] } },
+  });
+  await openTestnetConsole(page);
+
+  await expect(page.getByTestId(`table-state-${TABLE_A}`)).toHaveText('reading…');
+  await expect(page.getByTestId(`table-state-${TABLE_B}`)).toHaveText('reading…');
+  await expect(page.getByTestId('tables-reading')).toHaveCount(0);
+
+  backend.sendState(TABLE_B, notReady);
+
+  await expect(page.getByTestId(`table-state-${TABLE_B}`)).toHaveText('not ready');
+  await expect(page.getByTestId(`table-state-${TABLE_A}`)).toHaveText('reading…');
+});
+
+test('demo#12 first load: a table page shows "Reading table <address>…" before the console message and before the state message, and the chain has no table only after a table list without it', async ({
+  page,
+}) => {
+  const backend = await installFakeBackend(page, { console: () => [], tables: { [TABLE_A]: { states: [] } } });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+
+  await expect(page.getByTestId('table-reading')).toHaveText(`Reading table ${shortAddress(TABLE_A)}…`);
+  await expect(page.getByText('The chain has no table')).toHaveCount(0);
+  await expect(page.getByText('not ready')).toHaveCount(0);
+
+  backend.sendConsole(consoleMessage({ tables: [TABLE_A] }));
+
+  await expect(page.getByTestId('table-reading')).toHaveText(`Reading table ${shortAddress(TABLE_A)}…`);
+  await expect(page.getByText('The chain has no table')).toHaveCount(0);
+  await expect(page.getByText('not ready')).toHaveCount(0);
+
+  backend.sendState(TABLE_A, stateMessage());
+
+  await expect(page.getByTestId('pot-blind')).toHaveText('1.00');
+  await expect(page.getByTestId('table-reading')).toHaveCount(0);
+
+  await gotoTable(page, TABLE_B);
+
+  await expect(page.getByText(`The chain has no table at ${TABLE_B}.`)).toBeVisible();
+});
+
+test('demo#12 first load: a wallet that the console message does not hold shows a dash with the hint in the wallet popover and in the Wallet readout of the on-turn card', async ({
+  page,
+}) => {
+  const backend = await installFakeBackend(page, {
+    console: () => [consoleMessage({ tables: [TABLE_A] })],
+    tables: { [TABLE_A]: { states: [] } },
+  });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+  backend.sendState(TABLE_A, aliceOnTurn(backend.addresses(), START_MS));
+
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+  await expect(playerRow(page, 'Alice').getByTestId('wallet-balance-Alice')).toContainText('—');
+  await expectHint(page, playerRow(page, 'Alice').getByTestId('wallet-balance-Alice'), READING_WALLET);
+  await expect(page.getByTestId('readout-wallet')).toHaveText('—');
+  await expectWalletHint(page, page.getByTestId('readout-wallet'));
 });

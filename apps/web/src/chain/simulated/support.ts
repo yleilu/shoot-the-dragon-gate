@@ -166,14 +166,17 @@ export const walletOf = (world: SimulatedWorld, name: string): SimulatedWorld['p
   return found.wallet;
 };
 
-/** The wallet view of one player in the current snapshot. */
-export const playerOf = (chain: SimulatedChain, name: string): PlayerView => {
+/** The wallet view of one player in the current snapshot. Simulated mode reads each balance, so none is `null`. */
+export const playerOf = (chain: SimulatedChain, name: string): PlayerView & { readonly ton: bigint; readonly dgs: bigint } => {
   const player = chain.snapshot().players.find((candidate) => candidate.name === name);
   if (player === undefined) {
     throw new Error(`The snapshot has no player ${name}`);
   }
+  if (player.ton === null || player.dgs === null) {
+    throw new Error(`The snapshot has no balance of the player ${name}`);
+  }
 
-  return player;
+  return { ...player, ton: player.ton, dgs: player.dgs };
 };
 
 /** The table balance of one player on the test table. */

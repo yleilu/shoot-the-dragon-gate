@@ -2,6 +2,7 @@ import { useAtomValue, useSetAtom } from 'jotai';
 import type { TableView } from '@/chain/types';
 import { StaleValue } from '@/components/StaleValue';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { isOffline } from '@/game/channel';
 import { formatDgs } from '@/game/format';
 import { routeAtom, snapshotAtom } from '@/state/atoms';
@@ -12,7 +13,10 @@ const NUMBER = `${CELL} text-right font-mono`;
 
 const NOT_READY_CELL = '—';
 
-const tableState = ({ ready, turn }: TableView): string => {
+const tableState = ({ read, ready, turn }: TableView): string => {
+  if (read === 'reading') {
+    return 'reading…';
+  }
   if (!ready) {
     return 'not ready';
   }
@@ -20,7 +24,9 @@ const tableState = ({ ready, turn }: TableView): string => {
   return turn === null ? 'no turn' : `${turn.player} on turn`;
 };
 
-const TableRow = ({ table, stale }: { readonly table: TableView; readonly stale: boolean }): React.JSX.Element => {
+const TableRow = ({ table, offline }: { readonly table: TableView; readonly offline: boolean }): React.JSX.Element => {
+  // A table with no state message has no old value to mute.
+  const stale = offline && table.read === 'ready';
   const setRoute = useSetAtom(routeAtom);
   const { address, label, config, seats, pot, turn } = table;
   const open = (): void => setRoute({ page: 'table', table: address });
@@ -88,7 +94,7 @@ const TableRow = ({ table, stale }: { readonly table: TableView; readonly stale:
 
 /** The Tables area of the lobby page: each table in the order of the snapshot, the test table first. */
 export const TablesList = (): React.JSX.Element => {
-  const { tables, consoleChannel } = useAtomValue(snapshotAtom);
+  const { tables, consoleChannel, connecting } = useAtomValue(snapshotAtom);
 
   return (
     <section aria-labelledby="tables-heading" className="flex flex-col gap-3">
@@ -96,9 +102,16 @@ export const TablesList = (): React.JSX.Element => {
         <h2 id="tables-heading" className="text-base font-semibold">
           Tables
         </h2>
-        <span className="text-[13px] text-muted-foreground">
-          <span className="font-mono">{tables.length}</span> on the chain
-        </span>
+        {connecting ? (
+          <span data-testid="tables-reading" className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+            <Spinner aria-hidden="true" role={undefined} aria-label={undefined} className="size-3.5" />
+            reading the chain…
+          </span>
+        ) : (
+          <span className="text-[13px] text-muted-foreground">
+            <span className="font-mono">{tables.length}</span> on the chain
+          </span>
+        )}
       </div>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-[13px]">
@@ -119,11 +132,16 @@ export const TablesList = (): React.JSX.Element => {
           </thead>
           <tbody>
             {tables.map((table) => (
-              <TableRow key={table.address} table={table} stale={isOffline(consoleChannel)} />
+              <TableRow key={table.address} table={table} offline={isOffline(consoleChannel)} />
             ))}
           </tbody>
         </table>
       </div>
+      {connecting || tables.length > 0 ? null : (
+        <p data-testid="tables-empty" className="text-[13px] text-muted-foreground">
+          No table on the chain. Open one with the form below.
+        </p>
+      )}
     </section>
   );
 };

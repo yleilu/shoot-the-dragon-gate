@@ -304,6 +304,7 @@ export const openTableView = async (
   const start: TableView = {
     address: table.address.toRawString(),
     ...identity,
+    read: 'ready',
     ready: false,
     config,
     compatible: false,

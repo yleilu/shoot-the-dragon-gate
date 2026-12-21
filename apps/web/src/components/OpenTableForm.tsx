@@ -9,9 +9,10 @@ import { StaleValue } from '@/components/StaleValue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { WalletValue } from '@/components/WalletValue';
 import { checkAmountText } from '@/game/amount-text';
 import { isOffline } from '@/game/channel';
-import { formatClock, formatTon } from '@/game/format';
+import { formatClock, formatTonOrDash } from '@/game/format';
 import { hintOf } from '@/game/hints';
 import { amountReaction, openReaction, sendingReaction } from '@/game/reactions';
 import { cn } from '@/lib/utils';
@@ -172,9 +173,9 @@ export const OpenTableForm = (): React.JSX.Element => {
               {players.map(({ name, ton }) => (
                 <SelectItem key={name} value={name}>
                   {name}{' '}
-                  <StaleValue stale={isOffline(consoleChannel)}>
-                    <span className="font-mono text-muted-foreground">· {formatTon(ton, 2)} TON</span>
-                  </StaleValue>
+                  <span className="font-mono text-muted-foreground">
+                    · <WalletValue text={formatTonOrDash(ton, 2)} reading={ton === null} stale={isOffline(consoleChannel)} /> TON
+                  </span>
                 </SelectItem>
               ))}
             </SelectContent>

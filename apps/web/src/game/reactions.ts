@@ -5,7 +5,7 @@ import { maxBet } from './bet';
 import { RANK_NAMES, rankOf } from './cards';
 import { BOUNCE_NO_CODE_TEXT, refusedReaction } from './error-texts';
 import type { RefusedReaction, SlotValues } from './error-texts';
-import { formatClock, formatDgs } from './format';
+import { formatClock, formatDgs, formatDgsOrDash } from './format';
 import { WALLET_FEE_RESERVE } from './wallet-fee';
 
 /**
@@ -100,7 +100,7 @@ const tableSlots = (input: TableActionInput, snapshot: ChainSnapshot, table: Rea
     player,
     action,
     balance: formatDgs(balance),
-    wallet: wallet === undefined ? '0.00' : formatDgs(wallet.dgs),
+    wallet: wallet === undefined ? '0.00' : formatDgsOrDash(wallet.dgs),
     amount: formatDgs(amount),
     short: formatDgs(positive(short)),
     blind: formatDgs(config.blind),

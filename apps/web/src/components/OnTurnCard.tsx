@@ -9,15 +9,15 @@ import { OutcomeTiles } from '@/components/OutcomeTiles';
 import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
 import { RemovalNotice } from '@/components/RemovalNotice';
-import { StaleValue } from '@/components/StaleValue';
 import { TimeoutOverlay } from '@/components/TimeoutOverlay';
 import { Button } from '@/components/ui/button';
+import { WalletValue } from '@/components/WalletValue';
 import { maxBet } from '@/game/bet';
 import { lagText, overlayState, stuckText } from '@/game/card-wait';
 import type { LagLine, WaitingScreen } from '@/game/card-wait';
 import { rankOf } from '@/game/cards';
 import type { Countdown } from '@/game/countdown';
-import { formatDgs } from '@/game/format';
+import { formatDgs, formatDgsOrDash } from '@/game/format';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { actionReactionsAtom, cardKey, chainAtom, pendingAtom, pendingKey, pressAtom, pressResultAtom, trackPendingAtom, turnInputAtom } from '@/state/atoms';
@@ -57,18 +57,16 @@ interface ReadoutProps {
   readonly label: string;
   readonly testId: string;
   readonly value: string;
+  /** True while the console did not read the value yet. The value is a dash then. */
+  readonly reading?: boolean;
   /** True while the channel that gave the value is offline. */
   readonly stale: boolean;
 }
 
-const Readout = ({ label, testId, value, stale }: ReadoutProps): React.JSX.Element => (
+const Readout = ({ label, testId, value, reading = false, stale }: ReadoutProps): React.JSX.Element => (
   <span>
     {label}{' '}
-    <StaleValue stale={stale}>
-      <span data-testid={testId} className="text-foreground">
-        {value}
-      </span>
-    </StaleValue>
+    <WalletValue testId={testId} text={value} reading={reading} stale={stale} className="text-foreground" />
   </span>
 );
 
@@ -112,7 +110,8 @@ const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, 
             <Readout
               label="Wallet"
               testId="readout-wallet"
-              value={player === undefined ? '—' : formatDgs(player.dgs)}
+              value={player === undefined ? '—' : formatDgsOrDash(player.dgs)}
+              reading={player === undefined || player.dgs === null}
               stale={tableStale || consoleStale}
             />
           </div>

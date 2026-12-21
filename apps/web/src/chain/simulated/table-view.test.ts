@@ -31,6 +31,8 @@ const createTableView = (overrides: Partial<TableView> = {}): TableView => ({
   lastPotChange: null,
   roundId: 3n,
   turn: { seatKey: 1, player: 'Bob', gate1: 2, gate2: 8, deadline: 0 },
+  prediction: null,
+  rollbacks: [],
   history: [],
   skipMarks: new Set(),
   shoeCopy: fullShoe(1),

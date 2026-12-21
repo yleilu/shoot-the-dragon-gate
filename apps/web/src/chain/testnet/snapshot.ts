@@ -1,8 +1,9 @@
 import { Address } from '@ton/core';
 import type { ConsoleMessage, MaintainerStatusMessage, StateMessage, TableEventMessage, TableVersionMessage, TurnMessage } from '@stdg/backend-api';
 import { CLIENT_VERSION, majorMinor } from '../../version';
-import type { ChainSnapshot, ChannelState, OpenLogEntry, PendingOpen, MaintainerState, MaintainerStatus, PlayerView, RefusedResult, TableConfigView, TableView, TurnView } from '../types';
+import type { PredictionView, RollbackView, ChainSnapshot, ChannelState, OpenLogEntry, PendingOpen, MaintainerState, MaintainerStatus, PlayerView, RefusedResult, TableConfigView, TableView, TurnView } from '../types';
 import { historyOf } from './recent';
+import type { KeptRemoval } from './recent';
 
 /** One test player wallet: its player name and its raw address. */
 export interface TestnetWallet {
@@ -20,6 +21,8 @@ export interface TableChannelState {
   readonly events: readonly TableEventMessage[];
   /** The refusal of each refused transaction of the state messages, by the hash of its message. */
   readonly refusals: ReadonlyMap<string, RefusedResult>;
+  /** Each removed prediction of the state messages, oldest first (`demo.md` *Predictions*). */
+  readonly removed: readonly KeptRemoval[];
   /** True after a close with 4001, until the next state message (`demo.md` *Reactions*, **Table read failure**). */
   readonly readFailed: boolean;
   /** The WebSocket state, or `null` before the first state message and the first close. */
@@ -32,6 +35,7 @@ export const NEW_TABLE_CHANNEL: TableChannelState = {
   state: null,
   events: [],
   refusals: new Map(),
+  removed: [],
   readFailed: false,
   channel: null,
 };
@@ -113,6 +117,33 @@ export const outOfDateVersion = (state: TestnetState, table: string): string | n
   return majorMinor(versionText(message.version));
 };
 
+// The prediction view of a state message: `null` while it holds no prediction.
+const predictionOf = (wallets: readonly TestnetWallet[], { prediction }: StateMessage): PredictionView | null =>
+  prediction === null
+    ? null
+    : {
+        seats: prediction.table.seats.map((seat) => ({ ...seat, player: nameOf(wallets, seat.player) })),
+        balances: new Map(prediction.table.balances.map(({ player, balance }) => [rawOf(player), BigInt(balance)])),
+        pot: BigInt(prediction.table.pot),
+        turn: prediction.table.turn === null ? null : { seatKey: prediction.table.turn.seatKey, player: nameOf(wallets, prediction.table.turn.player) },
+        messages: prediction.messages.map((message) => ({
+          ...message,
+          roundId: BigInt(message.roundId),
+          player: nameOf(wallets, message.player),
+          sentAt: secondsOf(message.sentAt),
+        })),
+      };
+
+// The rollbacks of the kept removals, newest first. A confirmed removal gives none.
+const rollbacksOf = (wallets: readonly TestnetWallet[], removed: readonly KeptRemoval[]): readonly RollbackView[] =>
+  removed
+    .flatMap(({ outcome, reason, kind, hash, roundId, player, exitCode, order, afterSeq, initial }): RollbackView[] =>
+      outcome === 'rolledBack' && reason !== null
+        ? [{ hash, kind, roundId: BigInt(roundId), player: nameOf(wallets, player), reason, exitCode, order, afterSeq, initial }]
+        : [],
+    )
+    .reverse();
+
 /**
  * The table view of one lobby table from the last state message of its channel (`demo.md` *Chain
  * connection*). A table with no state message yet is not ready.
@@ -128,7 +159,7 @@ export const tableViewOf = (state: TestnetState, address: string, label: string)
   const { wallets } = state;
   const seats = table === null ? [] : table.seats.map((seat) => ({ ...seat, player: nameOf(wallets, seat.player) }));
   const lastTimeout = message === null ? null : message.maintainer.lastTimeout;
-  const { events, readFailed } = channel === undefined ? NEW_TABLE_CHANNEL : channel;
+  const { events, readFailed, removed } = channel === undefined ? NEW_TABLE_CHANNEL : channel;
 
   const view: TableView = {
     address,
@@ -145,6 +176,8 @@ export const tableViewOf = (state: TestnetState, address: string, label: string)
     lastPotChange: null,
     roundId: table === null ? 0n : BigInt(table.roundId),
     turn: table === null ? null : turnOf(wallets, table.turn),
+    prediction: message === null ? null : predictionOf(wallets, message),
+    rollbacks: rollbacksOf(wallets, removed),
     history: [],
     skipMarks: new Set(seats.filter(({ pendingSkip }) => pendingSkip).map(({ player }) => player)),
     shoeCopy: [],

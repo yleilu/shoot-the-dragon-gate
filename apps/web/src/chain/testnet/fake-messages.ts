@@ -1,4 +1,4 @@
-import type { ConsoleMessage, StateMessage, TableStateMessage } from '@stdg/backend-api';
+import type { ConsoleMessage, PredictionField, RemovedPredictionMessage, StateMessage, TableStateMessage } from '@stdg/backend-api';
 
 // The backend messages of the testnet tests. The unit tests and the browser tests share them, so this
 // file imports no JSON file: the browser test runner cannot load one.
@@ -58,5 +58,24 @@ export const stateMessage = (overrides: Partial<StateMessage> = {}): StateMessag
   maintainer: { lastTimeout: null, timeoutFailing: null },
   prediction: null,
   removedPredictions: [],
+  ...overrides,
+});
+
+/** A prediction field: no predicted message and `tableState()` with no turn as the predicted copy. */
+export const predictionField = (overrides: Partial<PredictionField> = {}): PredictionField => ({
+  table: { ...tableState(), turn: null },
+  messages: [],
+  ...overrides,
+});
+
+/** A removed prediction: a Timeout that the chain rolled back with the exit code 1304. */
+export const removedPrediction = (overrides: Partial<RemovedPredictionMessage> = {}): RemovedPredictionMessage => ({
+  kind: 'timeout',
+  hash: 'removed-1',
+  roundId: '1',
+  player: `0:${'1'.repeat(64)}`,
+  outcome: 'rolledBack',
+  reason: 'exitCode',
+  exitCode: 1304,
   ...overrides,
 });

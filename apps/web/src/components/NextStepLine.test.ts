@@ -40,6 +40,8 @@ const createTable = (overrides: Partial<ReadyTableView> = {}): ReadyTableView =>
   lastPotChange: UNIT,
   roundId: 1n,
   turn: createTurn(),
+  prediction: null,
+  rollbacks: [],
   history: [],
   skipMarks: new Set(),
   shoeCopy: [],

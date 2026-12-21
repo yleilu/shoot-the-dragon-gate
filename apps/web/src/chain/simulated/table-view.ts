@@ -333,6 +333,8 @@ export const openTableView = async (
     lastPotChange: null,
     roundId: 0n,
     turn: null,
+    prediction: null,
+    rollbacks: [],
     history: [],
     skipMarks: new Set(),
     shoeCopy: config === null ? [] : fullShoe(config.deckCount),

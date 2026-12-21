@@ -1,5 +1,5 @@
 import { Cell } from '@ton/core';
-import type { RefusedTransactionMessage, TableEventMessage } from '@stdg/backend-api';
+import type { RefusedTransactionMessage, RemovedPredictionMessage, TableEventMessage } from '@stdg/backend-api';
 import { errorName } from '@stdg/contracts-ts';
 import { decodeEvent } from '../simulated/events';
 import type { TableEvent } from '../simulated/events';
@@ -89,3 +89,41 @@ const transactionGroups = (events: readonly TableEventMessage[]): readonly (read
  */
 export const historyOf = (view: TableView, events: readonly TableEventMessage[], names: PlayerNames): readonly HistoryEntry[] =>
   view.config === null ? [] : foldEventGroups({ ...view, history: [], turn: null }, transactionGroups(events), names).history;
+
+/** A removed prediction that the console kept, with the place where it read it (demo.md *Predictions*). */
+export interface KeptRemoval extends RemovedPredictionMessage {
+  /** The count of this removal among the kept removals, from 1. */
+  readonly order: number;
+  /** The `seq` of the newest history entry when the console read the removal. */
+  readonly afterSeq: number;
+  /** True for a removal of the first state message of the table. */
+  readonly initial: boolean;
+}
+
+const removalKey = ({ kind, roundId, hash }: RemovedPredictionMessage): string => `${kind}:${roundId}:${hash}`;
+
+/**
+ * Adds the removed predictions of a state message to the kept removals of a table. A state message
+ * holds only the last 10, so the console keeps each one that it got. A known removal adds nothing.
+ *
+ * @param kept - The kept removals, oldest first.
+ * @param incoming - The removed predictions of the state message.
+ * @param afterSeq - The `seq` of the newest history entry before the state message, 0 for none.
+ * @param initial - True for the first state message of the table.
+ * @returns The kept removals with the new ones, oldest first.
+ */
+export const withRemovedPredictions = (
+  kept: readonly KeptRemoval[],
+  incoming: readonly RemovedPredictionMessage[],
+  afterSeq: number,
+  initial: boolean,
+): readonly KeptRemoval[] => {
+  const known = new Set(kept.map(removalKey));
+  const added = incoming.filter((removal) => {
+    const key = removalKey(removal);
+
+    return !known.has(key) && known.add(key);
+  });
+
+  return added.length === 0 ? kept : [...kept, ...added.map((removal, index) => ({ ...removal, order: kept.length + index + 1, afterSeq, initial }))];
+};

@@ -14,7 +14,7 @@ import { createRelay } from './relay-client';
 import type { Fetch } from './relay-client';
 import { createPendingCards, createWalletSender, depositMessage, openMessage, tableMessages } from './sends';
 import type { BuildOutgoing } from './sends';
-import { withNewEvents, withRefusals } from './recent';
+import { withNewEvents, withRefusals, withRemovedPredictions } from './recent';
 import { mismatchedBackend, NEW_TABLE_CHANNEL, outOfDateVersion, secondsOf, tableViewOf, testnetSnapshot } from './snapshot';
 import type { TableChannelState, TestnetState } from './snapshot';
 import { openTableChannel } from './table-channel';
@@ -152,6 +152,9 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     }
   };
 
+  // The `seq` of the newest history entry of a table before the state message, 0 for an empty history.
+  const newestSeq = (table: string): number => tableViewOf(state, table, '').history[0]?.seq ?? 0;
+
   const openTable = (table: string): void => {
     openTableChannel({
       backendUrl,
@@ -161,10 +164,11 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
       onHello: (backendVersion) => updateTable(table, () => ({ backendVersion })),
       onState: (message: StateMessage) => {
         observe(message.blockTime);
-        updateTable(table, ({ events, refusals }) => ({
+        updateTable(table, ({ events, refusals, removed, state: before }) => ({
           state: message,
           events: withNewEvents(events, message.events),
           refusals: withRefusals(refusals, message.refused),
+          removed: withRemovedPredictions(removed, message.removedPredictions, newestSeq(table), before === null),
           readFailed: false,
           channel: { live: true, lastUpdate: secondsOf(message.blockTime) },
         }));

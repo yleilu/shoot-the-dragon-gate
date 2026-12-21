@@ -83,7 +83,7 @@ const SeatDetail = ({ seat, place, table, player, below, tableStale, consoleStal
           <span data-testid={`ring-balance-${seat.player}`}>{formatDgs(balance)}</span>
         </StaleValue>{' '}
         · wallet{' '}
-        <StaleValue stale={consoleStale}>
+        <StaleValue stale={consoleStale && player !== undefined && player.dgs !== null}>
           <span data-testid={`ring-wallet-${seat.player}`}>{player === undefined ? '—' : formatDgsOrDash(player.dgs)}</span>
         </StaleValue>
       </span>

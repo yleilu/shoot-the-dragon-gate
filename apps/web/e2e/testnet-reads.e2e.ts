@@ -682,3 +682,21 @@ test('demo#12 first load: a wallet that the console message does not hold shows 
   await expect(page.getByTestId('readout-wallet')).toHaveText('—');
   await expectWalletHint(page, page.getByTestId('readout-wallet'));
 });
+
+test('demo#12 first load: with the console channel offline, a wallet dash is no old value and shows in the normal color', async ({ page }) => {
+  const backend = await installFakeBackend(page, {
+    console: () => [consoleMessage({ tables: [TABLE_A] })],
+    tables: { [TABLE_A]: { states: [stateMessage()] } },
+  });
+  await openTestnetConsole(page);
+  await backend.closeConsole(1006);
+  await expect(statusBar(page).getByTestId('console-channel')).toContainText('offline');
+
+  await expect(page.getByTestId('wallet-ton-Alice')).toHaveText('—');
+  await expect(page.locator('[data-stale="true"]').filter({ hasText: '—' })).toHaveCount(0);
+
+  await gotoTable(page, TABLE_A);
+
+  await expect(playerRow(page, 'Alice').getByTestId('wallet-balance-Alice')).toContainText('—');
+  await expect(page.locator('[data-stale="true"]').filter({ hasText: '—' })).toHaveCount(0);
+});

@@ -139,7 +139,7 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
       </div>
       <div className="flex shrink-0 items-start gap-3.5">
         <div className={CONTROL_BAND}>
-          <StaleValue stale={consoleStale}>
+          <StaleValue stale={consoleStale && dgs !== null}>
             <BalancePopover
               testId={`wallet-balance-${name}`}
               label="wallet"

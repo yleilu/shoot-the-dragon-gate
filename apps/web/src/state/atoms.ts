@@ -121,6 +121,40 @@ const reactionsAtom = atom<ReadonlyMap<string, PressedReaction>>(new Map<string,
  */
 export const actionReactionsAtom: Atom<ReadonlyMap<string, PressedReaction>> = atom((get) => get(reactionsAtom));
 
+/**
+ * The key of the reaction of an on-turn card action: the table, the round of the screen and the
+ * player of the action (demo.md *Reactions*). A press of the card of another player or of another
+ * screen gets another key, so it replaces no reaction.
+ *
+ * @param table - The raw address of the table.
+ * @param roundId - The round id of the screen of the card.
+ * @param player - The player of the action.
+ */
+export const cardKey = (table: string, roundId: bigint, player: string): string => pendingKey('card', table, roundId.toString(), player);
+
+/**
+ * The card reactions of `player` at `table` for the result area of the row of that player: the one
+ * of the last card action of the player at the table, in any round. The reaction stays until the
+ * next Pass or Shoot of the card from the same player at the same table (demo.md *Reactions*).
+ *
+ * @param reactions - The reactions of `actionReactionsAtom`.
+ * @param table - The raw address of the table.
+ * @param player - The player of the actions.
+ */
+export const cardReactionsOf = (
+  reactions: ReadonlyMap<string, PressedReaction>,
+  table: string,
+  player: string,
+): readonly PressedReaction[] => {
+  const prefix = pendingKey('card', table, '');
+  const latest = [...reactions]
+    .filter(([key, pressed]) => key.startsWith(prefix) && pressed.input.player === player)
+    .map(([, pressed]) => pressed)
+    .reduce<PressedReaction | null>((last, pressed) => (last === null || pressed.press > last.press ? pressed : last), null);
+
+  return latest === null ? [] : [latest];
+};
+
 /** Records a press of the control group `key` with its first reaction. Gives the number of the press. */
 export const pressAtom: WritableAtom<null, [key: string, input: TableActionInput, reaction: Reaction], number> = atom(
   null,

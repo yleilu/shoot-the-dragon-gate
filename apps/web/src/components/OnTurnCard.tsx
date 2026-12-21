@@ -19,7 +19,7 @@ import type { Countdown } from '@/game/countdown';
 import { formatDgs } from '@/game/format';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
-import { actionReactionsAtom, chainAtom, pendingAtom, pendingKey, pressAtom, pressResultAtom, trackPendingAtom, turnInputAtom } from '@/state/atoms';
+import { actionReactionsAtom, cardKey, chainAtom, pendingAtom, pendingKey, pressAtom, pressResultAtom, trackPendingAtom, turnInputAtom } from '@/state/atoms';
 
 /** The key of Pass or Shoot of the on-turn card of a table in `pendingAtom`. */
 const cardPendingKey = (table: string, action: TableActionInput['action']): string => pendingKey('card', table, action);
@@ -182,19 +182,22 @@ export const OnTurnCard = ({ table, snapshot, countdown, notice, lag, onAcknowle
   const trackPending = useSetAtom(trackPendingAtom);
   const press = useSetAtom(pressAtom);
   const pressResult = useSetAtom(pressResultAtom);
-  // The reaction of the card lives in the store, so that it stays over a page change (demo.md *Reactions*).
-  const cardKey = pendingKey('card', table.address);
-  const sent = useAtomValue(actionReactionsAtom).get(cardKey);
   const { turn, roundId } = table;
+  // The reaction of the card lives in the store, so that it stays over a page change (demo.md *Reactions*).
+  // The card reads only the key of its shown screen: its table, its round and the player on turn.
+  const shownCardKey = turn === null ? null : cardKey(table.address, roundId, turn.player);
+  const reactions = useAtomValue(actionReactionsAtom);
+  const sent = shownCardKey === null ? undefined : reactions.get(shownCardKey);
   const reaction = sent === undefined ? null : sent.reaction;
   // The values of a reaction come from the snapshot after the result (demo.md *Reactions*). The
   // button of the action is pending until the final result (**Pending actions**).
   const act: CardAct = (input, run) => {
-    const pressed = press(cardKey, input, sendingReaction());
+    const key = cardKey(table.address, roundId, input.player);
+    const pressed = press(key, input, sendingReaction());
     const result = run().then((accepted) => chain.settle(table.address, accepted));
     trackPending(cardPendingKey(table.address, input.action), result);
     result.then(
-      (settled) => pressResult(cardKey, pressed, tableActionReaction(settled, input, chain.snapshot(), table.address)),
+      (settled) => pressResult(key, pressed, tableActionReaction(settled, input, chain.snapshot(), table.address)),
       (error: unknown) => {
         console.error('The card action of %s failed: %o', input.player, error);
       },

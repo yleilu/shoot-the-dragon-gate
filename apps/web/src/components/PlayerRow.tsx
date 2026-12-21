@@ -10,7 +10,7 @@ import { formatDgs } from '@/game/format';
 import { hintOf } from '@/game/hints';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { cn } from '@/lib/utils';
-import { chainAtom, pendingAtom, pendingKey, turnInputAtom } from '@/state/atoms';
+import { actionReactionsAtom, cardReactionsOf, chainAtom, pendingAtom, pendingKey, turnInputAtom } from '@/state/atoms';
 
 /** The reaction to the last action of a row, with the action that caused it. */
 export interface RowReaction {
@@ -75,6 +75,8 @@ const SkipMark = ({ needed }: { readonly needed: bigint }): React.JSX.Element =>
 export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, countdown }: PlayerRowProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const pending = useAtomValue(pendingAtom);
+  // The result area also shows the reaction of an action of the on-turn card of this player (demo.md *Reactions*).
+  const cardReactions = cardReactionsOf(useAtomValue(actionReactionsAtom), table.address, player.name);
   const { bet, choice } = useAtomValue(turnInputAtom(table.address));
   const { name, address, dgs } = player;
   const { turn } = table;
@@ -188,12 +190,19 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
             </PendingButton>
           </div>
         </div>
-        <ReactionLines
-          reaction={reaction === null ? null : reaction.reaction}
-          testId={`row-result-${name}`}
-          compact={reaction !== null && POPOVER_ACTIONS.has(reaction.input.action)}
-          className={RESULT_AREA}
-        />
+        <div className={cn('flex flex-col gap-1', RESULT_AREA)}>
+          <ReactionLines
+            reaction={reaction === null ? null : reaction.reaction}
+            testId={`row-result-${name}`}
+            compact={reaction !== null && POPOVER_ACTIONS.has(reaction.input.action)}
+          />
+          {cardReactions.map((cardReaction) => (
+            <div key={cardReaction.press} data-testid={`row-card-${name}`} className="flex flex-col gap-0.5">
+              <span className="font-mono text-xs text-muted-foreground">{cardReaction.input.action} (card)</span>
+              <ReactionLines reaction={cardReaction.reaction} testId={`row-card-result-${name}`} />
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

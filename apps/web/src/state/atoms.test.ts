@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { UNIT } from '../game/format';
 import { expectOk, seatTwo, START_MS, startTestChain, tickAt } from '../chain/simulated/support';
-import { chainAtom, createAppStore, snapshotAtom, turnInputAtom } from './atoms';
+import { cardKey, cardReactionsOf, chainAtom, createAppStore, pressAtom, snapshotAtom, turnInputAtom, actionReactionsAtom } from './atoms';
+import { sendingReaction } from '../game/reactions';
 
 describe('app atoms', () => {
   test('demo#6 snapshotAtom follows the snapshots of the chain connection', async () => {
@@ -52,5 +53,41 @@ describe('turnInputAtom', () => {
     expect(inAlicesRound).toEqual({ bet: UNIT, choice: 'low' });
     stopFollow();
     chain.stop();
+  });
+});
+
+describe('card reactions', () => {
+  const TABLE = '0:table';
+
+  test('demo#10 a card key holds table, round and player', () => {
+    expect(cardKey(TABLE, 12n, 'Bob')).toBe('card|0:table|12|Bob');
+    expect(cardKey(TABLE, 12n, 'Bob')).not.toBe(cardKey(TABLE, 13n, 'Bob'));
+    expect(cardKey(TABLE, 12n, 'Bob')).not.toBe(cardKey('0:other', 12n, 'Bob'));
+  });
+
+  test('demo#10 a card reaction of Bob does not replace the reaction of Alice', async () => {
+    const testChain = await startTestChain();
+    const store = createAppStore(testChain.chain);
+    store.set(pressAtom, cardKey(TABLE, 5n, 'Alice'), { player: 'Alice', action: 'Shoot', bet: UNIT }, sendingReaction());
+    store.set(pressAtom, cardKey(TABLE, 6n, 'Bob'), { player: 'Bob', action: 'Pass' }, sendingReaction());
+
+    const reactions = store.get(actionReactionsAtom);
+
+    expect(cardReactionsOf(reactions, TABLE, 'Alice').map(({ input }) => input.action)).toEqual(['Shoot']);
+    expect(cardReactionsOf(reactions, TABLE, 'Bob').map(({ input }) => input.action)).toEqual(['Pass']);
+    expect(cardReactionsOf(reactions, '0:other', 'Alice')).toEqual([]);
+    testChain.chain.stop();
+  });
+
+  test('demo#10 a later card action of the same player at the same table replaces the earlier reaction, in any round', async () => {
+    const testChain = await startTestChain();
+    const store = createAppStore(testChain.chain);
+    store.set(pressAtom, cardKey(TABLE, 5n, 'Alice'), { player: 'Alice', action: 'Shoot', bet: UNIT }, sendingReaction());
+    store.set(pressAtom, cardKey(TABLE, 7n, 'Alice'), { player: 'Alice', action: 'Pass' }, sendingReaction());
+
+    const shown = cardReactionsOf(store.get(actionReactionsAtom), TABLE, 'Alice');
+
+    expect(shown.map(({ input }) => input.action)).toEqual(['Pass']);
+    testChain.chain.stop();
   });
 });

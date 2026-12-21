@@ -1,8 +1,9 @@
 import type { Page } from '@playwright/test';
 import type { ConsoleMessage, OpenResultMessage } from '@stdg/backend-api';
 import { skippedTurn } from '../src/chain/testnet/fake-events';
-import { TABLE_A, TABLE_B, consoleMessage, stateMessage } from '../src/chain/testnet/fake-messages';
+import { TABLE_A, TABLE_B, consoleMessage, stateMessage, tableState } from '../src/chain/testnet/fake-messages';
 import { START_TIME, tick } from './support/console';
+import { clickScreensUntil } from './support/flow';
 import { CLIENT_VERSION, installFakeBackend, openTestnetConsole, seqnoOf } from './support/fake-backend';
 import type { FakeBackend, FakeBackendScript, FakeTableScript } from './support/fake-backend';
 import { openButton, openTable } from './support/lobby';
@@ -261,4 +262,64 @@ test('demo#8 a TableDeployBounced with a null exit code shows TableDeployBounced
   });
   await expect(page.getByTestId('open-log').locator(`[data-query-id="${queryId}"]`)).toContainText('TableDeployBounced');
   await expect(page.getByTestId('open-log').locator(`[data-query-id="${queryId}"]`)).not.toContainText('null');
+});
+
+test('demo#10 a Timeout between two card actions: the row of Alice keeps "Shoot (card)" with sending, and the Pass of Bob does not replace it', async ({ page }) => {
+  const backend = await openTableA(page);
+  const [alice = '', bob = ''] = backend.addresses();
+  const seats = [
+    { seatKey: 1, player: alice, paid: true, pendingSkip: false, timeoutCount: 0 },
+    { seatKey: 2, player: bob, paid: true, pendingSkip: false, timeoutCount: 0 },
+  ];
+  const balances = [
+    { player: alice, balance: '50000000000' },
+    { player: bob, balance: '50000000000' },
+  ];
+  const turnOf = (player: string, seatKey: number): NonNullable<ReturnType<typeof tableState>['turn']> => ({
+    seatKey,
+    player,
+    gate1: 2,
+    gate2: 30,
+    deadline: START_MS + 30_000,
+  });
+  backend.sendState(
+    TABLE_A,
+    stateMessage({ table: tableState({ seats, balances, pot: '2000000000', roundId: '1', turn: turnOf(alice, 1) }) }),
+  );
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+
+  await page.getByTestId('on-turn-card').getByRole('button', { name: 'Shoot', exact: true }).click();
+  await expect.poll(() => backend.hashes.length).toBe(1);
+  const aliceRow = playerRow(page, 'Alice');
+  await expect(aliceRow.getByTestId('row-card-Alice')).toContainText('Shoot (card)');
+  await expect(aliceRow.getByTestId('row-card-result-Alice')).toHaveText('sending');
+
+  // A Timeout of the maintainer moves the turn to Bob before the result of the Shoot.
+  backend.sendState(
+    TABLE_A,
+    stateMessage({
+      table: tableState({ seats, balances, pot: '2000000000', roundId: '2', turn: turnOf(bob, 2) }),
+      events: [skippedTurn(10, alice)],
+    }),
+  );
+  await clickScreensUntil(page, page.getByTestId('turn-player'));
+  await expect(page.getByTestId('turn-player')).toHaveText('Bob');
+  await expect(page.getByTestId('card-result')).toHaveText('');
+  await page.getByTestId('on-turn-card').getByRole('button', { name: 'Pass', exact: true }).click();
+  await expect.poll(() => backend.hashes.length).toBe(2);
+
+  await expect(playerRow(page, 'Bob').getByTestId('row-card-Bob')).toContainText('Pass (card)');
+  await expect(aliceRow.getByTestId('row-card-Alice')).toContainText('Shoot (card)');
+  await expect(aliceRow.getByTestId('row-card-result-Alice')).toHaveText('sending');
+
+  backend.sendState(
+    TABLE_A,
+    stateMessage({
+      table: tableState({ seats, balances, pot: '2000000000', roundId: '2', turn: turnOf(bob, 2) }),
+      refused: [{ sender: alice, exitCode: 1302, hash: backend.hashes[0] ?? '' }],
+    }),
+  );
+
+  await expect(aliceRow.getByTestId('row-card-result-Alice')).toHaveText(/^1302 /);
+  await expect(playerRow(page, 'Bob').getByTestId('row-card-Bob')).toContainText('Pass (card)');
 });

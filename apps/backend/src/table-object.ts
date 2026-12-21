@@ -7,7 +7,7 @@ import { FeePriceCache, feePricesOfMessage } from './fee-prices';
 import { BudgetSpentError, nextStepAt, RequestBudget } from './request-budget';
 import { alarmMarginMs } from './latency';
 import { COPY_KEY, FAILED_KEY, LAST_TIMEOUT_KEY, maintainerFieldOf, RETRY_KEY, TableReader } from './table-reader';
-import { deadlineCheckAt, EXPIRY_GRACE_MS, nextAlarmAt, READ_INTERVAL_MS, SEARCH_INTERVAL_MS, timeoutsStopped } from './timeout-schedule';
+import { deadlineCheckAt, nextAlarmAt, READ_INTERVAL_MS, SEARCH_GRACE_MS, SEARCH_INTERVAL_MS, timeoutsStopped } from './timeout-schedule';
 import { tonApiOf } from './ton-api';
 import { BACKEND_VERSION } from './version';
 import { maintainerWalletOf, WALLET_OBJECT_NAME } from './wallet-object';
@@ -338,7 +338,7 @@ export class TableObject extends DurableObject<Env> {
       // so the class type comes from this cast.
       const wallets = this.env.WALLET as unknown as DurableObjectNamespace<WalletObject>;
       const sent = await wallets.getByName(WALLET_OBJECT_NAME).sendTimeout({ table: this.address, roundId, value });
-      const recheckAt = sent.expiresAt + EXPIRY_GRACE_MS;
+      const recheckAt = sent.expiresAt + SEARCH_GRACE_MS;
       const searchAt = Math.min(sent.sentAt + SEARCH_INTERVAL_MS, recheckAt);
       await this.ctx.storage.put<StoredMarker | LastTimeout>({
         [MARKER_KEY]: { hash: sent.hash, roundId, seqno: sent.seqno, sentAt: sent.sentAt, recheckAt, searchAt },

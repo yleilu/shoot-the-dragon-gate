@@ -25,7 +25,7 @@ const TABLES = [tableAt(0), tableAt(1)] as const;
 // A turn deadline 10 s after the start, so the table sends one Timeout inside the window.
 const DEADLINE_MS = FAKE_START_MS + 10_000;
 const SEARCH_PATH = '/api/v3/traces';
-// A relayed message gets a search each 3 s until 10 s after its expiry time, 70 s after the relay. The
+// A relayed message gets a search each 3 s until 7 s after its expiry time, 67 s after the relay. The
 // window of 60 s holds the searches at 3, 6, … 60 s.
 const SEARCHES_IN_WINDOW = 20;
 const PLAYER_ON_TURN = addressOf(0xa1);

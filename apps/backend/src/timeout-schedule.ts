@@ -13,11 +13,11 @@ export const SEARCH_INTERVAL_MS = 3_000;
 
 /**
  * The search time after the expiry time of a message: of a relayed message (*Chain reads*, time 2)
- * and of a Timeout in flight (the re-check time). The console waits the same 10 s before
- * `R3 MessageExpired` (`demo.md` *Reactions*). So the search finds a message that reached the chain
- * just before its expiry time.
+ * and of a Timeout in flight (the re-check time). The console shows `R3 MessageExpired` 10 s after the
+ * expiry time (`demo.md` *Reactions*, the `EXPIRY_GRACE_MS` of the web). The last lookup at 7 s comes
+ * 3 s before that, so a state message with its result can reach the browser before R3.
  */
-export const EXPIRY_GRACE_MS = 10_000;
+export const SEARCH_GRACE_MS = 7_000;
 
 /** After this number of failed Timeouts for one round id, the table object sends no Timeout for that round id. */
 export const MAX_FAILED_TIMEOUTS = 3;
@@ -28,7 +28,7 @@ export interface InFlightMarker {
   readonly roundId: bigint;
   readonly seqno: number;
   readonly sentAt: number;
-  /** The re-check time: 10 s after the expiry time of the message. */
+  /** The re-check time: 7 s after the expiry time of the message. */
   readonly recheckAt: number;
 }
 

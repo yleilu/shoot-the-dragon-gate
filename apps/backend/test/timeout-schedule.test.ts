@@ -27,12 +27,14 @@ const READ_INTERVAL_MS = 2_000;
 const SEARCH_INTERVAL_MS = 3_000;
 const DEFAULT_ALARM_MARGIN_MS = 1_500;
 const EXPIRY_MS = 60_000;
-const GRACE_MS = 10_000;
+// The re-check time is 7 s after the expiry time, 3 s before the console shows R3.
+const SEARCH_GRACE_MS = 7_000;
+const LATE_TRACE_MS = 5_000;
 const FAILED_EXIT_CODE = 1100;
 const DEADLINE_MS = FAKE_START_MS + 60_000;
 const DEADLINE_ALARM_MS = DEADLINE_MS + DEFAULT_ALARM_MARGIN_MS;
 const EXPIRES_MS = DEADLINE_ALARM_MS + EXPIRY_MS;
-const RECHECK_MS = EXPIRES_MS + GRACE_MS;
+const RECHECK_MS = EXPIRES_MS + SEARCH_GRACE_MS;
 const NEXT_DEADLINE_MS = DEADLINE_MS + 600_000;
 const SEARCH_PATH = '/api/v3/traces';
 const BLOCK_TIME_PATH = '/api/v3/masterchainInfo';
@@ -221,7 +223,7 @@ describe('Timeout scheduling', () => {
       searchesPerStep.push(countOf(fake, SEARCH_PATH) - before);
     }
 
-    expect(searchesPerStep).toEqual(Array.from({ length: 23 }, () => 1));
+    expect(searchesPerStep).toEqual(Array.from({ length: 22 }, () => 1));
     expect(fake.sentBocs).toHaveLength(1);
 
     await advanceTo(RECHECK_MS, stubs());
@@ -230,10 +232,10 @@ describe('Timeout scheduling', () => {
       { seqno: 0, validUntil: Math.floor(EXPIRES_MS / 1000), roundId: 3n },
       { seqno: 0, validUntil: Math.floor((RECHECK_MS + EXPIRY_MS) / 1000), roundId: 3n }
     ]);
-    expect(await markerOf()).toMatchObject({ hash: 'fake-hash-2', roundId: 3n, seqno: 0, sentAt: RECHECK_MS, recheckAt: RECHECK_MS + EXPIRY_MS + GRACE_MS });
+    expect(await markerOf()).toMatchObject({ hash: 'fake-hash-2', roundId: 3n, seqno: 0, sentAt: RECHECK_MS, recheckAt: RECHECK_MS + EXPIRY_MS + SEARCH_GRACE_MS });
   });
 
-  test('architecture#2 the re-check time of a Timeout is 70 s after the signing, with one last lookup at that time', async () => {
+  test('architecture#2 the re-check time of a Timeout is 67 s after the signing, with one last lookup at that time', async () => {
     await start();
     await fireDeadline();
     const marker = await markerOf();
@@ -242,7 +244,7 @@ describe('Timeout scheduling', () => {
     await advanceTo(RECHECK_MS, stubs());
     const paths = fake.requests.map(({ path }) => path);
 
-    expect(marker).toMatchObject({ sentAt: DEADLINE_ALARM_MS, recheckAt: DEADLINE_ALARM_MS + EXPIRY_MS + GRACE_MS });
+    expect(marker).toMatchObject({ sentAt: DEADLINE_ALARM_MS, recheckAt: DEADLINE_ALARM_MS + EXPIRY_MS + SEARCH_GRACE_MS });
     expect(before.sends).toBe(1);
     expect(countOf(fake, SEARCH_PATH)).toBe(before.searches + 1);
     // The last lookup comes before the second Timeout.
@@ -256,7 +258,7 @@ describe('Timeout scheduling', () => {
     await advanceTo(EXPIRES_MS - 1_000, stubs());
     // The wallet transaction and the seqno advance, with no trace in the indexer yet.
     fake.seqnos.set(MAINTAINER, 1);
-    await advanceTo(EXPIRES_MS + GRACE_MS / 2, stubs());
+    await advanceTo(EXPIRES_MS + LATE_TRACE_MS, stubs());
     applyTimeout(0, { nextRound: 4n });
     await advanceTo(RECHECK_MS, stubs());
 

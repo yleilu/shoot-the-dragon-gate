@@ -1,6 +1,6 @@
 import { Address } from '@ton/core';
 import { BudgetSpentError, nextStepAt } from './request-budget';
-import { EXPIRY_GRACE_MS, SEARCH_INTERVAL_MS } from './timeout-schedule';
+import { SEARCH_GRACE_MS, SEARCH_INTERVAL_MS } from './timeout-schedule';
 import type { RelayHash, TraceRefusal } from './recent-events';
 import type { TonApi } from './ton-api';
 
@@ -24,7 +24,7 @@ interface StoredRelayed extends RelayedMessage {
 const RELAYED_KEY = 'relayed';
 
 // The time of the final search of a relayed message.
-const endOf = ({ expiresAt }: { readonly expiresAt: number }): number => expiresAt + EXPIRY_GRACE_MS;
+const endOf = ({ expiresAt }: { readonly expiresAt: number }): number => expiresAt + SEARCH_GRACE_MS;
 
 /**
  * The relayed messages that wait in a table object. Every 3 s, the table object looks for a
@@ -52,7 +52,7 @@ export class RelayedSearch {
   }
 
   /**
-   * Adds a relayed message. Its first search is 3 s later, or 10 s after its expiry time when that comes first.
+   * Adds a relayed message. Its first search is 3 s later, or 7 s after its expiry time when that comes first.
    *
    * @param message - The hash and the expiry time of the message.
    * @param now - The current time.
@@ -89,7 +89,7 @@ export class RelayedSearch {
 
   /**
    * Runs each due search. A message whose search ended stops waiting. A message also stops after the
-   * final search, 10 s after its expiry time, so no message stops with no search after its expiry
+   * final search, 7 s after its expiry time, so no message stops with no search after its expiry
    * time. A failed search before that time keeps the message. A search that the request budget
    * refused comes at the next budget step.
    *

@@ -38,7 +38,9 @@ import type { FakeTonApi } from './fake-ton-api';
 
 const SEARCH_INTERVAL_MS = 3_000;
 const EXPIRY_MS = 60_000;
-const GRACE_MS = 10_000;
+// The search ends 7 s after the expiry time, 3 s before the console shows R3.
+const SEARCH_GRACE_MS = 7_000;
+const LATE_TRACE_MS = 5_000;
 const STEP_MS = 1_000;
 const RELAY_HASH = 'fake-hash-1';
 const BALANCE_ERROR = 47;
@@ -122,18 +124,18 @@ describe('search for a relayed message', () => {
     expect(await alarmOf()).toBe(TURN_DEADLINE_ALARM_MS);
   });
 
-  test('architecture#4 the search of a relayed message looks every 3 s until 10 s after the expiry time, with one last lookup at that time', async () => {
+  test('architecture#4 the search of a relayed message looks every 3 s until 7 s after the expiry time, with one last lookup at that time', async () => {
     const nextInTrace = traceOfRelayed(fake, [TABLE]);
     await relayBoc({ boc: signedBocOf(PLAYER, [join()]) }, depsOf([TABLE]));
     // The wallet transaction lands, and the table transaction never comes.
     nextInTrace();
-    await stepTo(EXPIRY_MS + GRACE_MS - STEP_MS);
+    await stepTo(EXPIRY_MS + SEARCH_GRACE_MS - STEP_MS);
     const beforeEnd = { searches: countOf(fake, SEARCH_PATH), reads: countOf(fake, READ_PATH) };
-    await stepTo(EXPIRY_MS + GRACE_MS);
+    await stepTo(EXPIRY_MS + SEARCH_GRACE_MS);
 
-    // Searches at 3, 6, … 69 s, then the final search at 70 s.
-    expect(beforeEnd).toEqual({ searches: 23, reads: 0 });
-    expect(countOf(fake, SEARCH_PATH)).toBe(24);
+    // Searches at 3, 6, … 66 s, then the last search at 67 s.
+    expect(beforeEnd).toEqual({ searches: 22, reads: 0 });
+    expect(countOf(fake, SEARCH_PATH)).toBe(23);
     expect(countOf(fake, READ_PATH)).toBe(1);
     expect(await alarmOf()).toBeNull();
   });
@@ -192,7 +194,7 @@ describe('search for a relayed message', () => {
     expect(state.refused).toEqual([{ sender: PLAYER.address.toRawString(), exitCode: JOIN_BELOW_BLIND, hash: RELAY_HASH }]);
   });
 
-  test('architecture#4 intent 8 a message applied 1 s before its expiry time whose trace shows 5 s after the expiry time is found, and its events carry the relay hash', async () => {
+  test('architecture#4 demo#8 a message applied 1 s before its expiry time whose trace shows 5 s after the expiry time is found, and its events carry the relay hash', async () => {
     await loadTable();
     const seated = SeatAdded.toCell(SeatAdded.create({ seatKey: 1n, player: PLAYER.address })).toBoc().toString('base64');
     // The table transaction has the block time 1 s before the expiry time.
@@ -203,9 +205,9 @@ describe('search for a relayed message', () => {
     });
     await relayBoc({ boc: signedBocOf(PLAYER, [join()]) }, depsOf([TABLE]));
     nextInTrace();
-    await stepTo(EXPIRY_MS + GRACE_MS / 2);
+    await stepTo(EXPIRY_MS + LATE_TRACE_MS);
     nextInTrace();
-    await stepTo(EXPIRY_MS + GRACE_MS);
+    await stepTo(EXPIRY_MS + SEARCH_GRACE_MS);
     const state = await firstState();
 
     expect(state.events).toEqual([{ lt: '101', hash: RELAY_HASH, body: seated }]);

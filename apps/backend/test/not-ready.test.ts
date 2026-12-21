@@ -29,6 +29,8 @@ describe('table that is not ready', () => {
       kind: 'state',
       table: null,
       tableStatus: 'notReady',
+      config: null,
+      version: null,
       blockTime: fake.blockTimeMs,
       feePrices: {
         gas: { flatGasLimit: '100', flatGasPrice: '6667', gasPrice: '4369067' },

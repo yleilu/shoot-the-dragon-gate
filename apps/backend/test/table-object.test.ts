@@ -11,7 +11,7 @@ import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { maintainerWalletOf } from '../src/wallet-object';
 import { advanceBy, advanceTo, FAKE_START_MS, useFakeClock } from './fake-clock';
-import { addTableTransaction, EMPTY_TABLE, setTableGetters } from './fake-table';
+import { addTableTransaction, EMPTY_TABLE, FAKE_CONFIG, setTableGetters } from './fake-table';
 import { useFakeTonApi } from './fake-ton-api';
 import { addressOf, closeSockets, openTableSocket } from './sockets';
 import { until } from './until';
@@ -221,6 +221,31 @@ describe('table object', () => {
     await advanceTo(FAKE_START_MS + FEE_PRICE_MAX_AGE_MS + BUDGET_STEP_MS, [tableStub()]);
 
     expect(configReads(fake)).toBe(4);
+  });
+
+  test('versioning#3 the state message of a ready table holds the config and the version, and the table object reads them one time at its first start', async () => {
+    const { socket, first } = await connect();
+    await advanceBy(READ_INTERVAL_MS, [tableStub()]);
+    const second = (await socket.next()) as StateMessage;
+    const { blind, turnTime, deckCount, minPlayers, maxSeats } = FAKE_CONFIG;
+
+    [first, second].forEach((state) => {
+      expect(state.config).toEqual({ blind: blind.toString(), turnTime, deckCount, minPlayers, maxSeats });
+      expect(state.version).toEqual({ major: 0, minor: 1, patch: 0 });
+    });
+    const tableMethods = fake.requests.filter(({ address }) => address === TABLE_RAW).map(({ method }) => method);
+    expect(tableMethods.filter((method) => method === 'get_config')).toHaveLength(1);
+    // One get_version of the Worker before the table object, and one at the first start of the table object.
+    expect(tableMethods.filter((method) => method === 'get_version')).toHaveLength(2);
+  });
+
+  test('versioning#3 the state message of an out-of-date table holds its version and no config', async () => {
+    setTableGetters(fake, TABLE_RAW, turnOfAlice, [0, 0, 5]);
+
+    const { first } = await connect();
+
+    expect(first).toMatchObject({ tableStatus: 'outOfDate', config: null, version: { major: 0, minor: 0, patch: 5 } });
+    expect(fake.requests.some(({ method }) => method === 'get_config')).toBe(false);
   });
 
   test('versioning#3 a table whose MINOR is lower than the MINOR of the backend is out of date and gets no table state', async () => {

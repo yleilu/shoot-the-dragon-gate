@@ -238,9 +238,9 @@ describe('console object lobby', () => {
     await nextRead(socket);
     await nextRead(socket);
 
-    // One read at the first start: get_version() and the 4 getters of the copy.
-    expect(afterWake).toBe(5);
-    expect(requestsTo(fake, tableAt(1).toRawString(), GET_METHOD_PATH)).toBe(5);
+    // One read at the first start: get_version(), get_config() and the 4 getters of the copy.
+    expect(afterWake).toBe(6);
+    expect(requestsTo(fake, tableAt(1).toRawString(), GET_METHOD_PATH)).toBe(6);
     // A table of the getter list of the first start gets no wake: its one getter request is get_table_wallet().
     expect(requestsTo(fake, tableAt(0).toRawString(), GET_METHOD_PATH)).toBe(1);
   });

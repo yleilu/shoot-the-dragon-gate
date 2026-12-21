@@ -1,9 +1,9 @@
-import { isNotReady, readTableCopy, readTableVersion, readUpkeepCopy } from './reads';
+import { isNotReady, readTableConfig, readTableCopy, readTableVersion, readUpkeepCopy } from './reads';
 import { foldTransactions, tableStateOf, tableTransactionOf } from './table-fold';
 import { countFailedTimeouts, failedTimeoutsOf, timeoutsStopped } from './timeout-schedule';
 import { BACKEND_VERSION } from './version';
 import type { Address } from '@ton/core';
-import type { MaintainerField, StateMessage } from '@stdg/backend-api';
+import type { MaintainerField, StateMessage, TableConfigMessage, TableVersionMessage } from '@stdg/backend-api';
 import type { FeePriceCache } from './fee-prices';
 import type { TableCopy } from './table-fold';
 import type { DeadlineRetry, FailedTimeout, FailedTimeouts, LastTimeout } from './timeout-schedule';
@@ -21,6 +21,10 @@ export const LAST_TIMEOUT_KEY = 'lastTimeout';
 /** The storage key of the retry time of a turn deadline. */
 export const RETRY_KEY = 'retry';
 const STATUS_KEY = 'status';
+// WIP not final: docs/specs/architecture.md State message, tracked in M4 — the state message also carries the table config and version
+const VERSION_KEY = 'version';
+const CONFIG_KEY = 'config';
+// WIP end: docs/specs/architecture.md State message
 
 const [BACKEND_MAJOR, BACKEND_MINOR] = BACKEND_VERSION.split('.').map(Number);
 
@@ -90,16 +94,22 @@ export class TableReader {
     const [blockTime, feePrices] = await Promise.all([this.api.getBlockTime(), this.feePrices.get()]);
     // A later read can store a newer copy during the waits above. So the message takes the stored
     // values after the last wait, and a read that ends last never sends an older state.
-    const [copy, lastTimeout, failed] = await Promise.all([
+    const [copy, lastTimeout, failed, version, config] = await Promise.all([
       this.storage.get<TableCopy>(COPY_KEY),
       this.storage.get<LastTimeout>(LAST_TIMEOUT_KEY),
-      this.storage.get<FailedTimeouts>(FAILED_KEY)
+      this.storage.get<FailedTimeouts>(FAILED_KEY),
+      this.storage.get<TableVersionMessage>(VERSION_KEY),
+      this.storage.get<TableConfigMessage>(CONFIG_KEY)
     ]);
 
     return {
       kind: 'state',
       table: copy !== undefined && tableStatus === 'ready' ? tableStateOf(copy) : null,
       tableStatus,
+      // WIP not final: docs/specs/architecture.md State message, tracked in M4 — the state message also carries the table config and version
+      config: tableStatus === 'ready' ? (config ?? null) : null,
+      version: tableStatus === 'notReady' ? null : (version ?? null),
+      // WIP end: docs/specs/architecture.md State message
       blockTime,
       feePrices,
       maintainer: maintainerFieldOf(copy, lastTimeout, failed)
@@ -119,9 +129,18 @@ export class TableReader {
       return 'notReady';
     }
 
-    const [major, minor] = version;
+    const [major, minor, patch] = version;
     const status: TableStatus = major === BACKEND_MAJOR && minor === BACKEND_MINOR ? 'ready' : 'outOfDate';
-    await this.storage.put(STATUS_KEY, status);
+    // WIP not final: docs/specs/architecture.md State message, tracked in M4 — the state message also carries the table config and version
+    // The version and the config never change after the table is ready, so the object keeps them with the status.
+    const config = status === 'ready' ? await readTableConfig(this.api, this.address) : null;
+    const versionMessage: TableVersionMessage = { major, minor, patch };
+    await this.storage.put<TableStatus | TableVersionMessage | TableConfigMessage>({
+      [STATUS_KEY]: status,
+      [VERSION_KEY]: versionMessage,
+      ...(config === null ? {} : { [CONFIG_KEY]: config })
+    });
+    // WIP end: docs/specs/architecture.md State message
 
     return status;
   }

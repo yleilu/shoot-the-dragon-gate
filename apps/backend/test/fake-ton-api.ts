@@ -39,10 +39,11 @@ export interface FakeTransaction {
   readonly outMessages?: readonly { readonly destination: string; readonly body: string }[];
 }
 
-/** One request to the fake: its path and the account address that it names, or null. */
+/** One request to the fake: its path, the account address that it names or null, and the get method or null. */
 export interface FakeRequest {
   readonly path: string;
   readonly address: string | null;
+  readonly method: string | null;
 }
 
 /** The fee prices of the default sandbox config (`packages/contracts-ts/src/fee-prices.test.ts`). */
@@ -245,7 +246,11 @@ export class FakeTonApi {
 
   // Counts the request and logs it with `address`, else with the first address of its query. Returns a 401
   // response when the request has no test API key, and a 500 response when the test failed its path.
-  private refuseWithoutKey(request: { readonly url: string; readonly headers: Headers }, address: string | null = null): Response | null {
+  private refuseWithoutKey(
+    request: { readonly url: string; readonly headers: Headers },
+    address: string | null = null,
+    method: string | null = null
+  ): Response | null {
     this.requestCount += 1;
     if (request.headers.get('X-API-Key') !== FAKE_API_KEY) {
       return HttpResponse.json({ ok: false, error: 'API key does not exist' }, { status: 401 });
@@ -254,7 +259,7 @@ export class FakeTonApi {
     const { pathname, searchParams } = new URL(request.url);
     const named = address ?? searchParams.get('address') ?? searchParams.get('account');
     const all = address === null ? searchParams.getAll('address') : [address];
-    this.requests.push({ path: pathname, address: named });
+    this.requests.push({ path: pathname, address: named, method });
     const limited = this.rateLimits.get(pathname) ?? 0;
     if (limited > 0) {
       this.rateLimits.set(pathname, limited - 1);
@@ -359,7 +364,7 @@ export class FakeTonApi {
           method: string;
           stack: readonly StackEntry[];
         };
-        const refused = this.refuseWithoutKey(request, address);
+        const refused = this.refuseWithoutKey(request, address, method);
         if (refused !== null) {
           return refused;
         }

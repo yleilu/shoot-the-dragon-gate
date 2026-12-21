@@ -15,7 +15,9 @@ import type {
   RelayResponse,
   SeatMessage,
   StateMessage,
+  TableConfigMessage,
   TableStateMessage,
+  TableVersionMessage,
   TurnMessage,
   WalletMessage
 } from './types';
@@ -47,10 +49,16 @@ const table = {
   turn
 } satisfies TableStateMessage;
 
+const config = { blind: '1000000000', turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6 } satisfies TableConfigMessage;
+
+const version = { major: 0, minor: 1, patch: 0 } satisfies TableVersionMessage;
+
 const state = {
   kind: 'state',
   table,
   tableStatus: 'ready',
+  config,
+  version,
   blockTime: 1_766_300_000_000,
   feePrices,
   maintainer
@@ -94,6 +102,8 @@ const fixtures: Readonly<Record<string, Record<string, unknown>>> = {
   SeatMessage: seat,
   TurnMessage: turn,
   TableStateMessage: table,
+  TableConfigMessage: config,
+  TableVersionMessage: version,
   StateMessage: state,
   MaintainerStatusMessage: maintainerStatus,
   OpenResultMessage: openResult,
@@ -145,6 +155,13 @@ describe('backend API schema', () => {
         });
       });
     });
+  });
+
+  test('versioning#3 a state message of a table that is not ready has no config and no version', () => {
+    const valid = validatorOf('StateMessage');
+
+    expect(valid({ ...state, table: null, tableStatus: 'notReady', config: null, version: null })).toBe(true);
+    expect(valid({ ...state, config: { ...config, blind: 1 } })).toBe(false);
   });
 
   test('architecture#4 a bounced open result has an exit code or null, and a refused open result has an exit code only', () => {

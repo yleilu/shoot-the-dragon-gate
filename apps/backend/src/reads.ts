@@ -3,7 +3,7 @@ import { feePricesFromParams } from '@stdg/contracts-ts/src/fee-prices';
 import { GameTable } from '@stdg/contracts-ts/src/gen/GameTable.gen';
 import { EMPTY_COPY, tableCopyOf, withUpkeep } from './table-fold';
 import type { ContractProvider, TupleItem } from '@ton/core';
-import type { FeePricesMessage } from '@stdg/backend-api';
+import type { FeePricesMessage, TableConfigMessage } from '@stdg/backend-api';
 import type { TableCopy } from './table-fold';
 import type { StackEntry, TonApi } from './ton-api';
 
@@ -26,6 +26,31 @@ export const readTableVersion = async (api: TonApi, address: string): Promise<Ve
 
   return [major, minor, patch];
 };
+
+// WIP not final: docs/specs/architecture.md State message, tracked in M4 — the state message also carries the table config and version
+/**
+ * Reads `get_config()` of a ready table for its state messages. The config never changes after the
+ * table is ready, so the table object reads it one time.
+ *
+ * @param api - The TON HTTP API client.
+ * @param address - The raw table address.
+ * @returns The config with no version and no addresses. A table with no config throws.
+ */
+export const readTableConfig = async (api: TonApi, address: string): Promise<TableConfigMessage> => {
+  const config = await GameTable.fromAddress(Address.parse(address)).getConfig(getterProvider(api, address));
+  if (config === null) {
+    throw new Error(`get_config() of ${address} gave no config`);
+  }
+
+  return {
+    blind: config.blind.toString(),
+    turnTime: Number(config.turnTime),
+    deckCount: Number(config.deckCount),
+    minPlayers: Number(config.minPlayers),
+    maxSeats: Number(config.maxSeats)
+  };
+};
+// WIP end: docs/specs/architecture.md State message
 
 /** True for the version 0.0.0 of a table with no config (versioning.md, *Terms*). */
 export const isNotReady = ([major, minor, patch]: Version): boolean => major === 0 && minor === 0 && patch === 0;

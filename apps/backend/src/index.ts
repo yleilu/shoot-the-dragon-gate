@@ -56,6 +56,10 @@ const notReadySocket = async (api: TonApi): Promise<Response> => {
     kind: 'state',
     table: null,
     tableStatus: 'notReady',
+    // WIP not final: docs/specs/architecture.md State message, tracked in M4 — the state message also carries the table config and version
+    config: null,
+    version: null,
+    // WIP end: docs/specs/architecture.md State message
     blockTime,
     feePrices,
     maintainer: { lastTimeout: null, timeoutFailing: null }

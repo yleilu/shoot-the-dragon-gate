@@ -38,11 +38,13 @@ export const tableState = (overrides: Partial<TableStateMessage> = {}): TableSta
   ...overrides,
 });
 
-/** A state message of a ready table with `tableState()` and an empty maintainer field. */
+/** A state message of a ready table of version 0.1.0 with `tableState()`, a blind of 1 DGS and an empty maintainer field. */
 export const stateMessage = (overrides: Partial<StateMessage> = {}): StateMessage => ({
   kind: 'state',
   table: tableState(),
   tableStatus: 'ready',
+  config: { blind: '1000000000', turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6 },
+  version: { major: 0, minor: 1, patch: 0 },
   blockTime: START_MS,
   feePrices: FEE_PRICES,
   maintainer: { lastTimeout: null, timeoutFailing: null },

@@ -57,12 +57,36 @@ export interface TableStateMessage {
   readonly turn: TurnMessage | null;
 }
 
+// WIP not final: docs/specs/architecture.md State message, tracked in M4 — the state message also carries the table config and version
+/** The config of a table from `get_config()`, with no version and no addresses. */
+export interface TableConfigMessage {
+  readonly blind: string;
+  readonly turnTime: number;
+  readonly deckCount: number;
+  readonly minPlayers: number;
+  readonly maxSeats: number;
+}
+
+/** The version of a table from `get_version()`. */
+export interface TableVersionMessage {
+  readonly major: number;
+  readonly minor: number;
+  readonly patch: number;
+}
+// WIP end: docs/specs/architecture.md State message
+
 /** A message of the table object to each browser of the table. */
 export interface StateMessage {
   readonly kind: 'state';
   /** `null` while the table is not ready or out of date. */
   readonly table: TableStateMessage | null;
   readonly tableStatus: 'ready' | 'notReady' | 'outOfDate';
+  // WIP not final: docs/specs/architecture.md State message, tracked in M4 — the state message also carries the table config and version
+  /** The config of a ready table. `null` while the table is not ready or out of date. */
+  readonly config: TableConfigMessage | null;
+  /** The version of the table. `null` while the table is not ready. */
+  readonly version: TableVersionMessage | null;
+  // WIP end: docs/specs/architecture.md State message
   readonly blockTime: number;
   readonly feePrices: FeePricesMessage;
   readonly maintainer: MaintainerField;

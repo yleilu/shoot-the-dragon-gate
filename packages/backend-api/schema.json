@@ -245,6 +245,62 @@
       ],
       "additionalProperties": false
     },
+    "TableConfigMessage": {
+      "type": "object",
+      "properties": {
+        "blind": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "turnTime": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deckCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minPlayers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxSeats": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "blind",
+        "turnTime",
+        "deckCount",
+        "minPlayers",
+        "maxSeats"
+      ],
+      "additionalProperties": false
+    },
+    "TableVersionMessage": {
+      "type": "object",
+      "properties": {
+        "major": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "patch": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "additionalProperties": false
+    },
     "StateMessage": {
       "type": "object",
       "properties": {
@@ -268,6 +324,26 @@
             "outOfDate"
           ]
         },
+        "config": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableConfigMessage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableVersionMessage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "blockTime": {
           "type": "integer",
           "minimum": 0
@@ -283,6 +359,8 @@
         "kind",
         "table",
         "tableStatus",
+        "config",
+        "version",
         "blockTime",
         "feePrices",
         "maintainer"

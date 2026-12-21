@@ -8,6 +8,7 @@ import { CountdownTimer } from '@/components/CountdownTimer';
 import { Hint } from '@/components/Hint';
 import { OutcomeTiles } from '@/components/OutcomeTiles';
 import { PendingButton } from '@/components/PendingButton';
+import { PlayerName } from '@/components/PlayerName';
 import { ReactionLines } from '@/components/ReactionLines';
 import { RemovalNotice } from '@/components/RemovalNotice';
 import { TimeoutOverlay } from '@/components/TimeoutOverlay';
@@ -18,8 +19,8 @@ import { lagText, overlayState, stuckText } from '@/game/card-wait';
 import type { LagLine, WaitingScreen } from '@/game/card-wait';
 import { rankOf } from '@/game/cards';
 import type { Countdown } from '@/game/countdown';
-import { formatDgs, formatDgsOrDash } from '@/game/format';
-import { TIME_READOUT_HINT } from '@/game/hints';
+import { formatDgs, formatDgsOrDash, playerLabel, playerNames } from '@/game/format';
+import { TIME_READOUT_HINT, hintOf } from '@/game/hints';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { actionReactionsAtom, cardKey, chainAtom, pendingAtom, pendingKey, pressAtom, pressResultAtom, trackPendingAtom, turnInputAtom } from '@/state/atoms';
@@ -79,7 +80,11 @@ const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, 
   // The round id of this turn screen. Shoot and Pass carry it (demo.md *Console refusals*, kind 3).
   const { address: tableAddress, config, pot, shoeCopy, seats, roundId } = table;
   const player = snapshot.players.find(({ name }) => name === turn.player);
-  const balance = player === undefined ? 0n : (table.balances.get(player.address) ?? 0n);
+  const names = playerNames(snapshot.players);
+  // A player on turn with no wallet here has a key that is not in this browser (demo.md **Unknown player**).
+  // The balance comes from the state of the table for each player.
+  const unknownHint = player === undefined ? hintOf('unknownPlayer', { onTurn: playerLabel(turn.player, names) }) : null;
+  const balance = table.balances.get(player === undefined ? turn.player : player.address) ?? 0n;
   const equalGates = rankOf(turn.gate1) === rankOf(turn.gate2);
   const max = maxBet(pot, balance, equalGates);
   const locked = countdown !== null && countdown.seconds <= LOCK_SECONDS;
@@ -89,10 +94,10 @@ const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, 
     <>
       <header inert={covered} className="flex items-center gap-2.5 border-b px-[18px] py-3.5">
         <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-lg bg-[#d4d4d8] text-sm font-bold text-[#18181b]">
-          {turn.player.slice(0, 1)}
+          {playerLabel(turn.player, names).slice(0, 1)}
         </span>
         <span className="font-semibold">
-          <span data-testid="turn-player">{turn.player}</span>&apos;s turn
+          <PlayerName testId="turn-player" player={turn.player} names={names} />&apos;s turn
         </span>
         <span className="font-mono text-xs text-muted-foreground">seat {place}</span>
         <span className="flex-auto" />
@@ -147,6 +152,7 @@ const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, 
               variant="outline"
               size="lg"
               hintClassName="flex flex-[2_1_0]"
+              hint={unknownHint}
               className="flex-auto"
               pending={pending.has(cardPendingKey(tableAddress, 'Pass'))}
               onClick={() => onAct({ player: turn.player, action: 'Pass' }, () => chain.pass(turn.player, tableAddress, roundId))}
@@ -156,6 +162,7 @@ const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, 
             <PendingButton
               size="lg"
               hintClassName="flex flex-[3_1_0]"
+              hint={unknownHint}
               className="flex-auto font-semibold"
               pending={pending.has(cardPendingKey(tableAddress, 'Shoot'))}
               onClick={() =>
@@ -209,6 +216,7 @@ export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStal
   const press = useSetAtom(pressAtom);
   const pressResult = useSetAtom(pressResultAtom);
   const { turn, roundId } = table;
+  const names = playerNames(snapshot.players);
   // The reaction of the card lives in the store, so that it stays over a page change (demo.md *Reactions*).
   // The card reads only the key of its shown screen: its table, its round and the player on turn.
   const shownCardKey = turn === null ? null : cardKey(table.address, roundId, turn.player);
@@ -237,10 +245,10 @@ export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStal
   };
   const body = (): React.JSX.Element => {
     if (notice !== null && notice.kind === 'removal') {
-      return <RemovalNotice entry={notice} onNext={acknowledge} />;
+      return <RemovalNotice entry={notice} names={names} onNext={acknowledge} />;
     }
     if (notice !== null) {
-      return notice.outcome === 'adjacent' ? <AdjacentNotice entry={notice} onNext={acknowledge} /> : <NoticeRound entry={notice} header={false} />;
+      return notice.outcome === 'adjacent' ? <AdjacentNotice entry={notice} names={names} onNext={acknowledge} /> : <NoticeRound entry={notice} names={names} header={false} />;
     }
 
     return turn === null || !isReady(table) ? (
@@ -263,10 +271,10 @@ export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStal
   // The timed-out state names the player of the notice. The other states name the player of the expired turn.
   const overlayPlayer = (): string => {
     if (notice !== null && overlay === 'timedOut') {
-      return notice.player;
+      return playerLabel(notice.player, names);
     }
 
-    return turn === null ? '' : turn.player;
+    return turn === null ? '' : playerLabel(turn.player, names);
   };
 
   return (

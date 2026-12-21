@@ -83,7 +83,20 @@ const createInput = ({ chainTime = DEADLINE - 24, ...overrides }: Partial<NextSt
 
 const offline = (lastUpdate: number | null): ChannelState => ({ live: false, lastUpdate });
 
+const UNKNOWN = `0:${'ab'.repeat(30)}12cd`;
+
 describe('nextStepText', () => {
+  test('the Next step line names an unknown player by its short address', () => {
+    const table = createTable({ turn: createTurn({ player: UNKNOWN }), seats: [createSeat({ player: UNKNOWN }), createSeat({ seatKey: 1, player: 'Alice' })] });
+
+    const live = nextStepText(createInput({ table, shownLabel: LABEL }));
+    const idle = nextStepText(createInput({ table }));
+
+    expect(live.text).toContain("0:abab…12cd's turn runs");
+    expect(live.text).not.toContain(UNKNOWN);
+    expect(idle.text).toBe('Shoot or Pass for 0:abab…12cd.');
+  });
+
   test('waiting screen before an expired turn', () => {
     const step = nextStepText(createInput({ chainTime: DEADLINE, shownLabel: LABEL }));
 

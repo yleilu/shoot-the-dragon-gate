@@ -168,6 +168,35 @@ test('demo#1 keys of an older format in localStorage show the unreadable report 
   await expect(page.getByTestId('test-keys-unreadable')).toHaveCount(0);
 });
 
+test('demo#1 with unreadable stored keys, Join of a seated player with no key is disabled and shows the unreadable-keys hint', async ({ page }) => {
+  const stranger = `0:${'1'.repeat(64)}`;
+  await page.addInitScript((item) => {
+    if (sessionStorage.getItem('olderKeysSet') === null) {
+      sessionStorage.setItem('olderKeysSet', 'yes');
+      localStorage.setItem(item, JSON.stringify({ secretKeys: ['00'] }));
+    }
+  }, KEYS_ITEM);
+  const seated = stateMessage({
+    table: tableState({
+      seats: [{ seatKey: 1, player: stranger, paid: true, pendingSkip: false, timeoutCount: 0 }],
+      balances: [{ player: stranger, balance: '30000000000' }],
+    }),
+  });
+  const backend = await installFakeBackend(page, {
+    console: () => [consoleMessage({ tables: [TABLE_A], wallets: [] })],
+    tables: { [TABLE_A]: { states: [seated] } },
+  });
+  await openTestnetConsole(page);
+  await expect(page.getByTestId('test-keys-unreadable')).toBeVisible();
+  await page.evaluate((address) => {
+    window.location.hash = `#/table/${address}`;
+  }, TABLE_A);
+
+  const join = playerRow(page, stranger).getByRole('button', { name: 'Join', exact: true });
+  await expectHint(page, join, UNREADABLE_HINT);
+  expect(backend.relayed).toEqual([]);
+});
+
 test('demo#1 the export of the keys shows the 5 friendly testnet addresses of the wallets', async ({ page }) => {
   await installFakeBackend(page, { console: () => [] });
   await openTestnetConsole(page);

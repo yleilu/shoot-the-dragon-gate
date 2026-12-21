@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { formatAmount, formatClock, formatDgs, formatDgsOrDash, formatTon, formatTonOrDash, parseDgs, parseTon, shortAddress, UNIT } from './format';
+import { formatAmount, formatClock, formatDgs, formatDgsOrDash, formatTon, formatTonOrDash, parseDgs, parseTon, playerLabel, shortAddress, UNIT } from './format';
 
 describe('format', () => {
   test('demo#1 parseDgs and parseTon read decimal text with no float', () => {
@@ -61,5 +61,17 @@ describe('demo#1 the short address of the status bar', () => {
 
   test('demo#1 shortAddress keeps a short text as it is', () => {
     expect(shortAddress('0:00')).toBe('0:00');
+  });
+});
+
+describe('demo#1 the label of a player', () => {
+  const ADDRESS = `0:${'ab'.repeat(30)}12cd`;
+
+  test('playerLabel gives the name', () => {
+    expect(playerLabel(ADDRESS, new Map([[ADDRESS, 'Alice']]))).toBe('Alice');
+  });
+
+  test('playerLabel gives the short address with no name', () => {
+    expect(playerLabel(ADDRESS, new Map())).toBe('0:abab…12cd');
   });
 });

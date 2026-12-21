@@ -65,3 +65,16 @@ export const shortAddress = (address: string): string => {
 
   return `${workchain}:${hex.slice(0, SHORT_DIGITS)}…${hex.slice(-SHORT_DIGITS)}`;
 };
+
+/**
+ * The text that names a player: the player name, else the short address of the player. A player with
+ * no name is a seated player whose key is not in this browser (demo.md *Page layout*, **Unknown player**).
+ *
+ * @param address - The raw address of the player.
+ * @param names - The player name of each known address.
+ */
+export const playerLabel = (address: string, names: ReadonlyMap<string, string>): string => names.get(address) ?? shortAddress(address);
+
+/** The player name of each known address, from the wallets of the console. */
+export const playerNames = (players: readonly { readonly name: string; readonly address: string }[]): ReadonlyMap<string, string> =>
+  new Map(players.map(({ address, name }) => [address, name]));

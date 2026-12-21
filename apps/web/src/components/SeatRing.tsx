@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { PlayerView, ReadyTableView, SeatView, TableView } from '@/chain/types';
+import { PlayerName } from '@/components/PlayerName';
 import { StaleValue } from '@/components/StaleValue';
-import { formatDgs, formatDgsOrDash } from '@/game/format';
+import { formatDgs, formatDgsOrDash, playerLabel } from '@/game/format';
 import { cn } from '@/lib/utils';
 
 // The pill of the mockup: a 264 × 150 box, a straight part of 2 × 66 px and a radius of 46 px.
@@ -55,13 +56,15 @@ interface SeatDetailProps {
   readonly place: number;
   readonly table: TableView;
   readonly player: PlayerView | undefined;
+  readonly names: ReadonlyMap<string, string>;
   readonly below: boolean;
   readonly tableStale: boolean;
   readonly consoleStale: boolean;
 }
 
-const SeatDetail = ({ seat, place, table, player, below, tableStale, consoleStale }: SeatDetailProps): React.JSX.Element => {
-  const balance = player === undefined ? 0n : (table.balances.get(player.address) ?? 0n);
+const SeatDetail = ({ seat, place, table, player, names, below, tableStale, consoleStale }: SeatDetailProps): React.JSX.Element => {
+  // The player balance comes from the state of the table, also for a player whose key is not in this browser (demo.md **Unknown player**).
+  const balance = table.balances.get(player === undefined ? seat.player : player.address) ?? 0n;
 
   return (
     <div
@@ -72,7 +75,9 @@ const SeatDetail = ({ seat, place, table, player, below, tableStale, consoleStal
         below ? 'top-[calc(100%+8px)]' : 'bottom-[calc(100%+8px)]',
       )}
     >
-      <b>{seat.player}</b>{' '}
+      <b>
+        <PlayerName player={seat.player} names={names} />
+      </b>{' '}
       <span className="text-muted-foreground">
         · {place} of {table.seats.length} in seat order
       </span>
@@ -98,6 +103,8 @@ const SeatDetail = ({ seat, place, table, player, below, tableStale, consoleStal
 interface SeatRingProps {
   readonly table: ReadyTableView;
   readonly players: readonly PlayerView[];
+  /** The player name of each known address. */
+  readonly names: ReadonlyMap<string, string>;
   /** True while the table channel is offline, so the balances of the table can be old. */
   readonly tableStale: boolean;
   /** True while the console channel is offline, so the wallet balances can be old. */
@@ -109,7 +116,7 @@ interface SeatRingProps {
  * the others clockwise in seat order. The detail card of a seat shows while the pointer is on the
  * seat. It uses React state and no timer, so it works with the paused clock of the browser tests.
  */
-export const SeatRing = ({ table, players, tableStale, consoleStale }: SeatRingProps): React.JSX.Element => {
+export const SeatRing = ({ table, players, names, tableStale, consoleStale }: SeatRingProps): React.JSX.Element => {
   const [shown, setShown] = useState<string | null>(null);
   const { seats, turn, config } = table;
   const order = ringOrder(seats, turn === null ? null : turn.player);
@@ -145,7 +152,7 @@ export const SeatRing = ({ table, players, tableStale, consoleStale }: SeatRingP
               key={seat.seatKey}
               data-testid={`ring-seat-${seat.player}`}
               tabIndex={0}
-              aria-label={`${seat.player}, ${place} of ${seats.length} in seat order`}
+              aria-label={`${playerLabel(seat.player, names)}, ${place} of ${seats.length} in seat order`}
               className="absolute outline-none"
               style={{ left: Math.round(x - AVATAR_HALF), top: Math.round(y - AVATAR_HALF) }}
               onPointerEnter={() => setShown(seat.player)}
@@ -159,7 +166,7 @@ export const SeatRing = ({ table, players, tableStale, consoleStale }: SeatRingP
                   onTurn && 'shadow-[0_0_0_2px_var(--panel),0_0_0_4px_var(--acc)]',
                 )}
               >
-                {seat.player.slice(0, 1)}
+                {playerLabel(seat.player, names).slice(0, 1)}
               </div>
               <span
                 className={cn(
@@ -167,7 +174,7 @@ export const SeatRing = ({ table, players, tableStale, consoleStale }: SeatRingP
                   onTurn ? 'text-foreground' : 'text-muted-foreground',
                 )}
               >
-                {seat.player}
+                <PlayerName player={seat.player} names={names} />
               </span>
               {shown === seat.player ? (
                 <SeatDetail
@@ -175,6 +182,7 @@ export const SeatRing = ({ table, players, tableStale, consoleStale }: SeatRingP
                   place={place}
                   table={table}
                   player={players.find(({ name }) => name === seat.player)}
+                  names={names}
                   below={below}
                   tableStale={tableStale}
                   consoleStale={consoleStale}

@@ -8,7 +8,7 @@ import { StaleValue } from '@/components/StaleValue';
 import { READING_WALLET_HINT } from '@/components/WalletValue';
 import { rankOf } from '@/game/cards';
 import type { Countdown } from '@/game/countdown';
-import { formatDgs } from '@/game/format';
+import { formatDgs, shortAddress } from '@/game/format';
 import { hintOf } from '@/game/hints';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { cn } from '@/lib/utils';
@@ -39,6 +39,8 @@ interface PlayerRowProps {
   readonly consoleStale: boolean;
   /** The key of the turn screen that the on-turn card shows, or `null` when it shows a waiting screen or none. */
   readonly shownCardKey: string | null;
+  /** True for a seated player whose key is not in this browser: `player.name` is the raw address (demo.md *Page layout*, **Unknown player**). */
+  readonly unknown?: boolean;
 }
 
 // demo.md *Reaction layout*: the result area has the same place and the same width in each row, so
@@ -80,7 +82,7 @@ const SkipMark = ({ needed }: { readonly needed: bigint }): React.JSX.Element =>
  * The row of one player on a table page: the two balance popovers and the actions Join, Leave,
  * Shoot and Pass. Each action goes to the table, and the table checks it (principle 1).
  */
-export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, countdown, tableStale, consoleStale, shownCardKey }: PlayerRowProps): React.JSX.Element => {
+export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, countdown, tableStale, consoleStale, shownCardKey, unknown = false }: PlayerRowProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const pending = useAtomValue(pendingAtom);
   // The result area also shows the reaction of an action of the on-turn card of this player (demo.md *Reactions*).
@@ -98,7 +100,10 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
   const balance = table.balances.get(address) ?? 0n;
   // A table that is not ready takes no action of a player (demo.md *Table not ready*).
   // In testnet mode, a player wallet with keys that the console cannot read sends nothing (demo.md *Disabled controls*).
-  const hint = chain.testKeys?.unreadable === true ? hintOf('unreadableKeys') : table.ready ? null : hintOf('notReady');
+  // The console cannot sign for an unknown player (demo.md **Unknown player**).
+  const label = unknown ? shortAddress(name) : name;
+  const keyHint = unknown ? hintOf('unknownPlayer', { onTurn: label }) : table.ready ? null : hintOf('notReady');
+  const hint = chain.testKeys?.unreadable === true ? hintOf('unreadableKeys') : keyHint;
   // The popover of a wallet that the console did not read yet stays disabled, with the hint of the dash (demo.md *Page layout*, area 4).
   const walletHint = hint === null && dgs === null ? READING_WALLET_HINT : hint;
   const isPending = (action: TableActionInput['action']): boolean => pending.has(rowPendingKey(table.address, { player: name, action }));
@@ -118,10 +123,10 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
           aria-hidden="true"
           className="flex size-8 items-center justify-center rounded-md bg-[#d4d4d8] text-sm font-bold text-[#18181b]"
         >
-          {name.slice(0, 1)}
+          {label.slice(0, 1)}
         </div>
         <div className="flex min-w-[120px] flex-col">
-          <span className="text-sm font-semibold">{name}</span>
+          <span className="text-sm font-semibold">{label}</span>
           <span className="max-w-40 truncate font-mono text-xs text-muted-foreground" title={address}>
             {address}
           </span>

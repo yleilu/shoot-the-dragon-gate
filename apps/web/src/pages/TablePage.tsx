@@ -22,13 +22,18 @@ import { CLIENT_VERSION, majorMinor } from '@/version';
 interface SeatedPlayer {
   readonly seat: SeatView;
   readonly player: PlayerView;
+  /** True when no wallet of this browser has the key of the seated player. */
+  readonly unknown: boolean;
 }
 
 const seatedPlayers = (table: TableView, players: readonly PlayerView[]): readonly SeatedPlayer[] =>
-  table.seats.flatMap((seat) => {
+  table.seats.map((seat): SeatedPlayer => {
     const player = players.find(({ name }) => name === seat.player);
 
-    return player === undefined ? [] : [{ seat, player }];
+    // The table view names a seated player with no wallet here by its raw address (demo.md **Unknown player**).
+    return player === undefined
+      ? { seat, player: { name: seat.player, address: seat.player, ton: null, dgs: null }, unknown: true }
+      : { seat, player, unknown: false };
   });
 
 // WIP not final: docs/specs/demo.md Version mismatch, tracked in M5+ — the page of an out-of-date table shows the mismatch, not the table state
@@ -155,7 +160,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
     );
   const tableArea = mismatch !== null ? mismatch : stateArea;
   // WIP end: docs/specs/demo.md Version mismatch
-  const rowOf = (player: PlayerView, seat: SeatView | null): React.JSX.Element => (
+  const rowOf = (player: PlayerView, seat: SeatView | null, unknown = false): React.JSX.Element => (
     <PlayerRow
       key={player.name}
       player={player}
@@ -168,6 +173,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       tableStale={tableStale}
       consoleStale={consoleStale}
       shownCardKey={shownCardKey}
+      unknown={unknown}
     />
   );
 
@@ -185,7 +191,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
             </span>
           )}
         </h2>
-        {seated.map(({ seat, player }) => rowOf(player, seat))}
+        {seated.map(({ seat, player, unknown }) => rowOf(player, seat, unknown))}
         <h2 className="mt-4 text-base font-semibold">Bench players</h2>
         {bench.map((player) => rowOf(player, null))}
       </section>

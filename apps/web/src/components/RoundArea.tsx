@@ -1,6 +1,7 @@
 import type { ChainSnapshot, ChannelState, ReadyTableView, TableView } from '@/chain/types';
 import { isOffline } from '@/game/channel';
 import type { Countdown } from '@/game/countdown';
+import { playerNames } from '@/game/format';
 import { CardFace } from '@/components/CardFace';
 import { NextStepLine, nextStepText } from '@/components/NextStepLine';
 import { PotPanel } from '@/components/PotPanel';
@@ -45,7 +46,7 @@ interface RoundAreaProps {
 export const RoundArea = ({ table, snapshot, countdown, tableChannel, waitLabel, screensAfter }: RoundAreaProps): React.JSX.Element => {
   const { gate1, gate2, hitCard } = roundCards(table);
   const tableStale = isOffline(tableChannel);
-  // WIP not final: docs/specs/demo.md Round area, tracked in P3 — the names of the players of other browsers come in a later task
+  const names = playerNames(snapshot.players);
   const step = nextStepText({
     table,
     countdown,
@@ -54,9 +55,8 @@ export const RoundArea = ({ table, snapshot, countdown, tableChannel, waitLabel,
     shownLabel: waitLabel,
     screensAfter,
     tableChannel,
-    names: new Map(snapshot.players.map(({ address, name }) => [address, name])),
+    names,
   });
-  // WIP end: docs/specs/demo.md Round area
 
   return (
     <section
@@ -82,9 +82,9 @@ export const RoundArea = ({ table, snapshot, countdown, tableChannel, waitLabel,
           <PotPanel table={table} stale={tableStale} />
         </div>
         <div aria-hidden="true" className="w-px self-stretch bg-border" />
-        <SeatRing table={table} players={snapshot.players} tableStale={tableStale} consoleStale={isOffline(snapshot.consoleChannel)} />
+        <SeatRing table={table} players={snapshot.players} names={names} tableStale={tableStale} consoleStale={isOffline(snapshot.consoleChannel)} />
       </div>
-      <RoundHistory history={table.history} />
+      <RoundHistory history={table.history} names={names} />
     </section>
   );
 };

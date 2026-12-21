@@ -14,6 +14,12 @@ describe('hintOf', () => {
     );
   });
 
+  test('demo#8 the hint of an unknown player shows the short address', () => {
+    expect(hintOf('unknownPlayer', { onTurn: '0:abab…12cd' })).toBe(
+      'This browser has no key for 0:abab…12cd. The browser that holds the key can act for this player.',
+    );
+  });
+
   test('demo#8 the testnet hints have the texts of demo.md', () => {
     expect(TIME_READOUT_HINT).toBe(
       'A message reaches the chain some seconds after the press. A Shoot or a Pass close to the turn deadline can get 1302 TurnExpired.',

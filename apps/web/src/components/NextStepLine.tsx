@@ -3,7 +3,7 @@ import { timeoutSentence } from '@/game/card-wait';
 import { countdownText } from '@/game/countdown';
 import type { Countdown } from '@/game/countdown';
 import { StaleValue } from '@/components/StaleValue';
-import { formatClock } from '@/game/format';
+import { formatClock, playerLabel } from '@/game/format';
 
 /** The inputs of the Next step line (demo.md *Round area*, item 1). */
 export interface NextStepInput {
@@ -61,7 +61,7 @@ export const nextStepText = (input: NextStepInput): NextStep => {
   // Rule 1 text. Rule 0 already shows the mark ⚠, so the 10 s mark is left out after it.
   let rule1: { readonly text: string; readonly timer: string | null; readonly live: boolean; readonly warn: boolean } | null = null;
   if (shownLabel !== null && turn !== null && countdown !== null) {
-    const player = names.get(turn.player) ?? turn.player;
+    const player = playerLabel(turn.player, names);
     if (countdown.expired) {
       rule1 = {
         text: `⚠ ${player}'s turn is expired. ${timeoutSentence(mode, maintainer, table.timeoutFailing)} ${clickText(shownLabel)}`,
@@ -101,7 +101,7 @@ export const nextStepText = (input: NextStepInput): NextStep => {
     return { rule: 4, text: `Join more players: ${seats.length} seated, ${config.minPlayers} needed.`, timer: null, live: false, warn: false };
   }
   if (turn !== null) {
-    return { rule: 5, text: `Shoot or Pass for ${names.get(turn.player) ?? turn.player}.`, timer: null, live: false, warn: false };
+    return { rule: 5, text: `Shoot or Pass for ${playerLabel(turn.player, names)}.`, timer: null, live: false, warn: false };
   }
 
   return { rule: 6, text: 'Wait for the next round.', timer: null, live: false, warn: false };

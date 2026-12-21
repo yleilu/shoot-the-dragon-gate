@@ -268,6 +268,111 @@ test('demo#7 the round history of a testnet table page shows the round, the skip
   await expect(entries.nth(2)).toHaveAttribute('data-outcome', 'win');
 });
 
+// A seated player whose key is not in this browser: the address is no wallet of the console.
+const UNKNOWN = `0:${'1'.repeat(64)}`;
+const UNKNOWN_SHORT = shortAddress(UNKNOWN);
+const UNKNOWN_HINT = `This browser has no key for ${UNKNOWN_SHORT}. The browser that holds the key can act for this player.`;
+
+test('demo#7 unknown player in the round history shows the short address, and the Outcome cell is in view at 1280 x 800', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const backend = await installFakeBackend(page, { console: (addresses) => [consoleWithWallets(addresses)], tables: READY_TABLES });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+  await expect(page.getByTestId('next-step')).toBeVisible();
+  expect(backend.addresses()).toHaveLength(5);
+
+  backend.sendState(
+    TABLE_A,
+    stateMessage({ events: playedRound({ lt: 10, roundId: 2, player: UNKNOWN, gate1: 1, gate2: 12, hitCard: 5, bet: 1_000_000_000n }) }),
+  );
+
+  const entry = page.getByTestId('history-entry');
+  await expect(entry).toHaveCount(1);
+  await expect(entry.locator('td').nth(1)).toHaveText(UNKNOWN_SHORT);
+  await expect(entry.locator('td').nth(6)).toHaveText('win');
+  await expect(entry.locator('td').nth(6)).toBeInViewport({ ratio: 1 });
+  await expect(entry.locator('td').nth(7)).toBeInViewport({ ratio: 1 });
+});
+
+/** A state message of TABLE_A with an unknown player on turn, a balance of 30 DGS for the player and Alice seated. */
+const unknownOnTurn = (alice: string, blockTime: number): ReturnType<typeof stateMessage> =>
+  stateMessage({
+    blockTime,
+    table: tableState({
+      seats: [
+        { seatKey: 1, player: UNKNOWN, paid: true, pendingSkip: false, timeoutCount: 0 },
+        { seatKey: 2, player: alice, paid: true, pendingSkip: false, timeoutCount: 0 },
+      ],
+      balances: [
+        { player: UNKNOWN, balance: '30000000000' },
+        { player: alice, balance: '50000000000' },
+      ],
+      pot: '2000000000',
+      turn: { seatKey: 1, player: UNKNOWN, gate1: 2, gate2: 30, deadline: START_MS + 30_000 },
+    }),
+  });
+
+test('demo#3 seated player with no key shows a row with the short address and the table balance, and a card with that balance and no enabled action', async ({
+  page,
+}) => {
+  const backend = await installFakeBackend(page, { console: (addresses) => [consoleWithWallets(addresses)], tables: READY_TABLES });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+  const [alice = ''] = backend.addresses();
+
+  backend.sendState(TABLE_A, unknownOnTurn(alice, START_MS));
+
+  const row = playerRow(page, UNKNOWN);
+  await expect(row).toBeVisible();
+  await expect(row).toContainText(UNKNOWN_SHORT);
+  await expect(row.getByTestId(`table-balance-${UNKNOWN}`)).toContainText('30.00');
+  for (const action of ['Join', 'Leave', 'Shoot', 'Pass']) {
+    await expect(row.getByRole('button', { name: action, exact: true })).toHaveAttribute('aria-disabled', 'true');
+  }
+  await expect(page.getByTestId(`ring-seat-${UNKNOWN}`)).toContainText(UNKNOWN_SHORT);
+  await expect(page.getByTestId('turn-player')).toHaveText(UNKNOWN_SHORT);
+  await expect(page.getByTestId('next-step')).toContainText(`Shoot or Pass for ${UNKNOWN_SHORT}.`);
+  await expect(page.getByTestId('readout-balance')).toHaveText('30.00');
+  await expect(page.getByTestId('readout-balance')).not.toHaveText('0.00');
+  const card = page.getByTestId('on-turn-card');
+  await expectHint(page, card.getByRole('button', { name: 'Shoot', exact: true }), UNKNOWN_HINT);
+  await expectHint(page, card.getByRole('button', { name: 'Pass', exact: true }), UNKNOWN_HINT);
+  expect(backend.relayed).toEqual([]);
+});
+
+test('demo#3 clear keys while a player of this browser is on turn turns that player into an unknown player with disabled Shoot and Pass', async ({
+  page,
+}) => {
+  const backend = await installFakeBackend(page, { console: (addresses) => [consoleWithWallets(addresses)], tables: READY_TABLES });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+  const [alice = '', bob = ''] = backend.addresses();
+  backend.sendState(TABLE_A, aliceOnTurn(backend.addresses(), START_MS));
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+  const card = page.getByTestId('on-turn-card');
+  await expect(card.getByRole('button', { name: 'Shoot', exact: true })).toBeEnabled();
+
+  // The Test keys panel is on the lobby page.
+  await gotoLobby(page);
+  await page.getByRole('button', { name: 'Clear keys' }).click();
+  await page.getByRole('button', { name: 'Clear the keys' }).click();
+  await expect.poll(() => backend.addresses()).not.toContain(alice);
+  await gotoTable(page, TABLE_A);
+  // The table sockets open again after the clear. The table still seats the old addresses of Alice and Bob.
+  backend.sendState(TABLE_A, aliceOnTurn([alice, bob], START_MS));
+
+  const aliceShort = shortAddress(alice);
+  await expect(page.getByTestId('turn-player')).toHaveText(aliceShort);
+  await expect(page.getByTestId(`ring-seat-${alice}`)).toContainText(aliceShort);
+  await expect(page.getByTestId(`ring-seat-${bob}`)).toContainText(shortAddress(bob));
+  await expectHint(
+    page,
+    card.getByRole('button', { name: 'Shoot', exact: true }),
+    `This browser has no key for ${aliceShort}. The browser that holds the key can act for this player.`,
+  );
+  await expect(card.getByRole('button', { name: 'Pass', exact: true })).toHaveAttribute('aria-disabled', 'true');
+});
+
 // Two ShortTurn removals in the state message of table A: two waiting screens, so the card shows the
 // removal screen and the lag line.
 const twoRemovals = (bob: string, carol: string) => stateMessage({ events: [shortTurnRemoval(10, bob), shortTurnRemoval(11, carol)] });

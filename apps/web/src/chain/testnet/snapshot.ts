@@ -1,7 +1,7 @@
 import { Address } from '@ton/core';
-import type { ConsoleMessage, MaintainerStatusMessage, StateMessage, TurnMessage } from '@stdg/backend-api';
+import type { ConsoleMessage, MaintainerStatusMessage, StateMessage, TableVersionMessage, TurnMessage } from '@stdg/backend-api';
 import { CLIENT_VERSION } from '../../version';
-import type { ChainSnapshot, MaintainerStatus, PlayerView, TableView, TurnView } from '../types';
+import type { ChainSnapshot, MaintainerState, MaintainerStatus, PlayerView, TableConfigView, TableView, TurnView } from '../types';
 
 /** One test player wallet: its player name and its raw address. */
 export interface TestnetWallet {
@@ -72,6 +72,29 @@ const nameOf = (wallets: readonly TestnetWallet[], address: string): string => {
 const turnOf = (wallets: readonly TestnetWallet[], turn: TurnMessage | null): TurnView | null =>
   turn === null ? null : { ...turn, player: nameOf(wallets, turn.player), deadline: secondsOf(turn.deadline) };
 
+/** The MAJOR.MINOR.PATCH text of the version of a state message. */
+const versionText = ({ major, minor, patch }: TableVersionMessage): string => `${major}.${minor}.${patch}`;
+
+// The config view of a state message: `null` while the table is not ready or out of date.
+const configOf = ({ config, version }: StateMessage): TableConfigView | null =>
+  config === null || version === null ? null : { ...config, blind: BigInt(config.blind), version: versionText(version) };
+
+/**
+ * The version of an out-of-date table, as MAJOR.MINOR, from its state message. `null` for each other table.
+ *
+ * @param state - The state of the connection.
+ * @param table - The raw address of the table.
+ */
+export const outOfDateVersion = (state: TestnetState, table: string): string | null => {
+  const channel = state.tables.get(table);
+  const message = channel === undefined ? null : channel.state;
+  if (message === null || message.tableStatus !== 'outOfDate' || message.version === null) {
+    return null;
+  }
+
+  return majorMinor(versionText(message.version));
+};
+
 /**
  * The table view of one lobby table from the last state message of its channel (`demo.md` *Chain
  * connection*). A table with no state message yet is not ready.
@@ -93,9 +116,7 @@ export const tableViewOf = (state: TestnetState, address: string, label: string)
     isTestTable: false,
     label,
     ready: message !== null && message.tableStatus !== 'notReady',
-    // WIP not final: docs/specs/demo.md Chain connection, tracked in M4 — the state message holds no table config, so a testnet table view has none
-    config: null,
-    // WIP end: docs/specs/demo.md Chain connection
+    config: message === null ? null : configOf(message),
     compatible: message !== null && message.tableStatus !== 'outOfDate' && mismatchedBackend(state, address) === null,
     seats,
     balances: new Map(table === null ? [] : table.balances.map(({ player, balance }) => [rawOf(player), BigInt(balance)])),
@@ -116,11 +137,20 @@ export const tableViewOf = (state: TestnetState, address: string, label: string)
   };
 };
 
-const NO_MAINTAINER: MaintainerStatusMessage = { address: '', ton: '0', timeoutsSent: 0, lastTimeout: null, state: 'lost contact' };
+// WIP not final: docs/specs/demo.md Maintainer status, tracked in M4 — the state connecting before the first console message is not a state of the spec
+const NO_MAINTAINER: Omit<MaintainerStatusMessage, 'state'> & { readonly state: MaintainerState } = {
+  address: '',
+  ton: '0',
+  timeoutsSent: 0,
+  lastTimeout: null,
+  state: 'connecting',
+};
+// WIP end: docs/specs/demo.md Maintainer status
 
 /**
  * The maintainer status of the status bar. The console message gives it. With no console message
- * for 10 s, or before the first one, the state is lost contact (`demo.md` *Maintainer status*).
+ * for 10 s, the state is lost contact (`demo.md` *Maintainer status*). Before the first console
+ * message and before those 10 s, the state is connecting.
  *
  * @param state - The state of the connection.
  */
@@ -131,7 +161,7 @@ export const maintainerStatusOf = (state: TestnetState): MaintainerStatus => {
     address: rawOf(address),
     ton: BigInt(ton),
     timeoutsSent,
-    state: state.noConsoleMessage || state.console === null ? 'lost contact' : maintainerState,
+    state: state.noConsoleMessage ? 'lost contact' : maintainerState,
   };
 };
 

@@ -92,6 +92,8 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
   const { address, ton, timeoutsSent, state } = maintainer;
   // On a table page, the state Timeout failing of the table takes the place of each other state (demo.md *Maintainer status*).
   const failing = tableView === undefined ? null : tableView.timeoutFailing;
+  // The states ok and connecting are neutral. Each other state shows the mark ⚠.
+  const warning = failing !== null || (state !== 'ok' && state !== 'connecting');
 
   return (
     <footer
@@ -115,8 +117,8 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
       <span className="shrink-0 font-mono">
         <Bounded testId="maintainer-ton" width={TON_WIDTH} text={formatTon(ton, 3)} className="text-right" /> TON
       </span>
-      <Badge className={`${CHIP} shrink-0 ${failing === null && state === 'ok' ? '' : 'text-foreground'}`}>
-        {failing === null && state === 'ok' ? null : <span aria-hidden="true">⚠</span>}
+      <Badge className={`${CHIP} shrink-0 ${warning ? 'text-foreground' : ''}`}>
+        {warning ? <span aria-hidden="true">⚠</span> : null}
         {failing === null ? (
           <span data-testid="maintainer-state">{state}</span>
         ) : (

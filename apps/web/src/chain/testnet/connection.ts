@@ -7,7 +7,7 @@ import type { ChainConnection, ChainSnapshot, PlayerResult } from '../types';
 import { browserConnect } from './channel';
 import type { Connect } from './channel';
 import { openConsoleChannel } from './console-channel';
-import { majorMinor, mismatchedBackend, testnetSnapshot } from './snapshot';
+import { majorMinor, mismatchedBackend, outOfDateVersion, testnetSnapshot } from './snapshot';
 import type { TableChannelState, TestnetState, TestnetWallet } from './snapshot';
 import { openTableChannel } from './table-channel';
 
@@ -26,8 +26,6 @@ const CONTACT_MS = 10_000;
 const CONTACT_CHECK_MS = 1_000;
 
 const ADDRESS_BYTES = 32;
-/** The table version of a mismatch of an out-of-date table: the state message gives no version. */
-const UNKNOWN_VERSION = 'unknown';
 
 // WIP not final: docs/specs/demo.md Wallets, tracked in M4 — random addresses in memory with no key, not v5r1 wallets with keys in localStorage
 const placeholderWallets = (): readonly TestnetWallet[] =>
@@ -108,23 +106,19 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     }
   });
 
-  // The MAJOR.MINOR that differs from the console: of a backend, or of an out-of-date table, whose
-  // version the state message does not give. `null` when nothing differs.
-  const mismatchOf = (table: string): string | null => {
+  // The version check of each action of a player wallet (`demo.md` *Version mismatch*, `versioning.md`
+  // *Checks of the web client*): first the backend of the channels, then the table.
+  const send = async (table: string): Promise<PlayerResult> => {
+    const consoleVersion = majorMinor(CLIENT_VERSION);
     const backendVersion = mismatchedBackend(state, table);
     if (backendVersion !== null) {
-      return majorMinor(backendVersion);
+      // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a backend of a different MAJOR.MINOR
+      return { ok: false, code: '-1', name: 'BackendVersionMismatch', backendVersion: majorMinor(backendVersion), consoleVersion };
+      // WIP end: docs/specs/demo.md Error texts
     }
-    const channel = state.tables.get(table);
-
-    return channel !== undefined && channel.state !== null && channel.state.tableStatus === 'outOfDate' ? UNKNOWN_VERSION : null;
-  };
-
-  // The version check of each action of a player wallet (`demo.md` *Version mismatch*).
-  const send = async (table: string): Promise<PlayerResult> => {
-    const tableVersion = mismatchOf(table);
+    const tableVersion = outOfDateVersion(state, table);
     if (tableVersion !== null) {
-      return { ok: false, code: '-1', name: 'VersionMismatch', tableVersion, consoleVersion: majorMinor(CLIENT_VERSION) };
+      return { ok: false, code: '-1', name: 'VersionMismatch', tableVersion, consoleVersion };
     }
     // WIP not final: docs/specs/demo.md Chain connection, tracked in M4 — testnet mode signs and relays no message yet
     throw new Error('Testnet mode sends no message yet');

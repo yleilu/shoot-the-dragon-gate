@@ -6,6 +6,7 @@ import { CLIENT_VERSION, installFakeBackend, openTestnetConsole } from './suppor
 import type { FakeBackendScript } from './support/fake-backend';
 import { tableRows } from './support/lobby';
 import { clippedItems, expectOneRow } from './support/status-bar';
+import { expectReaction } from './support/reaction';
 import { playerRow } from './support/table';
 import { expect, test } from './support/test';
 
@@ -140,7 +141,10 @@ test('demo#4 testnet mode shows no next cards control, no chain time control, no
   await expect(page.getByRole('button', { name: /^\+10 TON$|^\+100 DGS$|Faucet/ })).toHaveCount(0);
 
   await gotoTable(page, TABLE_A);
-  await expect(playerRow(page, 'Alice')).toBeVisible();
+  // The config of the state message makes the table page show the ready table.
+  await expect(page.getByTestId('next-step')).toBeVisible();
+  await expect(page.getByTestId('pot-blind')).toHaveText('1.00');
+  await expect(page.getByTestId('table-state')).toHaveCount(0);
   await expect(page.getByTestId('test-controls')).toHaveCount(0);
   await expect(page.getByTestId('next-cards-popover')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Next cards|Chain time|Faucet/ })).toHaveCount(0);
@@ -162,9 +166,55 @@ test('versioning#3 a backend version with a different MINOR shows the mismatch, 
 
   await playerRow(page, 'Alice').getByRole('button', { name: 'Join', exact: true }).click();
 
-  await expect(page.getByTestId('row-result-Alice')).toHaveText('-1 VersionMismatch');
-  await expect(page.getByTestId('row-result-Alice-why')).toContainText(`The table has version ${backendVersion}. The console has version ${consoleVersion}.`);
+  await expectReaction(page, 'row-result-Alice', {
+    code: '-1 BackendVersionMismatch',
+    why: `The backend has version ${backendVersion}. The console has version ${consoleVersion}. The console sends no action of a player wallet through a backend with a different MAJOR.MINOR.`,
+    fix: `Use a backend of version ${consoleVersion}. Or use a console build of version ${backendVersion}.`,
+  });
   expect(backend.relayed).toEqual([]);
+});
+
+test('versioning#3 an out-of-date table shows the mismatch with the table version of the state message, and the console sends no message to the table', async ({
+  page,
+}) => {
+  const [major = '', minor = ''] = CLIENT_VERSION.split('.');
+  const consoleVersion = `${major}.${minor}`;
+  const tableVersion = `${major}.${Number(minor) + 1}`;
+  const backend = await installFakeBackend(page, {
+    console: (addresses) => [consoleWithWallets(addresses)],
+    tables: {
+      ...READY_TABLES,
+      [TABLE_A]: {
+        states: [
+          stateMessage({ table: null, tableStatus: 'outOfDate', config: null, version: { major: Number(major), minor: Number(minor) + 1, patch: 0 } }),
+        ],
+      },
+    },
+  });
+  await openTestnetConsole(page);
+  await expect(tableRows(page)).toHaveCount(2);
+  await gotoTable(page, TABLE_A);
+
+  await playerRow(page, 'Alice').getByRole('button', { name: 'Join', exact: true }).click();
+
+  await expectReaction(page, 'row-result-Alice', {
+    code: '-1 VersionMismatch',
+    why: `The table has version ${tableVersion}. The console has version ${consoleVersion}. The console sends no action of a player wallet to a table with a different MAJOR.MINOR.`,
+    fix: `Use a table of version ${consoleVersion}. Or use a console build of version ${tableVersion} for this table.`,
+  });
+  expect(backend.relayed).toEqual([]);
+});
+
+test('demo#6 before the first console message the status bar shows connecting, and lost contact 10 s after the channel opened', async ({ page }) => {
+  await installFakeBackend(page, { console: () => [] });
+  await openTestnetConsole(page);
+
+  await expect(statusBar(page).getByTestId('maintainer-state')).toHaveText('connecting');
+  await tick(page, 9);
+  await expect(statusBar(page).getByTestId('maintainer-state')).toHaveText('connecting');
+
+  await tick(page, 1);
+  await expect(statusBar(page).getByTestId('maintainer-state')).toHaveText('lost contact');
 });
 
 test('versioning#3 a table WebSocket that sends a notReady state and closes with code 4000 shows the table as not ready, and the console opens that WebSocket again 10 s later', async ({

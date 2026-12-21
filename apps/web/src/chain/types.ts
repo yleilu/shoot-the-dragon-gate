@@ -23,6 +23,17 @@ export type ConsoleRefusal =
       /** The MAJOR.MINOR of the console build. */
       readonly consoleVersion: string;
     }
+  // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a backend of a different MAJOR.MINOR
+  | {
+      readonly ok: false;
+      readonly code: '-1';
+      readonly name: 'BackendVersionMismatch';
+      /** The MAJOR.MINOR of the backend. */
+      readonly backendVersion: string;
+      /** The MAJOR.MINOR of the console build. */
+      readonly consoleVersion: string;
+    }
+  // WIP end: docs/specs/demo.md Error texts
   | {
       readonly ok: false;
       readonly code: 'C5';

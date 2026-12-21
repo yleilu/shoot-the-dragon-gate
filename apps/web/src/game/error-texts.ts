@@ -175,6 +175,16 @@ export const ERROR_TEXTS: readonly ErrorText[] = [
   },
 ];
 
+// WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a backend of a different MAJOR.MINOR
+/** The lines of a backend whose MAJOR.MINOR differs from the console (`versioning.md` *Checks of the web client*). */
+export const BACKEND_VERSION_TEXT: ErrorText = {
+  code: '-1',
+  name: 'BackendVersionMismatch',
+  why: 'The backend has version <backendVersion>. The console has version <consoleVersion>. The console sends no action of a player wallet through a backend with a different MAJOR.MINOR.',
+  fix: 'Use a backend of version <consoleVersion>. Or use a console build of version <backendVersion>.',
+};
+// WIP end: docs/specs/demo.md Error texts
+
 /** The why text and the fix text of a code that no action of the console causes (demo.md *Error texts*). */
 export const FALLBACK_TEXT = {
   why: 'No action of the console causes this code.',
@@ -196,7 +206,8 @@ export const fillSlots = (template: string, values: SlotValues): string =>
  * @param values - The value of each slot.
  */
 export const refusedReaction = (code: string, name: string, values: SlotValues): RefusedReaction => {
-  const text = ERROR_TEXTS.find((row) => row.code === code) ?? FALLBACK_TEXT;
+  const text =
+    name === BACKEND_VERSION_TEXT.name ? BACKEND_VERSION_TEXT : (ERROR_TEXTS.find((row) => row.code === code) ?? FALLBACK_TEXT);
 
   return { kind: 'refused', head: `${code} ${name}`, why: `Why: ${fillSlots(text.why, values)}`, fix: `Fix: ${fillSlots(text.fix, values)}` };
 };

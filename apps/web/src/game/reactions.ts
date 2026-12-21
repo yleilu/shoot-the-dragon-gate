@@ -36,7 +36,9 @@ const positive = (amount: bigint): bigint => (amount > 0n ? amount : 0n);
 const consoleSlots = (refusal: ConsoleRefusal): SlotValues => {
   switch (refusal.code) {
     case '-1':
-      return { tableVersion: refusal.tableVersion, consoleVersion: refusal.consoleVersion };
+      return refusal.name === 'VersionMismatch'
+        ? { tableVersion: refusal.tableVersion, consoleVersion: refusal.consoleVersion }
+        : { backendVersion: refusal.backendVersion, consoleVersion: refusal.consoleVersion };
     case 'C5':
       return {
         ton: formatTon(refusal.ton),

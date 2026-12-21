@@ -84,6 +84,16 @@ describe('testnet chain connection, console channel', () => {
     expect(testnet.socketsOf(`/tables/${TABLE_B}`)).toHaveLength(1);
   });
 
+  test('demo#6 before the first console message the maintainer state is connecting, and lost contact 10 s after the channel opened', async () => {
+    const testnet = await startTestnetChain();
+
+    expect(testnet.chain.snapshot().maintainer.state).toBe('connecting');
+    testnet.time.advance(9_000);
+    expect(testnet.chain.snapshot().maintainer.state).toBe('connecting');
+    testnet.time.advance(1_000);
+    expect(testnet.chain.snapshot().maintainer.state).toBe('lost contact');
+  });
+
   test('demo#6 with no console message the maintainer state stays at 9 s and is lost contact at 10 s', async () => {
     const testnet = await startTestnetChain();
     openConsoleChannel(testnet);
@@ -142,6 +152,7 @@ describe('testnet chain connection, table channel', () => {
     const table = tableOf(testnet, TABLE_A);
     expect(table.ready).toBe(true);
     expect(table.compatible).toBe(true);
+    expect(table.config).toEqual({ blind: UNIT, turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6, version: '0.1.0' });
     expect(table.seats.map(({ player }) => player)).toEqual(['Alice', 'Bob']);
     expect(table.balances.get(alice)).toBe(5n * UNIT);
     expect(table.pot).toBe(2n * UNIT);
@@ -181,27 +192,27 @@ describe('testnet chain connection, table channel', () => {
     expect(testnet.socketsOf(path)).toHaveLength(2);
   });
 
-  test('versioning#3 an outOfDate table is ready and not compatible, and a Join gives -1 VersionMismatch', async () => {
+  test('versioning#3 an outOfDate table is not compatible, and a Join gives -1 VersionMismatch with the table version of the state message', async () => {
     const testnet = await startTestnetChain();
     openConsoleChannel(testnet);
     const socket = lastSocket(testnet, `/tables/${TABLE_A}`);
     socket.openWith();
 
-    socket.receive(stateMessage({ table: null, tableStatus: 'outOfDate' }));
+    socket.receive(stateMessage({ table: null, tableStatus: 'outOfDate', config: null, version: { major: 0, minor: 0, patch: 5 } }));
 
-    expect(tableOf(testnet, TABLE_A)).toMatchObject({ ready: true, compatible: false });
+    expect(tableOf(testnet, TABLE_A)).toMatchObject({ ready: true, compatible: false, config: null });
     expect(await testnet.chain.join('Alice', TABLE_A)).toEqual({
       ok: false,
       code: '-1',
       name: 'VersionMismatch',
-      tableVersion: 'unknown',
+      tableVersion: '0.0',
       consoleVersion: '0.1',
     });
   });
 });
 
 describe('testnet chain connection, version of the backend', () => {
-  test('versioning#3 a table channel with a backend of a different MINOR makes the table not compatible, and a Join gives -1 VersionMismatch', async () => {
+  test('versioning#3 a table channel with a backend of a different MINOR makes the table not compatible, and a Join gives -1 BackendVersionMismatch', async () => {
     const testnet = await startTestnetChain();
     openConsoleChannel(testnet);
     const socket = lastSocket(testnet, `/tables/${TABLE_A}`);
@@ -211,7 +222,7 @@ describe('testnet chain connection, version of the backend', () => {
     const result = await testnet.chain.join('Alice', TABLE_A);
 
     expect(tableOf(testnet, TABLE_A).compatible).toBe(false);
-    expect(result).toEqual({ ok: false, code: '-1', name: 'VersionMismatch', tableVersion: '0.2', consoleVersion: '0.1' });
+    expect(result).toEqual({ ok: false, code: '-1', name: 'BackendVersionMismatch', backendVersion: '0.2', consoleVersion: '0.1' });
   });
 
   test('versioning#3 a console channel with a backend of a different MINOR makes each table not compatible', async () => {
@@ -224,7 +235,7 @@ describe('testnet chain connection, version of the backend', () => {
     socket.receive(stateMessage());
 
     expect(tableOf(testnet, TABLE_A).compatible).toBe(false);
-    expect(await testnet.chain.join('Alice', TABLE_A)).toMatchObject({ code: '-1', tableVersion: '0.2' });
+    expect(await testnet.chain.join('Alice', TABLE_A)).toMatchObject({ code: '-1', name: 'BackendVersionMismatch', backendVersion: '0.2' });
   });
 
   test('versioning#3 backends of the version of the console make the table compatible', async () => {

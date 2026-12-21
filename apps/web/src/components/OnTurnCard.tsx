@@ -81,7 +81,13 @@ const TurnBody = ({ table, snapshot, turn, countdown, reaction, onAct, covered }
         </span>
         <span className="font-mono text-xs text-muted-foreground">seat {place}</span>
         <span className="flex-auto" />
-        {countdown === null ? null : <CountdownTimer countdown={countdown} testId="readout-deadline" className="text-[13px]" />}
+        {countdown === null ? null : countdown.expired ? (
+          <span data-testid="readout-deadline" className="text-[13px]">
+            ⚠ turn expired
+          </span>
+        ) : (
+          <CountdownTimer countdown={countdown} testId="readout-deadline" className="text-[13px]" />
+        )}
       </header>
       <div className="flex flex-auto flex-col gap-3.5 px-[18px] py-4">
         <div inert={covered} className="contents">

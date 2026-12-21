@@ -30,7 +30,7 @@ export interface NextStep {
   readonly timer: string | null;
   /** True while rule 1 applies and the turn deadline is in the future. */
   readonly live: boolean;
-  /** True at 10 s or less in rule 1. A style flag only. */
+  /** True at 10 s or less in rule 1, and after the turn deadline. A style flag only. */
   readonly warn: boolean;
 }
 
@@ -66,7 +66,7 @@ export const nextStepText = (input: NextStepInput): NextStep => {
         text: `⚠ ${player}'s turn is expired. ${timeoutSentence(mode, maintainer, table.timeoutFailing)} ${clickText(shownLabel)}`,
         timer: null,
         live: false,
-        warn: false,
+        warn: true,
       };
     } else {
       const warn = countdown.seconds <= WARN_SECONDS;
@@ -120,7 +120,11 @@ export const NextStepLine = ({ step }: NextStepLineProps): React.JSX.Element => 
   return (
     <div className="flex items-center gap-2.5 rounded-md border bg-secondary px-3 py-2.5">
       <span className="text-xs font-semibold text-muted-foreground">Next step</span>
-      <span data-testid="next-step" className={`text-[13px] ${step.warn ? 'font-semibold' : ''}`}>
+      <span
+        data-testid="next-step"
+        aria-live="polite"
+        className={`text-[13px] ${step.live || step.warn ? 'text-foreground' : ''} ${step.warn ? 'font-semibold' : ''}`}
+      >
         {before}
         {step.timer === null || at < 0 ? null : (
           <span role="timer" className="font-mono">

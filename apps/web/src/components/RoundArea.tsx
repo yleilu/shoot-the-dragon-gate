@@ -37,7 +37,7 @@ interface RoundAreaProps {
 
 /**
  * The round area of a table page (demo.md *Round area*): the next step line, the cards, the pot,
- * the seat ring and the round history. It shows no turn deadline.
+ * the seat ring and the round history.
  */
 export const RoundArea = ({ table, snapshot, countdown, waitLabel, screensAfter }: RoundAreaProps): React.JSX.Element => {
   const { gate1, gate2, hitCard } = roundCards(table);

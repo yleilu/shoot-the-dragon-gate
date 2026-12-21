@@ -88,7 +88,9 @@ describe('nextStepText', () => {
 
     expect(step.rule).toBe(1);
     expect(step.live).toBe(false);
+    expect(step.warn).toBe(true);
     expect(step.text.startsWith("⚠ Bob's turn is expired.")).toBe(true);
+    expect(step.text).not.toContain('⚠ ⚠');
     expect(step.text).toContain('Wait for the Timeout. The maintainer sends it.');
     expect(step.text.endsWith('Click "No move, next round" on the on-turn card.')).toBe(true);
   });

@@ -296,6 +296,9 @@ test('demo#8 case 17: the button of an adjacent-gates card after the chain moved
     .poll(async () => (await tableState(page, table)).history.some(({ outcome }) => outcome === 'timeout'))
     .toBe(true);
   await expect(page.getByTestId('lag-line')).toBeVisible();
+  // Before the click, no Timeout overlay covers the card, and its button is enabled.
+  await expect(page.getByTestId('timeout-overlay')).toHaveCount(0);
+  await expect(onTurnCard(page).getByRole('button', { name: 'No move, next round' })).toBeEnabled();
   const sent = await logLength(page);
   const timedOut = page.getByTestId('timeout-overlay').filter({ hasText: 'has timed out' });
 

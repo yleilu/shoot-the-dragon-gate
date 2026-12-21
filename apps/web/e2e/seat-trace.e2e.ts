@@ -148,6 +148,8 @@ test('demo#7 the removal screen waits through a Timeout with the lag line, and "
   await expect(screen).toBeVisible();
   await expect(page.getByTestId('lag-line')).toHaveText(`Chain is at round ${roundId}, 1 screen left`);
   await expect(page.getByTestId('timeout-overlay')).toHaveCount(0);
+  await expect(page.getByTestId('next-step')).toContainText('1 more screen waits before it');
+  await expect(page.getByTestId('next-step')).toContainText('"Skip to now"');
   const sent = (await messageLog(page)).length;
 
   await page.getByRole('button', { name: 'Skip to now' }).click();
@@ -198,6 +200,9 @@ test('demo#1 demo#4 the adjacent-gates card waits through a Timeout with the lag
   await expect(page.getByTestId('lag-line')).toHaveText(`Chain is at round ${roundId}, ${later} ${later === 1 ? 'screen' : 'screens'} left`);
   // After the round of Alice, the turn goes to Carol, then Bob, then Alice. Each adjacent round on the way adds one screen.
   expect(later).toBe(['Carol', 'Bob', 'Alice'].indexOf(waiting) + 1);
+  await expect(page.getByTestId('timeout-overlay')).toHaveCount(0);
+  await expect(page.getByTestId('next-step')).toContainText(`${later} more ${later === 1 ? 'screen waits' : 'screens wait'} before it`);
+  await expect(page.getByTestId('next-step')).toContainText('"Skip to now"');
   const sent = (await messageLog(page)).length;
 
   await page.getByRole('button', { name: 'Skip to now' }).click();

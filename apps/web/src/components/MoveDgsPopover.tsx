@@ -92,7 +92,12 @@ const MoveForm = ({ dgs, balance, blind, seated, withdrawBlocked, consoleStale, 
       {label}
     </PendingButton>
   );
+  // A Withdraw that waits for a predicted change sends nothing, also by the key Enter in the amount field.
+  const submitHint = busy || direction !== 'Withdraw' ? null : withdrawBlocked;
   const send = (): void => {
+    if (submitHint !== null) {
+      return;
+    }
     const checked = checkAmountText(text, { zeroCheck: true });
     if (checked.ok) {
       onSend(direction, checked.amount);
@@ -101,7 +106,7 @@ const MoveForm = ({ dgs, balance, blind, seated, withdrawBlocked, consoleStale, 
     }
   };
   const submit = (
-    <PendingButton type="submit" size="sm" data-testid="move-dgs-submit" pending={busy} className={cn('min-w-0 flex-auto', mutedWithdraw && cn(MUTED_DASHED, 'bg-transparent hover:bg-accent'))}>
+    <PendingButton type="submit" size="sm" data-testid="move-dgs-submit" pending={busy} hint={submitHint} className={cn('min-w-0 flex-auto', mutedWithdraw && cn(MUTED_DASHED, 'bg-transparent hover:bg-accent'))}>
       <span className="truncate">{busy ? 'Confirming…' : submitText(direction, text)}</span>
     </PendingButton>
   );
@@ -202,7 +207,6 @@ export const MoveDgsPopover = ({ name, hint, open, onOpenChange, ...form }: Move
               const waits = direction === 'Withdraw' && hint === null && withdrawBlocked !== null;
               const button = (
                 <Button
-                  key={direction}
                   type="button"
                   variant="outline"
                   size="sm"
@@ -218,13 +222,12 @@ export const MoveDgsPopover = ({ name, hint, open, onOpenChange, ...form }: Move
                 </Button>
               );
 
-              // The holder is the child of the group, so it takes the joined edge of the group.
-              return waits ? (
-                <Hint key={direction} text={withdrawBlocked} className="[&>button]:rounded-l-none [&>button]:border-l-0">
+              // The holder is always there, so the button keeps its focus when the block starts or ends.
+              // It is the child of the group, so it takes the joined edge of the group.
+              return (
+                <Hint key={direction} text={waits ? withdrawBlocked : null} className={direction === 'Withdraw' ? '[&>button]:rounded-l-none [&>button]:border-l-0' : '[&>button]:rounded-r-none'}>
                   {button}
                 </Hint>
-              ) : (
-                button
               );
             })}
           </ButtonGroup>

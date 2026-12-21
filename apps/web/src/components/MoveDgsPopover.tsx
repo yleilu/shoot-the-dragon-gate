@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { checkAmountText } from '@/game/amount-text';
 import { formatDgs } from '@/game/format';
-import { hintOf } from '@/game/hints';
+import { SEATED_WITHDRAW_HINT, hintOf } from '@/game/hints';
 import { amountReaction } from '@/game/reactions';
 import type { Reaction } from '@/game/reactions';
 import { cn } from '@/lib/utils';
@@ -69,7 +69,7 @@ const MoveForm = ({ dgs, balance, blind, seated, consoleStale, tableStale, pendi
   const [direction, setDirection] = useState<Direction>(preset === null ? start : preset.direction);
   const [text, setText] = useState(preset === null ? '' : preset.amount);
   const busy = pending.Deposit || pending.Withdraw;
-  const pendingHint = busy ? hintOf('pending') : null;
+  const pendingHint = busy ? hintOf('movePending') : null;
   const shown = direction === 'Deposit' ? dgs : balance;
   const unread = shown === null;
   const mutedWithdraw = seated && direction === 'Withdraw' && !busy;
@@ -121,7 +121,7 @@ const MoveForm = ({ dgs, balance, blind, seated, consoleStale, tableStale, pendi
             value: 'Withdraw',
             label: 'Withdraw',
             detail: 'table → wallet',
-            hint: pendingHint ?? (seated ? hintOf('seatedWithdraw') : null),
+            hint: pendingHint ?? (seated ? SEATED_WITHDRAW_HINT : null),
             muted: seated,
           },
         ]}
@@ -165,7 +165,7 @@ const MoveForm = ({ dgs, balance, blind, seated, consoleStale, tableStale, pendi
           {quick(`1 blind (${blind === null ? '—' : formatDgs(blind)})`, blind, hintOf('notReady'))}
           {quick(`5 blinds (${blind === null ? '—' : formatDgs(5n * blind)})`, blind === null ? null : 5n * blind, hintOf('notReady'))}
         </div>
-        {mutedWithdraw ? <Hint text={hintOf('seatedWithdraw')}>{submit}</Hint> : submit}
+        {mutedWithdraw ? <Hint text={SEATED_WITHDRAW_HINT}>{submit}</Hint> : submit}
       </form>
       <ReactionLines reaction={reaction} testId="popover-result" />
     </>

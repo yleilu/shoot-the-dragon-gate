@@ -2,7 +2,8 @@ import { fillSlots } from './error-texts';
 import type { SlotValues } from './error-texts';
 
 /**
- * The hint of each control that the page disables, in the order of demo.md *Disabled controls*.
+ * The hint of each row of demo.md *Disabled controls*, in the order of the spec. `pending` is the seat
+ * and card buttons. `movePending` is the controls of the Move DGS popover.
  * `<step>` is the label of the quick step. `<label>` and `<value>` are the label and the value of
  * the stepper. The other slots are the slots of *Error texts*.
  */
@@ -17,11 +18,18 @@ export const DISABLED_HINTS = {
   connecting: 'Connecting to the backend. The first console message enables this control.',
   notReady: 'The table is not ready yet.',
   pending: 'The action of this button waits for its result. The result enables the button.',
-  unknownPlayer: 'This browser has no key for <onTurn>. The browser that holds the key can act for this player.',
+  movePending: 'The action of this button waits for its result. The result enables the button.',
   maxUnread: 'The console did not read this balance yet. The first read enables Max.',
-  seatedWithdraw: 'A seated player cannot withdraw. Press Leave first. Press to see the table refuse it: 1500 SeatedWithdraw.',
+  unknownPlayer: 'This browser has no key for <onTurn>. The browser that holds the key can act for this player.',
   unreadableKeys: 'The test keys in this browser are unreadable. Press "Clear keys" in the Test keys panel.',
 } as const;
+
+/**
+ * The hint of the Withdraw option and of the submit button for a seated player (demo.md *Move DGS
+ * popover*, **Withdraw of a seated player**). These controls are not disabled, so the hint is not in
+ * `DISABLED_HINTS`.
+ */
+export const SEATED_WITHDRAW_HINT = 'A seated player cannot withdraw. Press Leave first. Press to see the table refuse it: 1500 SeatedWithdraw.';
 
 /** The hint of the time readout of the on-turn card in testnet mode (demo.md *On-turn card*, **Readouts**). */
 export const TIME_READOUT_HINT =

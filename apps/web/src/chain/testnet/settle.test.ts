@@ -83,6 +83,19 @@ describe('testnet chain connection, results of an accepted message', () => {
     expect(await expiring).toEqual({ ok: false, code: 'R3', name: 'MessageExpired', expiry: START_MS / 1_000 + EXPIRY_MS / 1_000 });
   });
 
+  test('demo#8 a refused transaction that arrives in the 10 s after the expiry time ends the action with the refusal, and no R3 follows', async () => {
+    const { testnet, socket } = await startWithTable();
+    const [alice = ''] = helloAddresses(testnet);
+    const { sent } = await settledJoin(testnet);
+
+    testnet.time.advance(EXPIRY_MS + GRACE_MS / 2);
+    expect(await peek(sent)).toBe('pending');
+    socket.receive(stateMessage({ refused: [{ sender: alice, exitCode: 1203, hash: 'h1' }] }));
+    testnet.time.advance(GRACE_MS);
+
+    expect(await sent).toEqual({ ok: false, exitCode: 1203, name: 'JoinBelowBlind' });
+  });
+
   test('demo#8 an accepted message settles one time: the connection keeps no expiry of it after its wait ends', async () => {
     const { testnet } = await startWithTable();
     const accepted = await testnet.chain.join('Alice', TABLE_A);

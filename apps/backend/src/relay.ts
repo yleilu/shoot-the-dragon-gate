@@ -40,8 +40,8 @@ export const V5R1_CODE_HASH: string = WalletContractV5R1.create({ workchain: 0, 
 const SIGNED_EXTERNAL = 0x7369676e;
 // The wallet id, the expiry time and the seqno of a signed request: 3 values of 32 bits.
 const SIGNED_HEADER_BITS = 96;
-// The table object searches for a relayed message until 60 s after the send, the expiry time of the
-// messages of the wallets of this game.
+// The expiry time of the messages of the wallets of this game: 60 s after the send. The table object
+// searches for a relayed message until 10 s after that time.
 const RELAYED_EXPIRY_MS = 60_000;
 
 const refused = (error: string): RelayResponse => ({ ok: false, error });

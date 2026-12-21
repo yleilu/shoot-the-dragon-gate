@@ -7,7 +7,7 @@ import { FeePriceCache, feePricesOfMessage } from './fee-prices';
 import { BudgetSpentError, nextStepAt, RequestBudget } from './request-budget';
 import { alarmMarginMs } from './latency';
 import { COPY_KEY, FAILED_KEY, LAST_TIMEOUT_KEY, maintainerFieldOf, RETRY_KEY, TableReader } from './table-reader';
-import { deadlineCheckAt, nextAlarmAt, READ_INTERVAL_MS, SEARCH_INTERVAL_MS, timeoutsStopped } from './timeout-schedule';
+import { deadlineCheckAt, EXPIRY_GRACE_MS, nextAlarmAt, READ_INTERVAL_MS, SEARCH_INTERVAL_MS, timeoutsStopped } from './timeout-schedule';
 import { tonApiOf } from './ton-api';
 import { BACKEND_VERSION } from './version';
 import { maintainerWalletOf, WALLET_OBJECT_NAME } from './wallet-object';
@@ -237,13 +237,9 @@ export class TableObject extends DurableObject<Env> {
     }
   }
 
-  // *In-flight marker* steps 2 to 5: a search every 3 s until the re-check time, then the re-check.
+  // *In-flight marker* steps 2 to 5: a search every 3 s until the re-check time, one last search at
+  // that time, then the re-check.
   private async checkMarker(marker: StoredMarker, now: number, read: () => Promise<number | null>): Promise<void> {
-    if (now >= marker.recheckAt) {
-      await this.recheck(marker, now, read);
-
-      return;
-    }
     if (now < marker.searchAt) {
       // The alarm came for the read of a connected browser or for a relayed search.
       await this.browserRead(now, read);
@@ -254,27 +250,36 @@ export class TableObject extends DurableObject<Env> {
     // A failed search keeps the marker: the next search or the re-check decides.
     // The wallet transaction comes first. The table transaction in the trace of the message shows that
     // the Timeout reached the table, so the read after it sees the Timeout.
+    let budgetSpent = false;
     const found = await this.pacedApi.findTraceTransaction(marker.hash, this.address).catch((error: unknown) => {
-      if (!(error instanceof BudgetSpentError)) {
+      if (error instanceof BudgetSpentError) {
+        budgetSpent = true;
+      } else {
         console.error('The search for the Timeout %s of table %s failed: %o', marker.hash, this.address, error);
       }
 
       return null;
     });
-    if (found === null) {
-      // A search that the request budget refused comes at the next budget step.
-      const searchAt = Math.min(this.budget.retryAt() ?? now + SEARCH_INTERVAL_MS, marker.recheckAt);
+    if (found !== null) {
+      await this.settle(marker, found.exitCode === null);
+      // This read folds the Timeout. A failed Timeout adds to the count of *Failed Timeouts*. When a
+      // relayed search read in the same alarm, a later read folds the Timeout: the stored copy keeps
+      // the past turn deadline, so the deadline check comes at once.
+      await read();
+
+      return;
+    }
+    if (budgetSpent || now < marker.recheckAt) {
+      // A search that the request budget refused comes at the next budget step, also the last one.
+      const nextSearch = budgetSpent ? (this.budget.retryAt() ?? now + SEARCH_INTERVAL_MS) : now + SEARCH_INTERVAL_MS;
+      const searchAt = now < marker.recheckAt ? Math.min(nextSearch, marker.recheckAt) : nextSearch;
       await this.ctx.storage.put<StoredMarker>(MARKER_KEY, { ...marker, searchAt });
       await this.browserRead(now, read);
 
       return;
     }
 
-    await this.settle(marker, found.exitCode === null);
-    // This read folds the Timeout. A failed Timeout adds to the count of *Failed Timeouts*. When a
-    // relayed search read in the same alarm, a later read folds the Timeout: the stored copy keeps
-    // the past turn deadline, so the deadline check comes at once.
-    await read();
+    await this.recheck(marker, now, read);
   }
 
   private async recheck(marker: StoredMarker, now: number, read: () => Promise<number | null>): Promise<void> {
@@ -333,9 +338,10 @@ export class TableObject extends DurableObject<Env> {
       // so the class type comes from this cast.
       const wallets = this.env.WALLET as unknown as DurableObjectNamespace<WalletObject>;
       const sent = await wallets.getByName(WALLET_OBJECT_NAME).sendTimeout({ table: this.address, roundId, value });
-      const searchAt = Math.min(sent.sentAt + SEARCH_INTERVAL_MS, sent.expiresAt);
+      const recheckAt = sent.expiresAt + EXPIRY_GRACE_MS;
+      const searchAt = Math.min(sent.sentAt + SEARCH_INTERVAL_MS, recheckAt);
       await this.ctx.storage.put<StoredMarker | LastTimeout>({
-        [MARKER_KEY]: { hash: sent.hash, roundId, seqno: sent.seqno, sentAt: sent.sentAt, recheckAt: sent.expiresAt, searchAt },
+        [MARKER_KEY]: { hash: sent.hash, roundId, seqno: sent.seqno, sentAt: sent.sentAt, recheckAt, searchAt },
         [LAST_TIMEOUT_KEY]: { roundId, sentAt: sent.sentAt, state: 'sent' }
       });
 

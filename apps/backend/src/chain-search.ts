@@ -1,6 +1,6 @@
 import { Address } from '@ton/core';
 import { BudgetSpentError, nextStepAt } from './request-budget';
-import { SEARCH_INTERVAL_MS } from './timeout-schedule';
+import { EXPIRY_GRACE_MS, SEARCH_INTERVAL_MS } from './timeout-schedule';
 import type { RelayHash, TraceRefusal } from './recent-events';
 import type { TonApi } from './ton-api';
 
@@ -22,6 +22,9 @@ interface StoredRelayed extends RelayedMessage {
 }
 
 const RELAYED_KEY = 'relayed';
+
+// The time of the final search of a relayed message.
+const endOf = ({ expiresAt }: { readonly expiresAt: number }): number => expiresAt + EXPIRY_GRACE_MS;
 
 /**
  * The relayed messages that wait in a table object. Every 3 s, the table object looks for a
@@ -49,7 +52,7 @@ export class RelayedSearch {
   }
 
   /**
-   * Adds a relayed message. Its first search is 3 s later, or at its expiry time when that comes first.
+   * Adds a relayed message. Its first search is 3 s later, or 10 s after its expiry time when that comes first.
    *
    * @param message - The hash and the expiry time of the message.
    * @param now - The current time.
@@ -58,7 +61,7 @@ export class RelayedSearch {
     const others = (await this.stored()).filter((relayed) => relayed.hash !== hash);
     await this.storage.put<StoredRelayed[]>(RELAYED_KEY, [
       ...others,
-      { hash, expiresAt, wallet, searchAt: Math.min(now + SEARCH_INTERVAL_MS, expiresAt) }
+      { hash, expiresAt, wallet, searchAt: Math.min(now + SEARCH_INTERVAL_MS, endOf({ expiresAt })) }
     ]);
   }
 
@@ -85,9 +88,10 @@ export class RelayedSearch {
   }
 
   /**
-   * Runs each due search. A message whose search ended, or whose expiry time passed, stops waiting. A
-   * failed search keeps the message: the next search or the expiry time decides. A search that the
-   * request budget refused comes at the next budget step.
+   * Runs each due search. A message whose search ended stops waiting. A message also stops after the
+   * final search, 10 s after its expiry time, so no message stops with no search after its expiry
+   * time. A failed search before that time keeps the message. A search that the request budget
+   * refused comes at the next budget step.
    *
    * @param now - The current time.
    * @param table - The raw address of the table.
@@ -107,10 +111,6 @@ export class RelayedSearch {
     const refusedBefore: TraceRefusal[] = [];
     const outcomes = await Promise.all(
       due.map(async (relayed): Promise<'done' | 'waiting' | 'refused'> => {
-        if (now >= relayed.expiresAt) {
-          return 'done';
-        }
-
         const end: SearchEnd | 'refused' = await this.searchEnd(relayed, tableAddress).catch((error: unknown) => {
           if (error instanceof BudgetSpentError) {
             return 'refused' as const;
@@ -120,8 +120,11 @@ export class RelayedSearch {
 
           return null;
         });
-        if (end === 'refused' || end === null) {
-          return end === null ? 'waiting' : end;
+        if (end === 'refused') {
+          return end;
+        }
+        if (end === null) {
+          return now >= endOf(relayed) ? 'done' : 'waiting';
         }
         if (end.kind === 'table') {
           found.push(end.found);
@@ -138,10 +141,11 @@ export class RelayedSearch {
     const refused = hashesWith('refused');
     const searchAtOf = (relayed: StoredRelayed): number => {
       if (refused.has(relayed.hash)) {
-        return Math.min(nextStepAt(now), relayed.expiresAt);
+        // After the final search time, the refused final search comes at the next budget step.
+        return endOf(relayed) > now ? Math.min(nextStepAt(now), endOf(relayed)) : nextStepAt(now);
       }
 
-      return searched.has(relayed.hash) ? Math.min(now + SEARCH_INTERVAL_MS, relayed.expiresAt) : relayed.searchAt;
+      return searched.has(relayed.hash) ? Math.min(now + SEARCH_INTERVAL_MS, endOf(relayed)) : relayed.searchAt;
     };
     // A wake can add a message during the searches, so the update starts from the stored list.
     const next = (await this.stored())

@@ -1,5 +1,6 @@
 // The first import: it sets `globalThis.window` before a TON library loads.
 import '../src/window';
+import { SeatAdded } from '@stdg/contracts-ts/src/gen/GameTable.gen';
 import { reset } from 'cloudflare:test';
 import { exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -37,6 +38,7 @@ import type { FakeTonApi } from './fake-ton-api';
 
 const SEARCH_INTERVAL_MS = 3_000;
 const EXPIRY_MS = 60_000;
+const GRACE_MS = 10_000;
 const STEP_MS = 1_000;
 const RELAY_HASH = 'fake-hash-1';
 const BALANCE_ERROR = 47;
@@ -120,19 +122,18 @@ describe('search for a relayed message', () => {
     expect(await alarmOf()).toBe(TURN_DEADLINE_ALARM_MS);
   });
 
-  test('architecture#4 a relayed message that never reaches the table stops its search at the expiry time, then one read, and with nothing pending no alarm', async () => {
+  test('architecture#4 the search of a relayed message looks every 3 s until 10 s after the expiry time, with one last lookup at that time', async () => {
     const nextInTrace = traceOfRelayed(fake, [TABLE]);
     await relayBoc({ boc: signedBocOf(PLAYER, [join()]) }, depsOf([TABLE]));
     // The wallet transaction lands, and the table transaction never comes.
     nextInTrace();
-    for (let step = 0; step < EXPIRY_MS / SEARCH_INTERVAL_MS - 1; step += 1) {
-      await advanceBy(SEARCH_INTERVAL_MS, stubs());
-    }
-    const readsBeforeExpiry = countOf(fake, READ_PATH);
-    await advanceBy(SEARCH_INTERVAL_MS, stubs());
+    await stepTo(EXPIRY_MS + GRACE_MS - STEP_MS);
+    const beforeEnd = { searches: countOf(fake, SEARCH_PATH), reads: countOf(fake, READ_PATH) };
+    await stepTo(EXPIRY_MS + GRACE_MS);
 
-    expect(readsBeforeExpiry).toBe(0);
-    expect(countOf(fake, SEARCH_PATH)).toBe(EXPIRY_MS / SEARCH_INTERVAL_MS - 1);
+    // Searches at 3, 6, … 69 s, then the final search at 70 s.
+    expect(beforeEnd).toEqual({ searches: 23, reads: 0 });
+    expect(countOf(fake, SEARCH_PATH)).toBe(24);
     expect(countOf(fake, READ_PATH)).toBe(1);
     expect(await alarmOf()).toBeNull();
   });
@@ -189,5 +190,62 @@ describe('search for a relayed message', () => {
 
     expect(countOf(fake, SEARCH_PATH)).toBe(1);
     expect(state.refused).toEqual([{ sender: PLAYER.address.toRawString(), exitCode: JOIN_BELOW_BLIND, hash: RELAY_HASH }]);
+  });
+
+  test('architecture#4 intent 8 a message applied 1 s before its expiry time whose trace shows 5 s after the expiry time is found, and its events carry the relay hash', async () => {
+    await loadTable();
+    const seated = SeatAdded.toCell(SeatAdded.create({ seatKey: 1n, player: PLAYER.address })).toBoc().toString('base64');
+    // The table transaction has the block time 1 s before the expiry time.
+    const nextInTrace = traceOfRelayed(fake, [TABLE], {
+      nowMs: FAKE_START_MS + EXPIRY_MS - 1_000,
+      events: [seated],
+      inMessage: { source: PLAYER.address.toRawString(), body: join().body.toBoc().toString('base64') }
+    });
+    await relayBoc({ boc: signedBocOf(PLAYER, [join()]) }, depsOf([TABLE]));
+    nextInTrace();
+    await stepTo(EXPIRY_MS + GRACE_MS / 2);
+    nextInTrace();
+    await stepTo(EXPIRY_MS + GRACE_MS);
+    const state = await firstState();
+
+    expect(state.events).toEqual([{ lt: '101', hash: RELAY_HASH, body: seated }]);
+  });
+
+  test('architecture#4 a refused transaction of the trace that the search stores before the first load of the table stays after that load', async () => {
+    setJettonWallet(fake, JETTON_MASTER, PLAYER.address, PLAYER_JETTON_WALLET);
+    const nextInTrace = traceOfRelayed(fake, [PLAYER_JETTON_WALLET], { exitCode: BALANCE_ERROR });
+    await relayBoc({ boc: signedBocOf(PLAYER, [deposit(TABLE)]) }, depsOf([TABLE]));
+    nextInTrace();
+    nextInTrace();
+    await stepTo(3_000);
+    const state = await firstState();
+
+    expect(state.refused).toEqual([{ sender: PLAYER.address.toRawString(), exitCode: BALANCE_ERROR, hash: RELAY_HASH }]);
+  });
+
+  test('architecture#4 the refused list keeps the order in which the backend found its entries', async () => {
+    setJettonWallet(fake, JETTON_MASTER, PLAYER.address, PLAYER_JETTON_WALLET);
+    await loadTable();
+    const nextInTrace = traceOfRelayed(fake, [PLAYER_JETTON_WALLET], { exitCode: BALANCE_ERROR });
+    await relayBoc({ boc: signedBocOf(PLAYER, [deposit(TABLE)]) }, depsOf([TABLE]));
+    nextInTrace();
+    nextInTrace();
+    await stepTo(3_000);
+    // A refused Join of the table that a later read finds. Its lt is lower than the lt of the jetton wallet.
+    fake.transactions.push({
+      account: TABLE_RAW,
+      hash: 'table-50',
+      lt: 50n,
+      nowMs: 0,
+      inMessageHash: 'join-50',
+      inMessage: { source: PLAYER.address.toRawString(), body: join().body.toBoc().toString('base64') },
+      exitCode: JOIN_BELOW_BLIND
+    });
+    const state = await firstState();
+
+    expect(state.refused.map(({ exitCode, hash }) => ({ exitCode, hash }))).toEqual([
+      { exitCode: BALANCE_ERROR, hash: RELAY_HASH },
+      { exitCode: JOIN_BELOW_BLIND, hash: 'join-50' }
+    ]);
   });
 });

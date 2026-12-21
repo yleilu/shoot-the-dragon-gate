@@ -5,10 +5,13 @@ import { countdownText } from '@/game/countdown';
 import type { Countdown } from '@/game/countdown';
 import { StaleValue } from '@/components/StaleValue';
 import { formatClock, playerLabel } from '@/game/format';
+import type { ShownTurn } from '@/game/prediction';
 
 /** The inputs of the Next step line (demo.md *Round area*, item 1). */
 export interface NextStepInput {
   readonly table: ReadyTableView;
+  /** The shown turn: the confirmed turn, or the predicted turn. `null` when the shown copy has no turn. */
+  readonly turn: ShownTurn | null;
   /** The turn countdown of the page, or `null` when no turn waits. */
   readonly countdown: Countdown | null;
   readonly mode: Mode;
@@ -50,6 +53,8 @@ const screensText = (screensAfter: number, label: string): string =>
     ? `Click "${label}" to go to it.`
     : `${screensAfter} more ${screensAfter === 1 ? 'screen waits' : 'screens wait'} before it: click "${label}", or click "Skip to now" to go to the turn now.`;
 
+const turnPlayerOf = (turn: ShownTurn | null): string | null => (turn === null ? null : turn.kind === 'confirmed' ? turn.turn.player : turn.player);
+
 /**
  * The next action for the tester, from the first rule that matches (demo.md *Round area*, **Next step line**).
  *
@@ -57,22 +62,23 @@ const screensText = (screensAfter: number, label: string): string =>
  * @returns The rule, the text and the style flags.
  */
 export const nextStepText = (input: NextStepInput): NextStep => {
-  const { turn } = input.table;
-  const label = turn === null ? null : playerLabel(turn.player, input.names);
-  const unknown = turn === null || label === null || label === turn.player || input.names.has(turn.player) ? null : { label, address: turn.player };
+  const player = turnPlayerOf(input.turn);
+  const label = player === null ? null : playerLabel(player, input.names);
+  const unknown = player === null || label === null || label === player || input.names.has(player) ? null : { label, address: player };
 
   return { ...stepOf(input), unknown };
 };
 
 const stepOf = (input: NextStepInput): Omit<NextStep, 'unknown'> => {
-  const { table, countdown, mode, maintainer, shownLabel, screensAfter, tableChannel, names } = input;
-  const { turn, seats, config } = table;
+  const { table, turn, countdown, mode, maintainer, shownLabel, screensAfter, tableChannel, names } = input;
+  const { seats, config } = table;
+  const turnPlayer = turnPlayerOf(turn);
   const offline = mode === 'testnet' && tableChannel !== null && !tableChannel.live;
 
   // Rule 1 text. Rule 0 already shows the mark ⚠, so the 10 s mark is left out after it.
   let rule1: { readonly text: string; readonly timer: string | null; readonly live: boolean; readonly warn: boolean } | null = null;
-  if (shownLabel !== null && turn !== null && countdown !== null) {
-    const player = playerLabel(turn.player, names);
+  if (shownLabel !== null && turnPlayer !== null && countdown !== null) {
+    const player = playerLabel(turnPlayer, names);
     if (countdown.expired) {
       rule1 = {
         text: `⚠ ${player}'s turn is expired. ${timeoutSentence(mode, maintainer, table.timeoutFailing)} ${clickText(shownLabel)}`,
@@ -111,8 +117,11 @@ const stepOf = (input: NextStepInput): Omit<NextStep, 'unknown'> => {
   if (seats.length < config.minPlayers) {
     return { rule: 4, text: `Join more players: ${seats.length} seated, ${config.minPlayers} needed.`, timer: null, live: false, warn: false };
   }
-  if (turn !== null) {
-    return { rule: 5, text: `Shoot or Pass for ${playerLabel(turn.player, names)}.`, timer: null, live: false, warn: false };
+  if (turn !== null && turnPlayer !== null) {
+    const player = playerLabel(turnPlayer, names);
+    const text = turn.kind === 'predicted' ? `Wait for the chain to start the turn of ${player}.` : `Shoot or Pass for ${player}.`;
+
+    return { rule: 5, text, timer: null, live: false, warn: false };
   }
 
   return { rule: 6, text: 'Wait for the next round.', timer: null, live: false, warn: false };

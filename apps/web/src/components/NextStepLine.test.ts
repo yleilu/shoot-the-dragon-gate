@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import type { ReadyTableView, SeatView, TurnView } from '@/chain/types';
 import { UNIT } from '@/game/format';
 import type { ChannelState, MaintainerStatus } from '@/chain/types';
-import { turnCountdown } from '@/game/countdown';
+import { estimatedCountdown, turnCountdown } from '@/game/countdown';
+import { shownTurn } from '@/game/prediction';
 import { type NextStepInput, nextStepText } from './NextStepLine';
 
 const DEADLINE = 1000;
@@ -69,10 +70,13 @@ const createMaintainer = (state: MaintainerStatus['state'] = 'ok'): MaintainerSt
 const createInput = ({ chainTime = DEADLINE - 24, ...overrides }: Partial<NextStepInput> & { readonly chainTime?: number } = {}): NextStepInput => {
   const { table = createTable(), mode = 'simulated', tableChannel = null } = overrides;
   const stale = mode === 'testnet' && tableChannel !== null && !tableChannel.live;
+  const turn = shownTurn(table);
+  const countdown = turn === null ? null : turn.kind === 'confirmed' ? turnCountdown(turn.turn, chainTime, stale) : estimatedCountdown(turn.deadline, chainTime, stale);
 
   return {
     table,
-    countdown: turnCountdown(table.turn, chainTime, stale),
+    turn,
+    countdown,
     mode,
     maintainer: createMaintainer(),
     shownLabel: null,
@@ -244,5 +248,45 @@ describe('nextStepText', () => {
 
     expect(step.rule).toBe(6);
     expect(step.text).toBe('Wait for the next round.');
+  });
+
+  describe('a predicted turn', () => {
+    // Alice timed out at 976: Bob is on turn, with the estimated deadline 976 + 30 = 1006.
+    const predicted = (): ReadyTableView =>
+      createTable({
+        turn: createTurn({ seatKey: 1, player: 'Alice' }),
+        prediction: {
+          seats: [createSeat({ seatKey: 1, player: 'Alice' }), createSeat({ seatKey: 0, player: 'Bob' })],
+          balances: new Map(),
+          pot: UNIT,
+          turn: { seatKey: 0, player: 'Bob' },
+          messages: [{ kind: 'timeout', hash: 'h', roundId: 1n, player: 'Alice', sentAt: 976, endsRound: true }],
+        },
+      });
+
+    test('rule 5 for a predicted turn', () => {
+      const step = nextStepText(createInput({ table: predicted() }));
+
+      expect(step.rule).toBe(5);
+      expect(step.text).toBe('Wait for the chain to start the turn of Bob.');
+    });
+
+    test('rule 1 with a predicted turn', () => {
+      const step = nextStepText(createInput({ table: predicted(), shownLabel: LABEL, chainTime: 982 }));
+
+      expect(step.rule).toBe(1);
+      expect(step.text).toBe('Bob\'s turn runs · ≈ 24 s left. Click "No move, next round" to go to it.');
+      expect(step.timer).toBe('≈ 24 s left');
+    });
+
+    test('a predicted turn at ≈ 0 s is never expired', () => {
+      const idle = nextStepText(createInput({ table: predicted(), chainTime: 5000 }));
+      const waiting = nextStepText(createInput({ table: predicted(), shownLabel: LABEL, chainTime: 5000 }));
+
+      expect(idle.rule).toBe(5);
+      expect(waiting.rule).toBe(1);
+      expect(waiting.text).toBe('⚠ Bob\'s turn runs · ≈ 0 s left. Click "No move, next round" to go to it.');
+      expect(waiting.text).not.toContain("turn is expired");
+    });
   });
 });

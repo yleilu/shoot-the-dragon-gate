@@ -70,6 +70,13 @@ export const shownTurn = (table: TableView): ShownTurn | null => {
   return by === null ? null : { kind: 'predicted', ...predicted, deadline: by.sentAt + config.turnTime, by };
 };
 
+/** The player of the shown turn, or `null` when the shown copy has no turn. */
+export const shownTurnPlayer = (table: TableView): string | null => {
+  const shown = shownTurn(table);
+
+  return shown === null ? null : shown.kind === 'confirmed' ? shown.turn.player : shown.player;
+};
+
 const seatOf = (seats: readonly SeatView[], player: string): SeatView | undefined => seats.find((seat) => seat.player === player);
 
 const sameSeat = (left: SeatView | undefined, right: SeatView | undefined): boolean =>

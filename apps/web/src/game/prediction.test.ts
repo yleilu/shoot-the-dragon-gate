@@ -15,6 +15,7 @@ import {
   shownSeats,
   shownSkips,
   shownTurn,
+  shownTurnPlayer,
 } from './prediction';
 
 const seat = (seatKey: number, player: string, overrides: Partial<SeatView> = {}): SeatView => ({
@@ -141,6 +142,12 @@ describe('the shown copy of a prediction', () => {
 
     expect(shown).toEqual({ kind: 'predicted', seatKey: 2, player: 'Bob', deadline: 1030, by: message('timeout', 'Alice') });
     expect(estimatedDeadline(afterTimeout)).toBe(1030);
+  });
+
+  test('the player of the shown turn is the confirmed or the predicted player, or null', () => {
+    expect(shownTurnPlayer(confirmed)).toBe('Alice');
+    expect(shownTurnPlayer(afterTimeout)).toBe('Bob');
+    expect(shownTurnPlayer({ ...confirmed, turn: null })).toBeNull();
   });
 
   test('a predicted turn equal to the confirmed turn gives the confirmed turn', () => {

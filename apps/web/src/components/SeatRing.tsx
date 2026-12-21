@@ -4,7 +4,7 @@ import { PendingMark } from '@/components/PendingMark';
 import { PlayerName } from '@/components/PlayerName';
 import { StaleValue } from '@/components/StaleValue';
 import { formatDgs, formatDgsOrDash, playerLabel } from '@/game/format';
-import { pendingHint, ringPending, shownBalance, shownSeats, shownTurn } from '@/game/prediction';
+import { pendingHint, ringPending, shownBalance, shownSeats, shownTurnPlayer } from '@/game/prediction';
 import { cn } from '@/lib/utils';
 
 // The pill of the mockup: a 264 × 150 box, a straight part of 2 × 66 px and a radius of 46 px.
@@ -113,8 +113,7 @@ export const SeatRing = ({ table, players, names, tableStale, consoleStale }: Se
   const [shown, setShown] = useState<string | null>(null);
   const { config } = table;
   const seats = shownSeats(table);
-  const turnNow = shownTurn(table);
-  const turnPlayer = turnNow === null ? null : turnNow.kind === 'confirmed' ? turnNow.turn.player : turnNow.player;
+  const turnPlayer = shownTurnPlayer(table);
 
   return (
     <div className="relative flex-[0_0_264px] self-center" style={{ height: HEIGHT }}>

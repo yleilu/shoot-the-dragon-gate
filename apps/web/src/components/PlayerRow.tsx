@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import type { Countdown } from '@/game/countdown';
 import { formatDgs, shortAddress } from '@/game/format';
 import { hintOf } from '@/game/hints';
-import { shownBalance, shownSeats, shownSkips, shownTurn } from '@/game/prediction';
+import { shownBalance, shownSeats, shownSkips, shownTurnPlayer } from '@/game/prediction';
 import { joinShortAmount } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { cn } from '@/lib/utils';
@@ -96,8 +96,7 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
   const cardReactions = cardReactionsOf(useAtomValue(actionReactionsAtom), table.address, player.name, shownCardKey);
   const { name, address, dgs } = player;
   // The row reads the shown copy: the predicted copy while the state message holds a prediction (demo.md *Predictions*).
-  const shown = shownTurn(table);
-  const onTurn = shown !== null && (shown.kind === 'confirmed' ? shown.turn.player : shown.player) === name;
+  const onTurn = shownTurnPlayer(table) === name;
   const run = (input: Omit<TableActionInput, 'player'>, action: () => Promise<PlayerResult>): void =>
     onAction({ player: name, ...input }, action);
   const popoverReaction = (): Reaction | null =>

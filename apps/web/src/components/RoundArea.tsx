@@ -4,6 +4,7 @@ import type { Countdown } from '@/game/countdown';
 import { playerNames } from '@/game/format';
 import { CardFace } from '@/components/CardFace';
 import { NextStepLine, nextStepText } from '@/components/NextStepLine';
+import { shownTurn } from '@/game/prediction';
 import { PotPanel } from '@/components/PotPanel';
 import { RoundHistory } from '@/components/RoundHistory';
 import { SeatRing } from '@/components/SeatRing';
@@ -49,6 +50,7 @@ export const RoundArea = ({ table, snapshot, countdown, tableChannel, waitLabel,
   const names = playerNames(snapshot.players);
   const step = nextStepText({
     table,
+    turn: shownTurn(table),
     countdown,
     mode: snapshot.mode,
     maintainer: snapshot.maintainer,

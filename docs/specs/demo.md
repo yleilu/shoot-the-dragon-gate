@@ -58,6 +58,11 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **Chain time:** the time of the `@ton/sandbox` chain in simulated mode. Each transaction on that chain uses the chain time as its block time.
 - **Tick:** one update of the chain time from the browser clock.
 - **Time offset:** the total amount by which the chain time control moved the chain time ahead of the browser clock.
+- **Block interval:** in simulated mode, the time from one block of the simulated chain to the next block. The URL parameter `?blockMs=` sets it (see *Blocks*).
+- **Block:** one step of the simulated chain when the block interval is above 0. In one block, the chain connection runs each message that waits for that block, at one block time (see *Blocks*).
+- **Trace:** the external message of one send and each transaction that follows from it on the simulated chain.
+- **Message hop:** one message of a trace and the transaction that runs it. The message is the external message of the send, an internal message or a bounce.
+- **Finality block:** the block after the block of the last transaction of a trace. The action of that trace gets its result at its finality block (see *Blocks*).
 - **DGS:** the table jetton that the console uses (see `gameplay/money.md`).
 - **Start funding:** the TON and the DGS that the chain connection of simulated mode gives each player wallet, and the TON that it gives the maintainer wallet, when the simulated chain starts.
 - **Timeout reserve:** the TON that the maintainer wallet needs to send one Timeout. It is the minimum TON of a Timeout plus 0.01 TON for the fees of the maintainer wallet. The minimum TON of a Timeout follows the fee prices of the chain (`contracts/table.md`, *Gas and fees*). The 0.01 TON is a design value of the console.
@@ -84,7 +89,7 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **Waiting screen:** an adjacent-gates card, a "Timed out" overlay or a removal screen. Each one waits for a click of the tester (see *On-turn card*).
 - **Removal screen:** the screen of the on-turn card that shows a seat removal at a turn start (see *On-turn card*).
 - **Skip mark:** the mark on the row of a seated player who has a pending skip (`gameplay/table-flow.md`, *Turn start*). See *Page layout*.
-- **Test handle:** the object that the chain connection of simulated mode gives the browser tests. A test reads the state through it. A test can also send `SetNextCards` through it, with no control of the page. A test can also stop each message of an open after the deploy message of the lobby, so that the lobby gets no reply from the table (see *Misuse cases*, case 42).
+- **Test handle:** the object that the chain connection of simulated mode gives the browser tests. A test reads the state through it: the same snapshot that the page shows. A test can also read the number of the current block. It can also read the block of each message that the chain connection records. A test can also send `SetNextCards` through it, with no control of the page. A test can also stop each message of an open after the deploy message of the lobby, so that the lobby gets no reply from the table (see *Misuse cases*, case 42).
 - **Lag line:** the line at the top of the on-turn card that tells the tester that the card is behind the chain (see *On-turn card*).
 - **Test table:** the one TestGameTable that the chain connection of simulated mode deploys directly, with no lobby, when the simulated chain starts (see *Chain connection*).
 - **Lobby table:** a GameTable that GameLobby opened.
@@ -118,6 +123,7 @@ Serves intents 2, 3, 5, 6, 9 and 12.
 - GameLobby deploys only GameTable code. So each lobby table has no `SetNextCards`, and only the test table has a next-card queue.
 - The simulated mode version reads the lobby table list with the getters of GameLobby, with the steps of `contracts/lobby.md`, *Table list*. It reads the list again after each send to GameLobby. It reads the open result of an open from the messages and the events of that send: `TableOpenRefused`, `TableDeployBounced` or the event `TableOpened`, each with the `queryId` of the open.
 - The simulated mode version holds the simulated maintainer (see *Simulated maintainer*).
+- The simulated mode version runs the trace of each send in blocks at the block interval (see *Blocks*). The URL parameter `?blockMs=` sets the block interval.
 - After the deploy, the simulated mode version gives each player wallet its start funding. It adds 10 TON to the player wallet. It mints 200 DGS through the jetton master to the jetton wallet of that player. It also adds 1 TON to the maintainer wallet. A test can set a smaller TON amount for the maintainer wallet and for a player wallet. These amounts are design values of the console, not rules of the contracts.
 - The testnet mode version signs each player message in the browser and sends the signed BOC to the relay of the backend (`architecture.md`, *Player message relay*). It uses production GameTable contracts only (principle 3).
 - The testnet mode version reads the data of a table from the state messages of the table object of that table (`architecture.md`, *State message*), as `architecture.md` sets for a client. This includes the two Timeout values of the table (see *Timeout status*). From the maintainer field, it reads only the last Timeout of the table and the state Timeout failing. It reads the other parts of the maintainer status only from the console messages. From the recent events of the state messages, it reads the round history of the table page (*Round area*). From the refused transactions of the state messages, it reads the refusals of the actions of the console (see *Reactions*).
@@ -147,9 +153,9 @@ Serves intents 2, 3 and 4, and principle 9.
 In simulated mode, the chain time follows real time. So a turn expires in simulated mode in the same way as on testnet.
 
 1. The chain connection of simulated mode keeps a time offset. At the start, the time offset is 0.
-2. About every second, the chain connection runs a tick. A tick sets the chain time to the browser clock plus the time offset.
+2. With a block interval of 0, the chain connection runs a tick about every second. With a block interval above 0, each block runs a tick at its start (see *Blocks*). A tick sets the chain time to the browser clock plus the time offset.
 3. A tick never moves the chain time back. When the browser clock plus the time offset is before the current chain time, the tick keeps the current chain time.
-4. The chain connection runs one send or one tick at a time. A tick never runs during the send of a message.
+4. The chain connection runs one job at a time: a send, a tick, a move of the chain time control or a block. A job never runs during a different job. With a block interval above 0, a send only puts its external message on the list of the next block. The transactions of its trace run in the later blocks.
 5. After each tick, the simulated maintainer reads the upkeep state (see *Simulated maintainer*).
 
 When the player on turn does not act, the chain time reaches the turn deadline in real time. Then the simulated maintainer sends the Timeout, as the backend does on testnet.
@@ -160,12 +166,59 @@ The chain time control (see *Test controls*) works as follows:
 
 1. The tester chooses an amount of time.
 2. The control adds that amount to the time offset.
-3. The control runs a tick at once. So the chain time moves forward by that amount.
+3. The control runs a tick at once. So the chain time moves forward by that amount. With a block interval above 0, the page shows the new chain time at the next block (*Blocks*, **Snapshot**).
 4. Each later tick uses the new time offset. So the chain time never moves back after a move.
 
 The control only moves the chain time. It sends no message and no Timeout.
 
-The chain connection reads the browser clock through one clock function. It runs the ticks through one timer. A test replaces both with a fake clock and a fake timer. So a test of the chain time does not depend on the wall clock (principle 5).
+The chain connection reads the browser clock through one clock function. It runs the ticks and the blocks through one timer. A test replaces both with a fake clock and a fake timer. So a test of the chain time does not depend on the wall clock (principle 5).
+
+### Blocks
+
+Serves intents 2 and 12, and principles 5 and 9.
+
+In simulated mode, the simulated chain makes blocks at the speed of TON mainnet. So the pending state of each action shows for about as long as on mainnet. The design reasons:
+
+- TON mainnet makes a block about every 400 ms since Catchain 2.0. A transaction is final about 0.4 to 1 s after its block (docs.ton.org, *Sub-second finality*).
+- TON documents no time for one message hop. The console uses one hop for each block as its model.
+- With this model, a Pass takes about 1.2 s and a Deposit about 2 s. The exact time depends on the number of hops of the trace.
+
+**Block interval.**
+
+1. The URL parameter `?blockMs=<n>` sets the block interval in milliseconds. `<n>` is a whole number from 0 to 10000.
+2. With no `?blockMs=`, the page uses a block interval of 400 ms.
+3. A value that is not a whole number from 0 to 10000 stops the start. The page shows the start failure view (*Page layout*, **Start view**) with the error name `BlockIntervalInvalid`.
+4. A test that creates the chain connection directly gets a block interval of 0, unless the test sets a different value.
+5. Each automated browser test loads the page with `?blockMs=0`, unless the test sets a different value.
+6. In testnet mode, the console ignores `?blockMs=`. The chain makes its own blocks.
+
+The deploy and the start funding (*Chain connection*) run at once, with no blocks, before the page shows the chain. The blocks start after that.
+
+**Blocks with an interval above 0.**
+
+1. The chain connection runs a block at each block interval, through the one timer of *Chain time*.
+2. A block first runs a tick. So each transaction of the block has the chain time of that block as its block time.
+3. Then the block runs each message on the list of that block, in the order in which the messages entered the list.
+4. A send puts its external message on the list of the next block, and runs no transaction itself. This applies to each send: of a control of the page, of the test handle, of a faucet and of the simulated maintainer.
+5. Each internal message and each bounce that a transaction creates goes on the list of the next block. So each message hop of a trace takes one block.
+6. After the messages of the block, the simulated maintainer reads the upkeep state (*Simulated maintainer*).
+7. The trace of a send ends in the block in which its transactions create no new message. The next block is the finality block of that trace.
+8. At its finality block, the action of the trace gets its result: the chain result or a refusal (*Reactions*).
+
+The browser can delay a block, for example in a hidden tab. The late block runs each message on its list at the chain time of that block. A delay changes no order of the messages.
+
+A Shoot or a Pass reaches the table one block or more after the press. When the block time of that transaction is at or after the turn deadline, the table refuses it with `1302 TurnExpired`, as on testnet.
+
+**Snapshot.** With a block interval above 0, the page sees the chain one block late. At the start of each block, before its tick, the chain connection publishes the snapshot that it read at the end of the previous block. So the result of an action and the state change of that action show at the same time, at the finality block. While a trace runs, the snapshot can show the state after some of its hops. For example, the wallet balance of a Deposit goes down before the player balance goes up. The pending state of the action shows during that time.
+
+**Effects on the page.** With a block interval above 0:
+
+- Each pending action shows its spinner and "sending" until the finality block of its trace (*Reactions*, **Pending actions**). The Move DGS popover shows its confirming state until that block.
+- A console refusal sends no message, so its reaction shows at once.
+- The Timeout overlay shows the state Waiting from the turn deadline until the finality block of the Timeout. Then it shows "Timed out" (*On-turn card*, **Timeout overlay**).
+- A Timeout can move the turn while a card action waits for its result. The card then follows *Reactions*, **Card actions and a new screen**.
+
+**Block interval 0.** The chain connection makes no blocks. A send runs each transaction of its trace at once, in the send. The action gets its result in the send, and the chain connection publishes the snapshot after the send. The ticks follow *Chain time*.
 
 ### Page layout
 
@@ -566,9 +619,11 @@ Serves intents 1, 2, 4 and 6, and principle 9.
 
 The simulated maintainer is in the chain connection of simulated mode. It acts as the backend does (`architecture.md`, *Timeout flow*):
 
-1. After each transaction on the simulated chain and after each tick, it reads the upkeep state of the table through the upkeep interface (`contracts/table.md`). A move of the chain time control also runs a tick (see *Chain time*).
+1. After each transaction on the simulated chain and after each tick, it reads the upkeep state of the table through the upkeep interface (`contracts/table.md`). A move of the chain time control also runs a tick (see *Chain time*). With a block interval above 0, it reads the upkeep state after each block and after each move of the chain time control (see *Blocks*).
 2. When a turn waits and the chain time is at or after the turn deadline, it reads the TON balance of the maintainer wallet. When the balance is at least the Timeout reserve, it sends a Timeout from the maintainer wallet of the simulated chain. The Timeout holds the current round id and carries the minimum TON of a Timeout.
 3. The table checks this Timeout as it checks each Timeout (`gameplay/round.md` intent 6).
+
+With a block interval above 0, the Timeout goes on the list of the next block, as each send does (*Blocks*). Until the trace of that Timeout ends, the simulated maintainer sends no second Timeout for the same table and round.
 
 When the balance is less than the Timeout reserve, the simulated maintainer sends no Timeout. The turn stays expired, and the game waits. The tester can press the maintainer faucet (see *Test controls*). The faucet transfer is a transaction on the simulated chain. So after this transaction, or after the next tick, the simulated maintainer reads the upkeep state again and sends the Timeout.
 
@@ -645,7 +700,7 @@ The filler is never a card that step 3 needs. So with the filler first in the li
 
 1. The chain connection reads the queue copy.
 2. When the first card of the queue copy is the filler, the chain connection first sends `SetNextCards` with the queue copy less its first card. It sends this message from the same wallet as the Send of the popover.
-3. Then the chain connection sends the Pass, the Timeout or the Leave. No tick runs between the two messages.
+3. Then the chain connection sends the Pass, the Timeout or the Leave. No tick runs between the two messages. With a block interval above 0, both external messages go on the list of one block, the `SetNextCards` first. Each hop keeps the order of the list, so the table runs the `SetNextCards` first (*Blocks*).
 
 So the cards of the popover still deal the next round. The tester presses no control for this `SetNextCards`. The chain connection records it as it records each other message, and the message result of the popover shows its result.
 
@@ -755,6 +810,8 @@ The reaction stays until the next action of the same row, popover or form. A rea
 **Screen reader.** Each reaction area is a polite live region (`aria-live="polite"`). A screen reader reads a new reaction with no move of the focus.
 
 **Pending actions.** Each control of the table above shows a spinner from the press to the result of its action: the chain result or a refusal. During that time, the control is disabled. Its hint shows while it is disabled (*Disabled controls*). The submit button of the Move DGS popover also shows the text "Confirming…" during that time (*Move DGS popover*). The open button shows the spinner until the reply of the lobby to the open (*Open a table form*), or until `C8 OpenNoReply`. The open log shows each open that waits for its result as a row with a spinner. These rules apply in both modes.
+
+**Results in simulated mode.** With a block interval above 0, the result of an action comes at the finality block of its trace (*Blocks*). Until that block, the reaction shows "sending", and the control shows its pending state. With a block interval of 0, the result comes in the send.
 
 **Results of an accepted message in testnet mode.** In testnet mode, the relay accepts a message before the chain applies it. So the pending state of an action ends in one of three ways:
 
@@ -1096,3 +1153,12 @@ A game on TON testnet needs testnet TON and a deployed backend. The operator mus
 - [ ] An automated browser test in simulated mode, on the test table with a blind of 1 DGS, opens the Move DGS popover of a bench player. Deposit is selected, and the Available line shows the wallet balance. After a press of Withdraw, the Available line shows the player balance. Max fills the exact Available amount. "1 blind" fills 1 and "5 blinds" fills 5. With 10 in the amount field, the submit button shows "Deposit 10 DGS" in Deposit and "Withdraw 10 DGS" in Withdraw. After the press of "Deposit 10 DGS", the submit button shows a spinner and "Confirming…" until the result. Then the reaction shows "ok · Table <before> → <after> DGS", with `<after>` 10 above `<before>`. The balance readout of the row shows the new wallet balance and the new player balance. (intents 1 and 8)
 - [ ] The same test presses Join for a bench player whose player balance is less than one blind. The reaction of `1203 JoinBelowBlind` has the button "Deposit <short> DGS". A press opens the Move DGS popover of that row in Deposit, with `<short>` in the amount field, and the chain connection records no message. (intent 8)
 - [ ] An automated browser test in simulated mode, on the test table, seats 3 players and plays 3 turns. After each turn, each seat of the seat ring keeps its place, and the first player in the seat order is at the top. Only the avatar of the player on turn has the outline ring. After a Join of a fourth player, the ring shows 4 seats in the seat order, with the first player at the top. The caption has no turn mark, and the ring has the accessible name "Seats in seat order". (intent 1)
+- [ ] A test of the chain connection of simulated mode uses a fake clock, a fake timer and a block interval of 400 ms. The test sends a Pass of the player on turn and moves the fake clock 400 ms at a time. The external message runs in the first block after the send. Each internal message and each bounce of the trace runs one block after the transaction that created it. Each transaction has the chain time of its block as its block time. The Pass gets its result at the block after the block of its last transaction, not before. (intent 2)
+- [ ] The same test sends a Deposit and counts the blocks from the send to the result. The Deposit needs more blocks than the Pass. (intent 2)
+- [ ] The same test sends a Pass and, before the next block, a Deposit. No transaction runs before the next block. In that block, the external message of the Pass runs before the external message of the Deposit. (intent 2)
+- [ ] An automated browser test in simulated mode with a fake browser clock loads the page with `?blockMs=400`, on the test table with 2 seated players. The test presses Pass on the on-turn card and moves the fake clock 400 ms at a time. Through the test handle, the test reads the block of the last transaction of the Pass. Up to that block and in it, the reaction shows "sending", Pass shows a spinner, and the round history shows no entry of the Pass. At the next block, the reaction shows "ok", and the round history shows the entry of the Pass. (intent 12)
+- [ ] The same test opens the Move DGS popover of a seated player and presses "Deposit 10 DGS". The submit button shows "Confirming…" until the finality block of the Deposit. At that block, the reaction shows the change of the player balance, and the balance readout of the row shows the new player balance. (intent 12)
+- [ ] The same test lets the turn expire. From the turn deadline until the finality block of the Timeout, the Timeout overlay shows the state Waiting. The simulated maintainer sends one Timeout for that round. At the finality block, the overlay shows "Timed out". (intents 2 and 12)
+- [ ] An automated browser test in simulated mode with a fake browser clock loads the page with `?blockMs=0`. The test presses Pass and does not move the fake clock. The reaction shows "ok", and the round history shows the entry of the Pass. (intent 2)
+- [ ] An automated browser test with a fake browser clock loads the page with no `?blockMs=`. The test presses Pass and moves the fake clock 800 ms forward. The reaction still shows "sending". (intent 2)
+- [ ] An automated browser test loads the page with `?blockMs=-1`. The page shows "⚠ The simulated chain did not start." with the error name `BlockIntervalInvalid` and the button "Reload". (intent 12)

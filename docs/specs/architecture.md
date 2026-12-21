@@ -57,7 +57,7 @@ This spec sets how the system splits the work between the contracts, the backend
 - **Console channel:** the WebSocket from a browser of the testnet console to the console object.
 - **Console message:** a message that the console object sends to each browser through the console channel (see *Console object*).
 - **Failed Timeout:** a Timeout that reached the table, whose transaction in the table failed with an exit code. It changed nothing (principle 6).
-- **Refused transaction:** a transaction of a table that failed with an exit code, whose incoming message came from a player. It changed nothing (principle 6).
+- **Refused transaction:** a transaction of a table that failed with an exit code, whose sender is not the maintainer wallet and not GameLobby. The backend cannot tell a player wallet from a different sender. So a failed message from a different contract, for example a jetton wallet, is also a refused transaction. It changed nothing (principle 6).
 - **Recent events:** the last 50 events of a table that its table object folded (see *State message*).
 
 ### Components
@@ -199,7 +199,7 @@ A first start can make a short burst above 10 requests in one second. For exampl
 **Failed reads.** A failed read at the first start and a failed periodic read have different results:
 
 - **First start of a table object:** the table object needs these reads: the table state, `get_config()` and `get_version()`. When one of them still fails after its tries, the first load fails. The table object stores no part of the state, and the backend closes the table WebSocket with 4001 `readFailed` (see *Backend messages*).
-- **First read of the console object:** when the first read for a console channel fails, the console object closes that channel. The console shows the maintainer state lost contact (`demo.md`, *Maintainer status*).
+- **First read of the console object:** when the first read for a console channel fails, the console object closes that channel with 4001 `readFailed`. The console shows the maintainer state lost contact (`demo.md`, *Maintainer status*).
 - **Periodic read:** when a read after the first start fails, the WebSocket or the console channel stays open. The object tries the read again at its next read time.
 
 ### Table object
@@ -342,7 +342,7 @@ Each state message holds these values:
 - The block time of the last read.
 - The fee prices of the basechain: config parameters 21 and 25 of the chain. The console computes the minimum TON of each message from them (`contracts/table.md`, *Gas and fees*). The table object reads them at most one time each 60 s, and keeps the last values.
 - The recent events of the table: the last 50 events, in the order of their `lt`. An older event drops from the list. Each event holds the hash of the message of its transaction. For a message that the relay sent, the hash is the hash that the relay returned (*Chain reads*, time 2). The console reads the round history of the table page from the events in testnet mode (`demo.md`, *Round area*, intent 7). It also matches an event to the action that sent it by this hash (`demo.md`, *Reactions*).
-- The refused transactions of the table: the last 10, in the order of their `lt`. An older refused transaction drops from the list. Each one holds its sender, its exit code and the hash of its message. For a message that the relay sent, the hash is the hash that the relay returned. The table object finds the transaction of the table in the trace of that message (*Chain reads*, time 2). The console matches a refused transaction to the action that sent it by this hash (`demo.md`, *Reactions*).
+- The refused transactions of the table (see *Terms*): the last 10, in the order of their `lt`. An older refused transaction drops from the list. Each one holds its sender, its exit code and the hash of its message. For a message that the relay sent, the hash is the hash that the relay returned. The table object finds the transaction of the table in the trace of that message (*Chain reads*, time 2). The console matches a refused transaction to the action that sent it by this hash (`demo.md`, *Reactions*).
 - The maintainer field.
 
 The maintainer field holds only the values of this table:
@@ -397,7 +397,7 @@ The console object is one Durable Object for the testnet console. It gives the c
 1. When the testnet console opens, the browser opens the console channel. It keeps the channel open on each page of the console.
 2. In its first message, the browser sends the addresses of its 5 test player wallets. These addresses are public, so the console object holds no key of a player.
 3. While at least one console channel is open, the console object reads the chain about every 5 s (see *TON HTTP API*, *Request rate*).
-4. After each read, it sends one console message to each open console channel. When the first read for a channel fails after its tries, the console object closes that channel (see *TON HTTP API*, **Failed reads**). When a later read fails, the channel stays open, and the console object reads again at its next read time.
+4. After each read, it sends one console message to each open console channel. When the first read for a channel fails after its tries, the console object closes that channel with 4001 `readFailed` (see *TON HTTP API*, **Failed reads**). When a later read fails, the channel stays open, and the console object reads again at its next read time.
 5. When the last console channel closes, the console object stops its reads and sets no alarm. It uses WebSocket Hibernation, as the table object does.
 
 Each read gets these values through the TON HTTP API:
@@ -437,6 +437,7 @@ Serves intent 4.
 - The Worker closes a table WebSocket with one of these codes:
   - **4000 `notReady`:** the table is not ready. The Worker first sends the hello message and one state message with a null version and a null config.
   - **4001 `readFailed`:** a read of the first start failed after its tries: the read of the version of the table in the Worker, or a read of the first load of the table object (see *TON HTTP API*, **Failed reads**). The backend stores no part of the state of that table.
+- The console object closes a console channel with 4001 `readFailed` when its first read for that channel fails after its tries (see *TON HTTP API*, **Failed reads**).
 - After each close of a table WebSocket, the console opens it again 10 s later. So the console sees a table become ready, and a failed first load runs again. After a close with 4001, the table page shows the reaction `R4 TableReadFailed` (`demo.md`, *Reactions*).
 
 ### Known failure modes avoided
@@ -506,7 +507,7 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test makes the fake TON HTTP API answer one request with HTTP 429 three times, and then answer it. The backend sends the same request 4 times, after waits of 1 s, 2 s and 4 s, and the read succeeds. (intent 4)
 - [ ] A backend test makes the fake TON HTTP API answer each try of one request with HTTP 429. The backend sends the request 5 times, after waits of 1 s, 2 s, 4 s and 8 s, and then the request fails with the 429 error. (intent 4)
 - [ ] A backend test makes the fake TON HTTP API fail `get_config()` with HTTP 429 at each try, at the first start of a table object. The table WebSocket closes with 4001, and the storage of the table object holds no table copy, no config and no version. When the read succeeds at the next connect, the state message holds the table state, the config and the version. (intent 4)
-- [ ] A backend test makes the first read of the console object fail after its tries. The console object closes the console channel. With an open channel after its first read, a failed read keeps the channel open, and the next read sends a console message. (intent 4)
+- [ ] A backend test makes the first read of the console object fail after its tries. The console object closes the console channel with 4001. With an open channel after its first read, a failed read keeps the channel open, and the next read sends a console message. (intent 4)
 - [ ] A backend test makes the fake TON HTTP API answer each send of a Timeout with HTTP 429. The wallet object stops its tries before the expiry time of the message, and it sends no request for that message after the expiry time. (intent 2)
 - [ ] A backend test starts a table object for a ready table. Each state message holds the config of `get_config()` and the version of `get_version()`. The fake TON HTTP API gets one `get_config()` request from that table object. For an out-of-date table, the state message holds the version and a null config. (intent 4)
 - [ ] A backend test connects a table WebSocket to a table whose `get_version()` gives 0.0.0. The browser gets the hello message and one state message with a null version and a null config, and the WebSocket closes with code 4000. When the read of `get_version()` fails, the WebSocket closes with code 4001. (intent 4)

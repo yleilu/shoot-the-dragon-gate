@@ -48,7 +48,7 @@ This spec sets how the system splits the work between the contracts, the backend
 - **In-flight marker:** a record in the storage of a table object for a Timeout that the backend sent and did not see on-chain yet.
 - **TON HTTP API:** the toncenter API (v2 or v3) for TON testnet. The backend reads the chain and sends each message through it.
 - **Expiry time:** the `valid_until` time of a message of the maintainer wallet. After this time, the maintainer wallet rejects the message.
-- **Re-check time:** the expiry time of a Timeout in flight. After it, the table object decides whether to send the Timeout again (see *In-flight marker*).
+- **Re-check time:** 10 s after the expiry time of a Timeout in flight. After it, the table object decides whether to send the Timeout again (see *In-flight marker*).
 - **Block lag:** the clock of the table object minus the block time that it reads when its alarm fires.
 - **Relay:** the part of the backend that sends a signed message of a test player wallet of the console to the chain (see *Player message relay*).
 - **State message:** a message that a table object sends to each browser of the table through a WebSocket (see *State message*).
@@ -271,17 +271,17 @@ The table object writes one in-flight marker for each Timeout that it sends. The
 - The round id.
 - The seqno of the message.
 - The send time.
-- The re-check time: the expiry time of the message.
+- The re-check time: 10 s after the expiry time of the message.
 
 The table object uses the marker as follows:
 
 1. Before a send, the table object reads the marker. When a marker for the current round id exists and its re-check time is in the future, the table object sends nothing.
-2. Until the re-check time, the table object looks every 3 s for the transaction of the table in the trace of the message. It finds the trace by the hash of the message. When it finds that transaction, it removes the marker. When the transaction succeeded, the state of the last Timeout becomes confirmed (see *State message*). Then the table object reads the chain. When that read finds a failed Timeout, *Failed Timeouts* of *Timeout scheduling* applies.
+2. Until the re-check time, the table object looks every 3 s for the transaction of the table in the trace of the message. At the re-check time, it does one last lookup. So it finds a Timeout that reached the chain just before its expiry time, and that Timeout becomes confirmed. It finds the trace by the hash of the message. When it finds that transaction, it removes the marker. When the transaction succeeded, the state of the last Timeout becomes confirmed (see *State message*). Then the table object reads the chain. When that read finds a failed Timeout, *Failed Timeouts* of *Timeout scheduling* applies.
 3. After the re-check time, the table object reads the round from the chain. When the round changed, it removes the marker.
 4. When the round did not change, the table object reads the seqno of the maintainer wallet. When the seqno advanced past the seqno of the message, the message reached the chain. The table object removes the marker and runs *Timeout scheduling* again. The state of the last Timeout stays sent, because the table object did not find the transaction of the table.
 5. When the round did not change and the seqno did not advance, the message is lost. The table object asks the wallet object to sign the Timeout again, with the current seqno and a new expiry time. It writes a new marker.
 
-The search for the message stops at the re-check time. So a lost message never blocks a new send. The table object signs a Timeout again only after the expiry time passed. So the first message can never arrive after the second one is signed. A Timeout that the table object sends two times is still safe. The second Timeout fails the round id check and changes nothing.
+The search for the message stops at the re-check time. So a lost message never blocks a new send. The table object signs a Timeout again only after the re-check time, so after the expiry time passed. So the first message can never arrive after the second one is signed. A Timeout that the table object sends two times is still safe. The second Timeout fails the round id check and changes nothing.
 
 ### Wallet object
 
@@ -315,7 +315,7 @@ The table object measures one value: the block lag (see *Terms*). Each time the 
 - Until 20 samples exist, the alarm margin is the default margin of 1.5 s.
 - After 20 samples exist, the alarm margin is the 95th percentile of the block lag of the samples plus 0.5 s.
 
-The re-check time does not follow the samples. It is always the expiry time of the message: 60 s after the signing. So each computed time is a finite number, also before the first sample exists.
+The re-check time does not follow the samples. It is always 10 s after the expiry time of the message: 70 s after the signing. So each computed time is a finite number, also before the first sample exists.
 
 Reasons for the values:
 
@@ -484,6 +484,7 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test makes the fake TON HTTP API drop a sent Timeout. Until the re-check time, the table object looks for the transaction every 3 s and sends no second Timeout. After the re-check time, the round did not change and the seqno of the maintainer wallet did not advance, and the table object sends the Timeout again with a new expiry time. (intent 2)
 - [ ] A backend test makes the fake TON HTTP API accept a sent Timeout and advance the seqno of the maintainer wallet, but the round does not change. After the re-check time, the table object asks the wallet object for no second Timeout from the marker. It removes the marker and runs *Timeout scheduling* again. (intent 2)
 - [ ] A backend test reads the expiry time of each message that the wallet object signs. It is 60 s after the signing. (intent 2)
+- [ ] A backend test with a fake clock sends a Timeout. The fake TON HTTP API applies it 1 s before its expiry time, but shows its trace only 5 s after the expiry time. The table object finds the transaction of the table before the re-check time. The state of the last Timeout becomes confirmed, and the table object sends no second Timeout. (intent 2)
 - [ ] A backend test makes the round change before the re-check time. After the re-check time, the table object removes the in-flight marker and sends no Timeout. (intent 2)
 - [ ] A backend test starts a table object with no latency sample. The alarm time is a finite number: the turn deadline plus 1.5 s. (intent 3)
 - [ ] A backend test gives a table object 19 samples of block lag. The alarm margin is 1.5 s. After the 20th sample, the alarm margin is the 95th percentile of the block lag of the samples plus 0.5 s. (intent 3)

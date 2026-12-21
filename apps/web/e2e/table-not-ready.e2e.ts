@@ -43,7 +43,7 @@ test('versioning#3 a table with version 0.0.0 shows "not ready" in the lobby lis
   }, Promise.resolve());
   await Promise.all(
     PLAYERS.map(async (name) => {
-      await expect(playerRow(page, name).getByRole('button', { name: /^(Join|Leave|Shoot|Pass)$/ }).and(page.locator(':enabled'))).toHaveCount(0);
+      await expect(playerRow(page, name).getByRole('button', { name: /^(Join|Leave|Shoot|Pass)$/ }).and(page.locator(':not([aria-disabled="true"])'))).toHaveCount(0);
     }),
   );
   expect((await messageLog(page)).length).toBe(sent);

@@ -70,7 +70,7 @@ const pressShootThenPass = (page: Page): Promise<void> =>
     button('Shoot').click();
     await new Promise<void>((resolve) => {
       const observer = new MutationObserver(() => {
-        if (button('Shoot').disabled) {
+        if (button('Shoot').getAttribute('aria-disabled') === 'true') {
           observer.disconnect();
           resolve();
         }
@@ -190,11 +190,15 @@ test('demo#8 cases 15 and 18: the deadline lock disables the bet controls with a
   await tick(page);
   await expect(page.getByTestId('readout-deadline')).toHaveText(`${LOCK_SECONDS} s left`);
   const bet = await page.getByTestId('bet-amount').textContent();
+  const choice = await Promise.all(sides.map((side) => side.getAttribute('aria-checked')));
   await [...betControls, ...sides, onTurnCard(page).getByRole('slider')].reduce(async (previous, control) => {
     await previous;
     await expectHint(page, control, DEADLINE_LOCK_HINT);
   }, Promise.resolve());
+  // The keys of the keyboard change neither the bet nor the choice of the locked controls.
+  await onTurnCard(page).getByRole('slider').press('ArrowRight');
   await expect(page.getByTestId('bet-amount')).toHaveText(bet ?? '');
+  expect(await Promise.all(sides.map((side) => side.getAttribute('aria-checked')))).toEqual(choice);
   await expect(cardButton(page, 'Shoot')).toBeEnabled();
   await expect(cardButton(page, 'Pass')).toBeEnabled();
 
@@ -387,4 +391,8 @@ test('demo#8 case 19: each quick step above the max bet is disabled, and its hin
     );
   }, Promise.resolve());
   await expect(quickStep(page, 'Max')).toBeEnabled();
+  // A key press on a disabled quick step leaves the bet as it is.
+  const bet = await page.getByTestId('bet-amount').textContent();
+  await quickStep(page, '75%').press('Enter');
+  await expect(page.getByTestId('bet-amount')).toHaveText(bet ?? '');
 });

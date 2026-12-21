@@ -11,7 +11,7 @@ interface BetControlsProps {
   readonly pot: bigint;
   readonly max: bigint;
   readonly bet: bigint;
-  /** The deadline lock: each control is disabled. */
+  /** The deadline lock: each control is disabled (`aria-disabled`, in the tab order, with no effect). */
   readonly locked: boolean;
   readonly onBet: (bet: bigint) => void;
 }
@@ -24,7 +24,7 @@ const STEP_HINTS = {
   Max: 'the max bet',
 } as const;
 
-const segmentClass = 'flex flex-col items-center justify-center gap-1 leading-none disabled:cursor-not-allowed disabled:text-[var(--dim)]';
+const segmentClass = 'flex flex-col items-center justify-center gap-1 leading-none aria-disabled:cursor-not-allowed aria-disabled:text-[var(--dim)]';
 
 // The deadline lock disables each bet control. A quick step above the max bet is also disabled
 // without the lock (demo.md *Disabled controls*). The lock is the reason that ends first.
@@ -60,12 +60,12 @@ export const BetControls = ({ blind, pot, max, bet, locked, onBet }: BetControls
               <button
                 type="button"
                 title={disabled || locked ? undefined : STEP_HINTS[label]}
-                disabled={disabled || locked}
-                onClick={() => onBet(amount)}
+                aria-disabled={disabled || locked ? true : undefined}
+                onClick={disabled || locked ? undefined : () => onBet(amount)}
                 className={cn(
                   segmentClass,
-                  'h-12 flex-auto hover:enabled:bg-[#202024]',
-                  selected && 'bg-[var(--acc-soft)] text-[var(--acc)] hover:enabled:bg-[var(--acc-soft)]',
+                  'h-12 flex-auto not-aria-disabled:hover:bg-[#202024]',
+                  selected && 'bg-[var(--acc-soft)] text-[var(--acc)] not-aria-disabled:hover:bg-[var(--acc-soft)]',
                 )}
               >
                 <span className="text-sm font-bold">{label}</span>
@@ -80,9 +80,9 @@ export const BetControls = ({ blind, pot, max, bet, locked, onBet }: BetControls
           <button
             type="button"
             title={locked ? undefined : 'one blind less'}
-            disabled={locked}
-            onClick={() => onBet(lower)}
-            className={cn(segmentClass, 'h-12 flex-auto text-lg hover:enabled:bg-[#202024]')}
+            aria-disabled={locked ? true : undefined}
+            onClick={locked ? undefined : () => onBet(lower)}
+            className={cn(segmentClass, 'h-12 flex-auto text-lg not-aria-disabled:hover:bg-[#202024]')}
           >
             −
           </button>
@@ -100,9 +100,9 @@ export const BetControls = ({ blind, pot, max, bet, locked, onBet }: BetControls
           <button
             type="button"
             title={locked ? undefined : 'one blind more'}
-            disabled={locked}
-            onClick={() => onBet(bet + blind)}
-            className={cn(segmentClass, 'h-12 flex-auto text-lg hover:enabled:bg-[#202024]')}
+            aria-disabled={locked ? true : undefined}
+            onClick={locked ? undefined : () => onBet(bet + blind)}
+            className={cn(segmentClass, 'h-12 flex-auto text-lg not-aria-disabled:hover:bg-[#202024]')}
           >
             +
           </button>
@@ -115,9 +115,9 @@ export const BetControls = ({ blind, pot, max, bet, locked, onBet }: BetControls
           max={Number(sliderMax)}
           step={1}
           value={[Number(bet)]}
-          disabled={locked}
+          aria-disabled={locked ? true : undefined}
           onValueChange={([value]) => {
-            if (value !== undefined) {
+            if (!locked && value !== undefined) {
               onBet(BigInt(value));
             }
           }}

@@ -39,7 +39,7 @@ interface StepperProps {
   readonly onChange: (value: number) => void;
 }
 
-// A stepper button at the end of its range is disabled, and its hint tells why (demo.md *Disabled controls*).
+// A stepper button at the end of its range is disabled (`aria-disabled`), and its hint tells why (demo.md *Disabled controls*).
 const stepperHint = (label: string, value: number, atEnd: boolean): string | null =>
   atEnd ? hintOf('stepper', { label, value: String(value) }) : null;
 
@@ -53,7 +53,7 @@ const Stepper = ({ label, value, min, max, onChange }: StepperProps): React.JSX.
           size="icon-sm"
           className="flex-auto rounded-none"
           aria-label="Decrease"
-          disabled={value <= min}
+          aria-disabled={value <= min ? true : undefined}
           onClick={() => onChange(value - 1)}
         >
           −
@@ -66,7 +66,7 @@ const Stepper = ({ label, value, min, max, onChange }: StepperProps): React.JSX.
           size="icon-sm"
           className="flex-auto rounded-none"
           aria-label="Increase"
-          disabled={value >= max}
+          aria-disabled={value >= max ? true : undefined}
           onClick={() => onChange(value + 1)}
         >
           +
@@ -76,17 +76,23 @@ const Stepper = ({ label, value, min, max, onChange }: StepperProps): React.JSX.
   </div>
 );
 
-/** The result line of the form: the reaction to the last open, and the query id of a sent open. */
-const OpenResultLine = ({ reaction, queryId, lead, params }: OpenResult): React.JSX.Element => (
-  <div className="flex flex-col gap-1 text-[13px]">
+/**
+ * The result line of the form: the reaction to the last open, and the query id of a sent open. The
+ * reaction area stays in the page before the first open, so that a screen reader sees its changes.
+ * With no open it takes no room.
+ */
+const OpenResultLine = ({ open }: { readonly open: OpenResult | null }): React.JSX.Element => (
+  <div className={open === null ? 'absolute' : 'flex flex-col gap-1 text-[13px]'}>
     <div className="flex items-baseline gap-2.5">
-      <ReactionLines reaction={reaction} testId="open-result" lead={lead} />
-      {queryId === null ? null : <span className="ml-auto text-muted-foreground">query {queryId.toString()}</span>}
+      <ReactionLines reaction={open === null ? null : open.reaction} testId="open-result" lead={open?.lead} />
+      {open === null || open.queryId === null ? null : <span className="ml-auto text-muted-foreground">query {open.queryId.toString()}</span>}
     </div>
-    <span data-testid="open-result-params" className="font-mono text-xs text-muted-foreground">
-      Sent: deck count {params.counts.deckCount} · min players {params.counts.minPlayers} · max seats {params.counts.maxSeats} · blind{' '}
-      {params.blindText} · turn time {params.turnTime} s
-    </span>
+    {open === null ? null : (
+      <span data-testid="open-result-params" className="font-mono text-xs text-muted-foreground">
+        Sent: deck count {open.params.counts.deckCount} · min players {open.params.counts.minPlayers} · max seats {open.params.counts.maxSeats} · blind{' '}
+        {open.params.blindText} · turn time {open.params.turnTime} s
+      </span>
+    )}
   </div>
 );
 
@@ -241,7 +247,7 @@ export const OpenTableForm = (): React.JSX.Element => {
         <p className="text-xs text-muted-foreground">
           The console sends each value as it is. The lobby checks it and refuses a bad value with its code.
         </p>
-        {open === null ? null : <OpenResultLine {...open} />}
+        <OpenResultLine open={open} />
         <div className="mt-auto pt-1">
           {/* The open button shows a spinner until the reply of the lobby (demo.md *Reactions*, **Pending actions**). */}
           <PendingButton size="lg" className="w-full font-semibold" hintClassName="flex w-full" pending={sending} hint={openHint} onClick={send}>

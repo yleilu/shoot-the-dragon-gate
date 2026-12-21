@@ -64,7 +64,7 @@ export const BalancePopover = ({ testId, label, balance, action, reaction, hint,
             data-testid={testId}
             variant="ghost"
             size="sm"
-            disabled={hint !== null}
+            aria-disabled={hint !== null ? true : undefined}
             className="font-mono text-[13px] font-normal"
             title={amount}
           >

@@ -114,7 +114,11 @@ test('demo#8 case 40: with adjacent gate ranks, the Hit card select is disabled,
   await selectRank(page, 'Gate 1', '5');
   await selectRank(page, 'Gate 2', '6');
 
+  const rank = await hitCard.inputValue();
   await expectHint(page, hitCard, 'Adjacent gates draw no hit card. Pick gate ranks that are not adjacent to enable it.');
+  // The keys of the keyboard leave the rank of the disabled select as it is.
+  await hitCard.press('ArrowDown');
+  expect(await hitCard.inputValue()).toBe(rank);
   await selectRank(page, 'Gate 2', '9');
   await expect(hitCard).toBeEnabled();
 });

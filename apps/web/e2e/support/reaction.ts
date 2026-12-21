@@ -37,14 +37,29 @@ export const stateOf = async (page: Page, table: string): Promise<Pick<HandleTab
 export const logLength = async (page: Page): Promise<number> => (await messageLog(page)).length;
 
 /**
- * Points at the holder of a disabled control and checks its hint (demo.md *Disabled controls*).
- * The control is disabled and gets no pointer events, so the pointer goes to the holder.
+ * Checks the hint of a disabled control in both ways (demo.md *Disabled controls*). The control is
+ * marked with `aria-disabled`, not with the attribute `disabled`. The pointer on its holder shows
+ * the hint, because the control gets no pointer events. The keyboard focus on the control shows the
+ * hint too, and the key Enter sends no message.
  */
 export const expectHint = async (page: Page, control: Locator, text: string): Promise<void> => {
-  await expect(control).toBeDisabled();
+  await expect(control).toHaveAttribute('aria-disabled', 'true');
+  await expect(control).not.toHaveAttribute('disabled');
+  // A press of the pointer on the control, before this check, left the focus on it.
+  await control.blur();
   await control.locator('xpath=ancestor::*[@data-hint][1]').hover();
   await expect(page.getByRole('tooltip')).toHaveText(text);
   await page.mouse.move(0, 0);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+  await control.focus();
+  await expect(control).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveText(text);
+  await control.press('Enter');
+  await control.press('Space');
+  await expect(control).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByRole('tooltip')).toHaveText(text);
+  await control.blur();
   await expect(page.getByRole('tooltip')).toHaveCount(0);
 };
 

@@ -62,7 +62,7 @@ export const recordStates = async (page: Page, control: WatchedControl): Promise
       const states = buttons.flatMap((label) => {
         const target = found.find((element) => element.textContent?.trim() === label);
 
-        return target === undefined ? [] : [[label, { spinner: target.querySelector('[data-slot="spinner"]') !== null, disabled: target.disabled }]];
+        return target === undefined ? [] : [[label, { spinner: target.querySelector('[data-slot="spinner"]') !== null, disabled: target.getAttribute('aria-disabled') === 'true' }]];
       });
       const tooltip = document.querySelector('[role="tooltip"]');
       record({
@@ -93,7 +93,7 @@ export const waitForResult = async (states: () => readonly ControlState[]): Prom
  */
 export const expectPending = async (page: Page, control: Locator, hint: string): Promise<void> => {
   await expect(spinnerOf(control)).toBeVisible();
-  await expect(control).toBeDisabled();
+  await expect(control).toHaveAttribute('aria-disabled', 'true');
   await control.locator('xpath=ancestor::*[@data-hint][1]').hover();
   await expect(page.getByRole('tooltip')).toHaveText(hint);
   await page.mouse.move(0, 0);

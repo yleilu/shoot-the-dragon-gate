@@ -99,8 +99,14 @@ test('demo#8 in testnet mode with a fake backend Join shows a spinner and is dis
   await expect.poll(() => backend.hashes.length).toBe(1);
   await expectPending(page, rowButton(page, 'Alice', 'Join'), PENDING_HINT);
   await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
+  // The keyboard reaches the pending button, its hint shows, and a press sends no second Join.
+  await rowButton(page, 'Alice', 'Join').blur();
+  await rowButton(page, 'Alice', 'Join').focus();
+  await expect(page.getByRole('tooltip')).toHaveText(PENDING_HINT);
+  await rowButton(page, 'Alice', 'Join').press('Enter');
   sendEventWithHash(backend, backend.hashes[0] ?? '');
   await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
+  expect(backend.hashes.length).toBe(1);
   await expectSettled(rowButton(page, 'Alice', 'Join'));
 
   await page.evaluate(() => {

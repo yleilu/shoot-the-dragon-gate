@@ -74,9 +74,19 @@ const RankSelect = ({ label, rank, disabled, onChange }: RankSelectProps): React
         <select
           id={id}
           value={rank}
-          disabled={disabled}
-          className="h-8 flex-auto rounded-md border border-input bg-input/30 px-2 font-mono text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-40"
-          onChange={(event) => onChange(Number(event.target.value))}
+          aria-disabled={disabled ? true : undefined}
+          className="h-8 flex-auto rounded-md border border-input bg-input/30 px-2 font-mono text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-disabled:opacity-40"
+          // A disabled select stays in the tab order, and no key changes its rank or opens its list.
+          onKeyDown={(event) => {
+            if (disabled && event.key !== 'Tab') {
+              event.preventDefault();
+            }
+          }}
+          onChange={(event) => {
+            if (!disabled) {
+              onChange(Number(event.target.value));
+            }
+          }}
         >
           {RANK_NAMES.map((name, index) => (
             <option key={name} value={index} className="bg-popover">
@@ -136,7 +146,7 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
       <Popover>
         <Hint text={table.isTestTable ? null : hintOf('nextCards')}>
           <PopoverTrigger asChild>
-            <Button variant="outline" size="sm" disabled={!table.isTestTable}>
+            <Button variant="outline" size="sm" aria-disabled={table.isTestTable ? undefined : true}>
               Next cards…
               {table.queueCopy.length > 0 ? (
                 <span data-testid="next-cards-mark" className="font-mono text-[11px] text-muted-foreground">
@@ -186,7 +196,8 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
               {resultLineText(values.map(cardLabel).join(' '), result, table.turn !== null)}
             </span>
           </p>
-          {message === null ? null : <ReactionLines reaction={message} testId="next-cards-message" />}
+          {/* The message area stays in the page, so that a screen reader sees its changes. With no message it takes no room. */}
+          <ReactionLines reaction={message} testId="next-cards-message" className={message === null ? 'absolute' : undefined} />
           <div className="flex items-center gap-2">
             <span data-testid="queue-status" className="text-xs text-muted-foreground">
               {queueText(table.queueCopy, table.queueFiller)}

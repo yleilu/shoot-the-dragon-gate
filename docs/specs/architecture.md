@@ -632,3 +632,7 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test opens two browsers on one table and rolls back one prediction. Both browsers get the same removed prediction, with the same outcome and the same reason. (intent 11)
 - [ ] A differential test on the sandbox plays random sequences of Timeouts, Passes, Leaves and Joins. For each predicted message, the values of the prediction equal the values of the contract after the transaction of that message. (intent 9, MM1)
 - [ ] A test of simulated mode plays a Timeout, a Pass and a Leave. No state of the console holds a prediction. (intent 12)
+
+## Open questions
+
+- The backend predicts a Timeout of player A. Then it predicts a relayed Pass of player B that follows the Timeout. Player A acts before the Timeout lands, so the round changes. The fourth row of the table in *Predictions*, **Removal** (reason `roundChanged`), rolls back the predicted Pass of player B. The Pass of player B can still land and succeed on the chain after that rollback. Does this rollback fit intent 11, "the confirmed state shows that the message cannot apply"? Option 1: keep the rule. The screen is briefly wrong, and the next confirmed state corrects it. Option 2: keep the prediction of player B and check it again on the new round. Until the question has an answer, the code follows the fourth row.

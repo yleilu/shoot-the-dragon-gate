@@ -17,8 +17,8 @@ const firstWallet = (): TestWallet => {
   return wallet;
 };
 
-const sign = (wallet: TestWallet, seqno: number): Cell =>
-  signPlayerMessage({ wallet, seqno, nowMs: START_MS, message: { to: TABLE, value: 50_000_000n, body: Cell.EMPTY } });
+const sign = (wallet: TestWallet, seqno: number, deploy = false): Cell =>
+  signPlayerMessage({ wallet, seqno, deploy, nowMs: START_MS, message: { to: TABLE, value: 50_000_000n, body: Cell.EMPTY } });
 
 describe('testnet signer', () => {
   test('demo#3 after a send with seqno 7 the next message uses seqno 8 until the expiry, then the console seqno', () => {
@@ -44,11 +44,11 @@ describe('testnet signer', () => {
     expect(signVerify(signed.signedPart.hash(), signed.signature, wallet.contract.publicKey)).toBe(true);
   });
 
-  test('demo#3 a message with seqno 0 carries the v5r1 state init of the wallet, and a message with seqno 1 carries none', () => {
+  test('demo#3 a message of a wallet that is not active carries the v5r1 state init at each seqno, and a message of an active wallet carries none', () => {
     const wallet = firstWallet();
 
-    const { init } = readSigned(sign(wallet, 0)).message;
-    const later = readSigned(sign(wallet, 1)).message.init;
+    const { init } = readSigned(sign(wallet, 1, true)).message;
+    const later = readSigned(sign(wallet, 1, false)).message.init;
 
     expect(init === null || init === undefined ? null : contractAddress(0, init).toRawString()).toBe(wallet.address.toRawString());
     expect(init === null || init === undefined || init.code === null || init.code === undefined ? null : init.code.hash().toString('hex')).toBe(

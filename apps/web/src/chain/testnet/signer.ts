@@ -38,6 +38,8 @@ export interface PlayerMessage {
 export interface SignOptions {
   readonly wallet: TestWallet;
   readonly seqno: number;
+  /** True while the console seqno of the wallet is 0: the account is not active, so each message carries the state init. */
+  readonly deploy: boolean;
   /** The time of the signing, in Unix ms. */
   readonly nowMs: number;
   readonly message: PlayerMessage;
@@ -45,13 +47,14 @@ export interface SignOptions {
 
 /**
  * Signs one player message with the key of its wallet v5r1 (`demo.md` *Chain connection*). The
- * signed request expires 60 s after the signing. A message with seqno 0 is the first message of the
- * wallet, so it carries the state init of wallet v5r1: the account is not active yet.
+ * signed request expires 60 s after the signing. While the account of the wallet is not active, each
+ * message carries the state init of wallet v5r1. A quick message after the first one has seqno 1 or
+ * more, and it still needs the init when it arrives before the account is active.
  *
  * @param options - The wallet, the seqno, the time of the signing and the internal message.
  * @returns The external message to the wallet, as a cell for the BOC of the relay.
  */
-export const signPlayerMessage = ({ wallet, seqno, nowMs, message }: SignOptions): Cell => {
+export const signPlayerMessage = ({ wallet, seqno, deploy, nowMs, message }: SignOptions): Cell => {
   const { contract, secretKey } = wallet;
   const { to, value, body } = message;
   const signed = contract.createTransfer({
@@ -63,6 +66,6 @@ export const signPlayerMessage = ({ wallet, seqno, nowMs, message }: SignOptions
   });
 
   return beginCell()
-    .store(storeMessage(external({ to: contract.address, init: seqno === 0 ? contract.init : undefined, body: signed })))
+    .store(storeMessage(external({ to: contract.address, init: deploy ? contract.init : undefined, body: signed })))
     .endCell();
 };

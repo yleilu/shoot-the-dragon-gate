@@ -152,8 +152,11 @@ export const createWalletSender = ({ wallets, clock, relay, lastConsole }: Walle
         return { ok: false, code: 'C5', name: 'WalletTonLow', ton, messageTon: outgoing.messageTon, address: friendlyAddress(wallet.address) };
       }
       const nowMs = clock.now();
-      const seqno = nextSeqno(data === undefined ? 0 : data.seqno, sent.get(player) ?? null, nowMs);
-      const answer = await relay(signPlayerMessage({ wallet, seqno, nowMs, message: outgoing.message }));
+      const consoleSeqno = data === undefined ? 0 : data.seqno;
+      const seqno = nextSeqno(consoleSeqno, sent.get(player) ?? null, nowMs);
+      // Console seqno 0 is the only sign that the console has of a wallet that is not active.
+      const deploy = consoleSeqno === 0;
+      const answer = await relay(signPlayerMessage({ wallet, seqno, deploy, nowMs, message: outgoing.message }));
       // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a refusal of the relay or for a backend that the console cannot reach
       if (answer === 'unreachable') {
         return { ok: false, code: 'R2', name: 'BackendUnreachable' };

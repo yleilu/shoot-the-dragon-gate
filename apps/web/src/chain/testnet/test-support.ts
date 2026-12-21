@@ -150,11 +150,15 @@ export interface TestnetTestOptions {
   readonly storage?: Storage;
   /** The answer of the fake relay to each BOC, or `'unreachable'` for a failed request. The default accepts it. */
   readonly relayAnswer?: (boc: Cell) => RelayResponse | 'unreachable';
+  /** The lobby address of the build. The default is `LOBBY`. */
+  readonly lobby?: string | null;
+  /** The jetton master address of the build. The default is `JETTON_MASTER`. */
+  readonly jettonMaster?: string | null;
 }
 
 /** Starts the testnet chain connection on fake sockets, a fake relay, a fake clock and a fake timer. */
 export const startTestnetChain = async (options: TestnetTestOptions = {}): Promise<TestnetTestChain> => {
-  const { storage = memoryStorage(), relayAnswer = () => ({ ok: true, hash: '00' }) } = options;
+  const { storage = memoryStorage(), relayAnswer = () => ({ ok: true, hash: '00' }), lobby = LOBBY, jettonMaster = JETTON_MASTER } = options;
   const time = createFakeTime();
   const sockets: FakeSocket[] = [];
   const relayed: Cell[] = [];
@@ -181,8 +185,8 @@ export const startTestnetChain = async (options: TestnetTestOptions = {}): Promi
   };
   const chain = await createTestnetChain({
     backendUrl: BACKEND_URL,
-    lobby: LOBBY,
-    jettonMaster: JETTON_MASTER,
+    lobby,
+    jettonMaster,
     clock: time,
     timer: time,
     storage,

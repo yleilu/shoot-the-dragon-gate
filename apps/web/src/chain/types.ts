@@ -57,6 +57,13 @@ export type ConsoleRefusal =
       readonly error: string;
     }
   | { readonly ok: false; readonly code: 'R2'; readonly name: 'BackendUnreachable' }
+  | {
+      readonly ok: false;
+      readonly code: 'R3';
+      readonly name: 'BuildValueMissing';
+      /** The name of the build variable that has no value. */
+      readonly value: string;
+    }
   // WIP end: docs/specs/demo.md Error texts
   | {
       readonly ok: false;

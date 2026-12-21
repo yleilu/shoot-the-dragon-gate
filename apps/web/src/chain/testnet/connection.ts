@@ -2,7 +2,7 @@ import { Address } from '@ton/core';
 import type { ConsoleMessage, StateMessage } from '@stdg/backend-api';
 import { CLIENT_VERSION, majorMinor } from '../../version';
 import type { Clock, Timer } from '../clock';
-import type { ChainConnection, ChainSnapshot, PlayerResult, TestKeysControl } from '../types';
+import type { ChainConnection, ChainSnapshot, ConsoleRefusal, PlayerResult, TestKeysControl } from '../types';
 import { browserConnect } from './channel';
 import type { Connect } from './channel';
 import { openConsoleChannel } from './console-channel';
@@ -58,13 +58,13 @@ const keysOf = (storage: Storage): TestKeys | 'unreadable' => {
   return loaded === null ? createTestKeys(storage) : loaded;
 };
 
-const requireAddress = (address: string | null, what: string): Address => {
-  if (address === null) {
-    throw new Error(`The build has no address of ${what}`);
-  }
+// WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a build with no lobby address or no jetton master address
+type BuildValueMissing = Extract<ConsoleRefusal, { readonly code: 'R3' }>;
 
-  return Address.parse(address);
-};
+/** The address of a build variable, or the refusal `R3 BuildValueMissing` when the build has none. */
+const buildAddress = (address: string | null, variable: string): Address | BuildValueMissing =>
+  address === null ? { ok: false, code: 'R3', name: 'BuildValueMissing', value: variable } : Address.parse(address);
+// WIP end: docs/specs/demo.md Error texts
 
 /**
  * Starts the chain connection of testnet mode (`demo.md` *Chain connection*). It opens the console
@@ -225,7 +225,11 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
         listeners.delete(listener);
       };
     },
-    deposit: (player, table, amount) => sendAction(player, table, depositMessage(table, amount, requireAddress(jettonMaster, 'the jetton master'))),
+    deposit: async (player, table, amount) => {
+      const master = buildAddress(jettonMaster, 'VITE_STDG_JETTON_MASTER_ADDRESS');
+
+      return master instanceof Address ? sendAction(player, table, depositMessage(table, amount, master)) : master;
+    },
     withdraw: (player, table, amount) => sendAction(player, table, tableMessages.withdraw(table, amount)),
     join: (player, table) => sendAction(player, table, tableMessages.join(table)),
     leave: (player, table) => sendAction(player, table, tableMessages.leave(table)),
@@ -233,8 +237,12 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     pass: (player, table, shownRound) => sendAction(player, table, tableMessages.pass(table), shownRound),
     // The query id is the time of the open in ms, so an open after a reload of the console never reuses one.
     openTable: async (opener, params) => {
+      const lobbyAddress = buildAddress(lobby, 'VITE_STDG_LOBBY_ADDRESS');
+      if (!(lobbyAddress instanceof Address)) {
+        return lobbyAddress;
+      }
       const queryId = BigInt(clock.now());
-      const sent = await sender(opener, openMessage(requireAddress(lobby, 'GameLobby'), queryId, params));
+      const sent = await sender(opener, openMessage(lobbyAddress, queryId, params));
       if (!sent.ok) {
         return sent;
       }

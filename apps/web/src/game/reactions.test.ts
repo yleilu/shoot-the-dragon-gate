@@ -201,6 +201,17 @@ describe('tableActionReaction', () => {
     });
   });
 
+  test('demo#8 R3 names the build variable that has no value', () => {
+    const result = { ok: false, code: 'R3', name: 'BuildValueMissing', value: 'VITE_STDG_JETTON_MASTER_ADDRESS' } as const;
+
+    expect(tableActionReaction(result, { player: 'Carol', action: 'Deposit' }, createSnapshot(), TABLE)).toEqual({
+      kind: 'refused',
+      head: 'R3 BuildValueMissing',
+      why: 'Why: The console build has no value for VITE_STDG_JETTON_MASTER_ADDRESS.',
+      fix: 'Fix: Set VITE_STDG_JETTON_MASTER_ADDRESS in the environment of the build. Then build the console again.',
+    });
+  });
+
   test('demo#8 C6 shows the round of the screen and the round of the chain', () => {
     const result = { ok: false, code: 'C6', name: 'StaleScreen', shown: 7n, round: 8n } as const;
 

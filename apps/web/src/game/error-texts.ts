@@ -186,7 +186,7 @@ export const BACKEND_VERSION_TEXT: ErrorText = {
 // WIP end: docs/specs/demo.md Error texts
 
 // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a refusal of the relay or for a backend that the console cannot reach
-/** The lines of a message that the relay refused, and of a relay request that failed (testnet mode). */
+/** The lines of a message that the relay refused, of a relay request that failed, and of a build with no address (testnet mode). */
 export const RELAY_TEXTS: readonly ErrorText[] = [
   {
     code: 'R1',
@@ -199,6 +199,12 @@ export const RELAY_TEXTS: readonly ErrorText[] = [
     name: 'BackendUnreachable',
     why: 'The console could not reach the relay of the backend.',
     fix: 'Check that the backend runs and that this browser has a network connection. Then act again.',
+  },
+  {
+    code: 'R3',
+    name: 'BuildValueMissing',
+    why: 'The console build has no value for <value>.',
+    fix: 'Set <value> in the environment of the build. Then build the console again.',
   },
 ];
 // WIP end: docs/specs/demo.md Error texts

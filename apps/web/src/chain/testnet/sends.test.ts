@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { Address } from '@ton/core';
+import { Address, contractAddress } from '@ton/core';
 import {
   DEPOSIT_FORWARD_TON,
   DEPOSIT_TON,
@@ -178,6 +178,58 @@ describe('testnet chain connection, sends', () => {
       code: 'R2',
       name: 'BackendUnreachable',
     });
+  });
+});
+
+describe('testnet chain connection, wallet that is not active', () => {
+  const initAddress = (boc: TestnetTestChain['relayed'][number]): string | null => {
+    const { init } = readSigned(boc).message;
+
+    return init === null || init === undefined ? null : contractAddress(0, init).toRawString();
+  };
+
+  test('demo#3 with console seqno 0, a Deposit and a Join before the next console message carry seqnos 0 and 1, each with the state init of the wallet', async () => {
+    const testnet = await startTestnetChain();
+    openConsoleChannel(testnet, [TABLE_A], (entry, index) => (index === 0 ? { ...entry, seqno: 0 } : entry));
+    const socket = lastSocket(testnet, `/tables/${TABLE_A}`);
+    socket.openWith();
+    socket.receive(stateMessage({ table: tableState({ roundId: '3' }) }));
+    const alice = helloAddresses(testnet)[0];
+
+    expect(await testnet.chain.deposit('Alice', TABLE_A, 10n * UNIT)).toEqual({ ok: true });
+    expect(await testnet.chain.join('Alice', TABLE_A)).toEqual({ ok: true });
+
+    expect(seqnos(testnet)).toEqual([0, 1]);
+    expect(testnet.relayed.map(initAddress)).toEqual([alice, alice]);
+  });
+
+  test('demo#3 with console seqno 7, a message carries no state init', async () => {
+    const testnet = await startWithSeqno7();
+
+    await testnet.chain.join('Alice', TABLE_A);
+
+    expect(testnet.relayed.map(initAddress)).toEqual([null]);
+  });
+});
+
+describe('testnet chain connection, build values', () => {
+  test('demo#8 a Deposit and an open in a build with no jetton master and no lobby address give R3 BuildValueMissing', async () => {
+    const testnet = await startWithSeqno7({ lobby: null, jettonMaster: null });
+
+    expect(await testnet.chain.deposit('Alice', TABLE_A, 10n * UNIT)).toEqual({ ok: false, code: 'R3', name: 'BuildValueMissing', value: 'VITE_STDG_JETTON_MASTER_ADDRESS' });
+    expect(await testnet.chain.openTable('Alice', { blind: UNIT, turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6 })).toEqual({
+      ok: false,
+      code: 'R3',
+      name: 'BuildValueMissing',
+      value: 'VITE_STDG_LOBBY_ADDRESS',
+    });
+    expect(testnet.relayed).toEqual([]);
+  });
+
+  test('demo#8 a Deposit in a build with a jetton master gives ok', async () => {
+    const testnet = await startWithSeqno7();
+
+    expect(await testnet.chain.deposit('Alice', TABLE_A, 10n * UNIT)).toEqual({ ok: true });
   });
 });
 

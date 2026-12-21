@@ -56,6 +56,8 @@ const consoleSlots = (refusal: ConsoleRefusal): SlotValues => {
       return { error: refusal.error };
     case 'R2':
       return {};
+    case 'R3':
+      return { value: refusal.value };
     // WIP end: docs/specs/demo.md Error texts
   }
 };

@@ -4,7 +4,7 @@ import { TABLE_A, consoleMessage, stateMessage } from '../src/chain/testnet/fake
 import { installFakeBackend, openTestnetConsole, seqnoOf } from './support/fake-backend';
 import type { FakeBackend, FakeBackendScript } from './support/fake-backend';
 import { openButton } from './support/lobby';
-import { expectHint, expectReaction } from './support/reaction';
+import { expectHint, expectReaction, submitAmount } from './support/reaction';
 import { playerRow } from './support/table';
 import { expect, test } from './support/test';
 
@@ -148,6 +148,19 @@ test('demo#8 a Join whose relay request fails shows R2 BackendUnreachable', asyn
     why: 'The console could not reach the relay of the backend.',
     fix: 'Check that the backend runs and that this browser has a network connection. Then act again.',
   });
+});
+
+test('demo#8 a Deposit in a build with no jetton master address shows R3 BuildValueMissing and sends nothing', async ({ page }) => {
+  const backend = await openTableA(page);
+
+  const popover = await submitAmount(page, 'Alice', 'Deposit', '5');
+
+  await expectReaction(popover, 'popover-result', {
+    code: 'R3 BuildValueMissing',
+    why: 'The console build has no value for VITE_STDG_JETTON_MASTER_ADDRESS.',
+    fix: 'Set VITE_STDG_JETTON_MASTER_ADDRESS in the environment of the build. Then build the console again.',
+  });
+  expect(backend.relayed).toEqual([]);
 });
 // WIP end: docs/specs/demo.md Error texts
 

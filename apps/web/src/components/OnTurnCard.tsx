@@ -11,7 +11,7 @@ import { RemovalNotice } from '@/components/RemovalNotice';
 import { TimeoutOverlay } from '@/components/TimeoutOverlay';
 import { Button } from '@/components/ui/button';
 import { maxBet } from '@/game/bet';
-import { lagText, overlayNextPlayer, overlayState } from '@/game/card-wait';
+import { lagText, overlayNextPlayer, overlayState, stuckText } from '@/game/card-wait';
 import type { LagLine, WaitingScreen } from '@/game/card-wait';
 import { rankOf } from '@/game/cards';
 import { formatDgs } from '@/game/format';
@@ -194,7 +194,7 @@ export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkip
       },
     );
   };
-  const overlay = overlayState(turn, snapshot.chainTime, snapshot.maintainer, notice);
+  const overlay = overlayState(turn, snapshot.chainTime, snapshot.maintainer, table.timeoutFailing, notice);
   const nextPlayer = notice === null ? null : overlayNextPlayer(table.history, notice, turn);
   const acknowledge = (): void => {
     if (notice !== null) {
@@ -251,6 +251,7 @@ export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkip
             player={overlayPlayer()}
             seatRemoved={overlay === 'timedOut' && notice !== null && notice.kind === 'round' && notice.seatRemoved}
             nextPlayer={nextPlayer}
+            stuck={stuckText(snapshot.mode, snapshot.maintainer, table.timeoutFailing)}
             onNext={acknowledge}
           />
         )}

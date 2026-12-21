@@ -100,13 +100,16 @@ const openButtonHint = (pendingOpen: PendingOpen | null): string | null =>
  */
 export const OpenTableForm = (): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
-  const { players, pendingOpen } = useAtomValue(snapshotAtom);
+  const { players, pendingOpen, connecting } = useAtomValue(snapshotAtom);
   const [opener, setOpener] = useState(() => (players.length === 0 ? '' : players[0].name));
   const [blindText, setBlindText] = useState(DEFAULT_BLIND);
   const [turnTime, setTurnTime] = useState(DEFAULT_TURN_TIME);
   const [counts, setCounts] = useState(DEFAULT_COUNTS);
   const [open, setOpen] = useAtom(openResultAtom);
   const sending = open !== null && open.reaction.kind === 'sending';
+  // WIP not final: docs/specs/demo.md Disabled controls, tracked in M4 — the spec has no disabled state before the first console message
+  const openHint = connecting ? hintOf('connecting') : sending ? openButtonHint(pendingOpen) : null;
+  // WIP end: docs/specs/demo.md Disabled controls
 
   const resultOf = (sent: OpenLogEntry | ConsoleRefusal): OpenResult => {
     if ('result' in sent && sent.result.ok) {
@@ -226,8 +229,8 @@ export const OpenTableForm = (): React.JSX.Element => {
         </p>
         {open === null ? null : <OpenResultLine {...open} />}
         <div className="mt-auto pt-1">
-          <Hint text={sending ? openButtonHint(pendingOpen) : null} className="flex w-full">
-            <Button size="lg" className="w-full font-semibold" disabled={sending} onClick={send}>
+          <Hint text={openHint} className="flex w-full">
+            <Button size="lg" className="w-full font-semibold" disabled={connecting || sending} onClick={send}>
               Open table
             </Button>
           </Hint>

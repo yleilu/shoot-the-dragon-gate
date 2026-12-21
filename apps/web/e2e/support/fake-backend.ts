@@ -27,6 +27,11 @@ export interface FakeBackendScript {
   readonly console: (addresses: readonly string[]) => readonly ConsoleMessage[];
   /** The table WebSockets, by raw table address. */
   readonly tables?: Readonly<Record<string, FakeTableScript>>;
+  /**
+   * The answer of the relay: `'accept'` (the default), `{ refuse: <reason> }` with the status 400, or
+   * `'unreachable'`, which aborts the request as a network failure.
+   */
+  readonly relay?: 'accept' | { readonly refuse: string } | 'unreachable';
 }
 
 export interface FakeBackend {
@@ -85,8 +90,14 @@ export const installFakeBackend = async (page: Page, script: FakeBackendScript):
   await page.route('**/relay', async (route) => {
     const body: unknown = route.request().postDataJSON();
     relayed.push(typeof body === 'object' && body !== null && 'boc' in body ? String(body.boc) : '');
-    const response: RelayResponse = { ok: true, hash: '00' };
-    await route.fulfill({ json: response });
+    const { relay = 'accept' } = script;
+    if (relay === 'unreachable') {
+      await route.abort('failed');
+
+      return;
+    }
+    const response: RelayResponse = relay === 'accept' ? { ok: true, hash: '00' } : { ok: false, error: relay.refuse };
+    await route.fulfill({ status: response.ok ? 200 : 400, json: response });
   });
 
   return { relayed, addresses: () => addresses, tableOpens: (table) => opens.get(table) ?? 0 };

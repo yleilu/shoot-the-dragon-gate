@@ -48,6 +48,16 @@ export type ConsoleRefusal =
        */
       readonly address?: string;
     }
+  // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a refusal of the relay or for a backend that the console cannot reach
+  | {
+      readonly ok: false;
+      readonly code: 'R1';
+      readonly name: 'RelayRefused';
+      /** The reason of the relay: the `error` of its answer. */
+      readonly error: string;
+    }
+  | { readonly ok: false; readonly code: 'R2'; readonly name: 'BackendUnreachable' }
+  // WIP end: docs/specs/demo.md Error texts
   | {
       readonly ok: false;
       readonly code: 'C6';
@@ -236,6 +246,10 @@ export interface ChainSnapshot {
   readonly openLog: readonly OpenLogEntry[];
   /** The last open while it waits for its result, or `null`. */
   readonly pendingOpen: PendingOpen | null;
+  // WIP not final: docs/specs/demo.md Disabled controls, tracked in M4 — the spec has no disabled state before the first console message
+  /** Testnet mode: true until the first console message, which gives the seqnos and the fee prices of the sends. */
+  readonly connecting: boolean;
+  // WIP end: docs/specs/demo.md Disabled controls
 }
 
 export interface TestControls {

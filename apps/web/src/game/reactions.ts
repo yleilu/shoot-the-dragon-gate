@@ -51,6 +51,12 @@ const consoleSlots = (refusal: ConsoleRefusal): SlotValues => {
       };
     case 'C6':
       return { shown: refusal.shown.toString(), round: refusal.round.toString() };
+    // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a refusal of the relay or for a backend that the console cannot reach
+    case 'R1':
+      return { error: refusal.error };
+    case 'R2':
+      return {};
+    // WIP end: docs/specs/demo.md Error texts
   }
 };
 

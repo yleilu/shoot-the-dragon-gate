@@ -185,6 +185,24 @@ export const BACKEND_VERSION_TEXT: ErrorText = {
 };
 // WIP end: docs/specs/demo.md Error texts
 
+// WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a refusal of the relay or for a backend that the console cannot reach
+/** The lines of a message that the relay refused, and of a relay request that failed (testnet mode). */
+export const RELAY_TEXTS: readonly ErrorText[] = [
+  {
+    code: 'R1',
+    name: 'RelayRefused',
+    why: 'The relay of the backend refused the message: <error>.',
+    fix: 'Report it as a defect, with the reason.',
+  },
+  {
+    code: 'R2',
+    name: 'BackendUnreachable',
+    why: 'The console could not reach the relay of the backend.',
+    fix: 'Check that the backend runs and that this browser has a network connection. Then act again.',
+  },
+];
+// WIP end: docs/specs/demo.md Error texts
+
 /** The fix text of `C5 WalletTonLow` in testnet mode, which has no faucet (demo.md *Error texts*). */
 export const TESTNET_C5_FIX = 'Send TON to <address>';
 
@@ -221,7 +239,10 @@ export const refusedReaction = (code: string, name: string, values: SlotValues):
   // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a backend of a different MAJOR.MINOR
   const backendText = name === BACKEND_VERSION_TEXT.name ? BACKEND_VERSION_TEXT : null;
   // WIP end: docs/specs/demo.md Error texts
-  const text = backendText ?? ERROR_TEXTS.find((row) => row.code === code) ?? FALLBACK_TEXT;
+  // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a refusal of the relay or for a backend that the console cannot reach
+  const relayText = RELAY_TEXTS.find((row) => row.code === code) ?? null;
+  // WIP end: docs/specs/demo.md Error texts
+  const text = backendText ?? relayText ?? ERROR_TEXTS.find((row) => row.code === code) ?? FALLBACK_TEXT;
   const fix = code === 'C5' && values.address !== undefined ? TESTNET_C5_FIX : text.fix;
 
   return { kind: 'refused', head: `${code} ${name}`, why: `Why: ${fillSlots(text.why, values)}`, fix: `Fix: ${fillSlots(fix, values)}` };

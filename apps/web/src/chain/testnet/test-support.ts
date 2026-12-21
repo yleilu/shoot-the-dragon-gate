@@ -148,8 +148,8 @@ export const JETTON_MASTER = `0:${'e'.repeat(64)}`;
 export interface TestnetTestOptions {
   /** The storage of the keys. The default is a new empty storage. */
   readonly storage?: Storage;
-  /** The answer of the fake relay to each BOC. The default accepts it. */
-  readonly relayAnswer?: (boc: Cell) => RelayResponse;
+  /** The answer of the fake relay to each BOC, or `'unreachable'` for a failed request. The default accepts it. */
+  readonly relayAnswer?: (boc: Cell) => RelayResponse | 'unreachable';
 }
 
 /** Starts the testnet chain connection on fake sockets, a fake relay, a fake clock and a fake timer. */
@@ -172,8 +172,12 @@ export const startTestnetChain = async (options: TestnetTestOptions = {}): Promi
     const { boc }: { readonly boc: string } = JSON.parse(body);
     const cell = Cell.fromBase64(boc);
     relayed.push(cell);
+    const answer = relayAnswer(cell);
+    if (answer === 'unreachable') {
+      throw new TypeError('Failed to fetch');
+    }
 
-    return { json: async () => relayAnswer(cell) };
+    return { json: async () => answer };
   };
   const chain = await createTestnetChain({
     backendUrl: BACKEND_URL,

@@ -17,7 +17,16 @@ export const DISABLED_HINTS = {
   notReady: 'The table is not ready yet.',
 } as const;
 
-export type DisabledControl = keyof typeof DISABLED_HINTS;
+// WIP not final: docs/specs/demo.md Disabled controls, tracked in M4 — the spec has no disabled state before the first console message
+/** The hints of the disabled controls that the spec does not have yet. */
+const WIP_HINTS = {
+  connecting: 'Connecting to the backend. The first console message enables this control.',
+} as const;
+// WIP end: docs/specs/demo.md Disabled controls
+
+const ALL_HINTS = { ...DISABLED_HINTS, ...WIP_HINTS };
+
+export type DisabledControl = keyof typeof ALL_HINTS;
 
 /**
  * The hint of a disabled control, with the current value in each slot.
@@ -25,4 +34,4 @@ export type DisabledControl = keyof typeof DISABLED_HINTS;
  * @param control - The control.
  * @param values - The value of each slot of its hint.
  */
-export const hintOf = (control: DisabledControl, values: SlotValues = {}): string => fillSlots(DISABLED_HINTS[control], values);
+export const hintOf = (control: DisabledControl, values: SlotValues = {}): string => fillSlots(ALL_HINTS[control], values);

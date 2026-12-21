@@ -2,7 +2,9 @@ import type { Page } from '@playwright/test';
 import type { ConsoleMessage } from '@stdg/backend-api';
 import { TABLE_A, consoleMessage, stateMessage } from '../src/chain/testnet/fake-messages';
 import { installFakeBackend, openTestnetConsole, seqnoOf } from './support/fake-backend';
-import type { FakeBackend } from './support/fake-backend';
+import type { FakeBackend, FakeBackendScript } from './support/fake-backend';
+import { openButton } from './support/lobby';
+import { expectHint, expectReaction } from './support/reaction';
 import { playerRow } from './support/table';
 import { expect, test } from './support/test';
 
@@ -16,8 +18,12 @@ const consoleWithSeqno7 = (addresses: readonly string[]): ConsoleMessage =>
     wallets: addresses.map((address, index) => ({ address, seqno: index === 0 ? 7 : 0, ton: '10000000000', dgs: '0' })),
   });
 
-const openTableA = async (page: Page): Promise<FakeBackend> => {
-  const backend = await installFakeBackend(page, { console: (addresses) => [consoleWithSeqno7(addresses)], tables: { [TABLE_A]: { states: [stateMessage()] } } });
+const openTableA = async (page: Page, relay?: FakeBackendScript['relay']): Promise<FakeBackend> => {
+  const backend = await installFakeBackend(page, {
+    console: (addresses) => [consoleWithSeqno7(addresses)],
+    tables: { [TABLE_A]: { states: [stateMessage()] } },
+    relay,
+  });
   await openTestnetConsole(page);
   await page.evaluate((table) => {
     window.location.hash = `#/table/${table}`;
@@ -118,3 +124,43 @@ test('demo#1 the export of the keys shows the 5 friendly testnet addresses of th
     expect(address.startsWith('0Q')).toBe(true);
   });
 });
+
+// WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a refusal of the relay or for a backend that the console cannot reach
+test('demo#8 a Join that the relay refuses shows R1 RelayRefused with the reason of the relay', async ({ page }) => {
+  await openTableA(page, { refuse: 'a message goes to an address that is not a contract of this game' });
+
+  await pressRow(page, 'Alice', 'Join');
+
+  await expectReaction(page, 'row-result-Alice', {
+    code: 'R1 RelayRefused',
+    why: 'The relay of the backend refused the message: a message goes to an address that is not a contract of this game.',
+    fix: 'Report it as a defect, with the reason.',
+  });
+});
+
+test('demo#8 a Join whose relay request fails shows R2 BackendUnreachable', async ({ page }) => {
+  await openTableA(page, 'unreachable');
+
+  await pressRow(page, 'Alice', 'Join');
+
+  await expectReaction(page, 'row-result-Alice', {
+    code: 'R2 BackendUnreachable',
+    why: 'The console could not reach the relay of the backend.',
+    fix: 'Check that the backend runs and that this browser has a network connection. Then act again.',
+  });
+});
+// WIP end: docs/specs/demo.md Error texts
+
+// WIP not final: docs/specs/demo.md Disabled controls, tracked in M4 — the spec has no disabled state before the first console message
+test('demo#8 before the first console message the open button is disabled with the connecting hint, and the console message enables it', async ({ page }) => {
+  let sendConsole = false;
+  await installFakeBackend(page, { console: (addresses) => (sendConsole ? [consoleWithSeqno7(addresses)] : []) });
+  await openTestnetConsole(page);
+
+  await expectHint(page, openButton(page), 'Connecting to the backend. The first console message enables this control.');
+  sendConsole = true;
+  await page.reload();
+
+  await expect(openButton(page)).toBeEnabled();
+});
+// WIP end: docs/specs/demo.md Disabled controls

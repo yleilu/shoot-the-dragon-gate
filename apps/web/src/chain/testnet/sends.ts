@@ -126,7 +126,8 @@ export type WalletSender = (player: string, build: BuildOutgoing) => Promise<{ r
  * console message. A wallet with less TON than the message plus the wallet fee reserve gets
  * `C5 WalletTonLow` and sends nothing. Else the sender signs the message with the seqno of
  * `nextSeqno` and sends it through the relay. A message that the relay accepts gives `ok`. A message
- * that the relay refuses rejects with the error of the relay, and does not count as sent.
+ * that the relay refuses gives `R1 RelayRefused` with the reason of the relay, and a failed request
+ * gives `R2 BackendUnreachable`. Neither counts as sent.
  *
  * @param context - The wallets, the clock, the relay and the last console message.
  */
@@ -153,9 +154,14 @@ export const createWalletSender = ({ wallets, clock, relay, lastConsole }: Walle
       const nowMs = clock.now();
       const seqno = nextSeqno(data === undefined ? 0 : data.seqno, sent.get(player) ?? null, nowMs);
       const answer = await relay(signPlayerMessage({ wallet, seqno, nowMs, message: outgoing.message }));
-      if (!answer.ok) {
-        throw new Error(`The relay refused the message: ${answer.error}`);
+      // WIP not final: docs/specs/demo.md Error texts, tracked in M4 — the spec has no row for a refusal of the relay or for a backend that the console cannot reach
+      if (answer === 'unreachable') {
+        return { ok: false, code: 'R2', name: 'BackendUnreachable' };
       }
+      if (!answer.ok) {
+        return { ok: false, code: 'R1', name: 'RelayRefused', error: answer.error };
+      }
+      // WIP end: docs/specs/demo.md Error texts
       sent.set(player, { seqno, expiresAt: nowMs + WALLET_EXPIRY_MS });
 
       return { ok: true };

@@ -156,16 +156,52 @@ describe('testnet chain connection, sends', () => {
     expect(testnet.relayed).toHaveLength(1);
   });
 
-  test('demo#3 a message that the relay refuses gives an error, and the next message uses the same seqno', async () => {
+  test('demo#8 a message that the relay refuses gives R1 RelayRefused with the reason of the relay, and the next message uses the same seqno', async () => {
     let refuse = true;
-    const testnet = await startWithSeqno7({ relayAnswer: () => (refuse ? { ok: false, error: 'refused' } : { ok: true, hash: '00' }) });
+    const testnet = await startWithSeqno7({ relayAnswer: () => (refuse ? { ok: false, error: 'the wallet does not have the code of wallet v5r1' } : { ok: true, hash: '00' }) });
 
-    const refused = testnet.chain.join('Alice', TABLE_A);
-    await expect(refused).rejects.toThrow('refused');
+    const refused = await testnet.chain.join('Alice', TABLE_A);
     refuse = false;
-    await testnet.chain.join('Alice', TABLE_A);
+    const accepted = await testnet.chain.join('Alice', TABLE_A);
 
+    expect(refused).toEqual({ ok: false, code: 'R1', name: 'RelayRefused', error: 'the wallet does not have the code of wallet v5r1' });
+    expect(accepted).toEqual({ ok: true });
     expect(seqnos(testnet)).toEqual([7, 7]);
+  });
+
+  test('demo#8 a relay request that fails gives R2 BackendUnreachable, and an open gets the same refusal', async () => {
+    const testnet = await startWithSeqno7({ relayAnswer: () => 'unreachable' });
+
+    expect(await testnet.chain.leave('Alice', TABLE_A)).toEqual({ ok: false, code: 'R2', name: 'BackendUnreachable' });
+    expect(await testnet.chain.openTable('Alice', { blind: UNIT, turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6 })).toEqual({
+      ok: false,
+      code: 'R2',
+      name: 'BackendUnreachable',
+    });
+  });
+});
+
+describe('testnet chain connection, relay answer', () => {
+  test('demo#8 a relay answer of an unknown shape gives R1 with that reason, and a known answer gives ok', async () => {
+    const unknownShape = JSON.parse('{"status":"done"}');
+    const odd = await startWithSeqno7({ relayAnswer: () => unknownShape });
+    const known = await startWithSeqno7();
+
+    expect(await odd.chain.join('Alice', TABLE_A)).toEqual({ ok: false, code: 'R1', name: 'RelayRefused', error: 'the relay gave an answer of an unknown shape' });
+    expect(await known.chain.join('Alice', TABLE_A)).toEqual({ ok: true });
+  });
+});
+
+describe('testnet chain connection, connecting', () => {
+  test('demo#8 the snapshot is connecting before the first console message, and not after it', async () => {
+    const testnet = await startTestnetChain();
+    const before = testnet.chain.snapshot().connecting;
+    testnet.time.advance(10_000);
+    const afterLostContact = testnet.chain.snapshot().connecting;
+
+    openConsoleChannel(testnet);
+
+    expect({ before, afterLostContact, after: testnet.chain.snapshot().connecting }).toEqual({ before: true, afterLostContact: true, after: false });
   });
 });
 

@@ -52,6 +52,7 @@ const createSnapshot = (table: TableView = createTable()): ChainSnapshot => ({
   tables: [table],
   openLog: [],
   pendingOpen: null,
+  connecting: false,
 });
 
 const refusal = (exitCode: number, name: string) => ({ ok: false, exitCode, name }) as const;
@@ -175,6 +176,28 @@ describe('tableActionReaction', () => {
     expect(tableActionReaction(result, { player: 'Carol', action: 'Join' }, createSnapshot(), TABLE)).toMatchObject({
       head: 'C5 WalletTonLow',
       fix: 'Fix: Send TON to 0QAAddress',
+    });
+  });
+
+  test('demo#8 R1 shows the reason of the relay as the why text, with a fix text', () => {
+    const result = { ok: false, code: 'R1', name: 'RelayRefused', error: 'the wallet does not have the code of wallet v5r1' } as const;
+
+    expect(tableActionReaction(result, { player: 'Carol', action: 'Join' }, createSnapshot(), TABLE)).toEqual({
+      kind: 'refused',
+      head: 'R1 RelayRefused',
+      why: 'Why: The relay of the backend refused the message: the wallet does not have the code of wallet v5r1.',
+      fix: 'Fix: Report it as a defect, with the reason.',
+    });
+  });
+
+  test('demo#8 R2 tells the tester that the console could not reach the backend', () => {
+    const result = { ok: false, code: 'R2', name: 'BackendUnreachable' } as const;
+
+    expect(openReaction(result, 'Carol')).toEqual({
+      kind: 'refused',
+      head: 'R2 BackendUnreachable',
+      why: 'Why: The console could not reach the relay of the backend.',
+      fix: 'Fix: Check that the backend runs and that this browser has a network connection. Then act again.',
     });
   });
 

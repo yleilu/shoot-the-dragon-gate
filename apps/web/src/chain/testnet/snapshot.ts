@@ -193,4 +193,7 @@ export const testnetSnapshot = (
   tables: [...state.tables.keys()].map((address, index) => tableViewOf(state, address, `Table #${index}`)),
   openLog: opens.openLog(),
   pendingOpen: opens.pendingOpen(),
+  // WIP not final: docs/specs/demo.md Disabled controls, tracked in M4 — the spec has no disabled state before the first console message
+  connecting: state.console === null,
+  // WIP end: docs/specs/demo.md Disabled controls
 });

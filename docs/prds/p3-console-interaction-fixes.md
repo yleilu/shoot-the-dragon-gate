@@ -12,13 +12,14 @@ status: draft
 
 ## Purpose
 
-The test console of `docs/specs/demo.md` must handle each state of the page, and each state must follow good web interaction practice. This PRD holds the fixes from five inputs:
+The test console of `docs/specs/demo.md` must handle each state of the page, and each state must follow good web interaction practice. This PRD holds the fixes from six inputs:
 
 1. A design draft for the waiting screens of the on-turn card. A waiting screen is an adjacent-gates card, a "Timed out" overlay or a removal screen. While a waiting screen shows, the Next step line and the Timeout overlay read the turn on the chain. So the card of player A can show the expired turn of player B, and that overlay makes the button of player A inert.
 2. An audit of the console against an interaction checklist: 10 medium findings (M1 to M10) and 6 low findings (L1 to L6).
 3. A design review of the waiting-screen design and of the audit findings. It gave proposals for M1, M4, M5, M6, M9 and M10, and 6 new findings (F1 to F6).
 4. A run of the demo. It gave two changes: one control for Deposit and Withdraw in place of the two balance popovers, and fixed seat places on the seat ring (R33 to R35).
 5. A request to run the simulated chain at the speed of TON mainnet. So the pending state of each action shows for a real time (R36).
+6. A request to monitor the TON balance of each player wallet on the table page (R37).
 
 The checklist uses these sources:
 
@@ -105,6 +106,10 @@ Each requirement ends with the test that checks it. A test file that does not ex
 **Simulated chain speed**
 
 - **R36.** In simulated mode, the simulated chain makes a block every 0.4 s. Each message hop waits for the next block. After the last transaction of an action enters a block, the result of the action shows one block later (finality). The URL parameter `?blockMs=` sets the block interval. Automated tests use 0. Test: `apps/web/src/chain/simulated/blocks.test.ts`, cases "one hop per block" and "a Deposit takes more blocks than a Pass". Also `apps/web/e2e/block-time.e2e.ts`, cases "pending until the finality block" and "blockMs=0 keeps the result at once".
+
+**Player TON balance**
+
+- **R37.** Each player row shows the TON balance of the player wallet next to its DGS balances, so the tester can monitor it. Test: `apps/web/e2e/table-page.e2e.ts`, case "a player row shows the TON balance". The balance readout shows "TON <n>" before "Wallet <n> DGS", and `<n>` equals the TON balance of the player wallet that the test handle reads.
 
 ## Non-goals
 

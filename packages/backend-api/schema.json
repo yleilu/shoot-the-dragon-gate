@@ -245,6 +245,215 @@
       ],
       "additionalProperties": false
     },
+    "PredictedTurnMessage": {
+      "type": "object",
+      "properties": {
+        "seatKey": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "player": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gate1": {
+          "type": "null"
+        },
+        "gate2": {
+          "type": "null"
+        },
+        "deadline": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "seatKey",
+        "player",
+        "gate1",
+        "gate2",
+        "deadline"
+      ],
+      "additionalProperties": false
+    },
+    "PredictedTableMessage": {
+      "type": "object",
+      "properties": {
+        "seats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SeatMessage"
+          }
+        },
+        "balances": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "player": {
+                "type": "string",
+                "minLength": 1
+              },
+              "balance": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              }
+            },
+            "required": [
+              "player",
+              "balance"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "pot": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "roundId": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PredictedTurnMessage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "seats",
+        "balances",
+        "pot",
+        "roundId",
+        "turn"
+      ],
+      "additionalProperties": false
+    },
+    "PredictedMessage": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "timeout",
+            "pass",
+            "leave"
+          ]
+        },
+        "hash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "roundId": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "player": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sentAt": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "kind",
+        "hash",
+        "roundId",
+        "player",
+        "sentAt"
+      ],
+      "additionalProperties": false
+    },
+    "PredictionField": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/$defs/PredictedTableMessage"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PredictedMessage"
+          }
+        }
+      },
+      "required": [
+        "table",
+        "messages"
+      ],
+      "additionalProperties": false
+    },
+    "RemovedPredictionMessage": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "timeout",
+            "pass",
+            "leave"
+          ]
+        },
+        "hash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "roundId": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "player": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcome": {
+          "enum": [
+            "confirmed",
+            "rolledBack"
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "differs",
+                "exitCode",
+                "roundChanged",
+                "messageExpired",
+                "timeoutFailing"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exitCode": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "hash",
+        "roundId",
+        "player",
+        "outcome",
+        "reason",
+        "exitCode"
+      ],
+      "additionalProperties": false
+    },
     "TableConfigMessage": {
       "type": "object",
       "properties": {
@@ -412,6 +621,23 @@
         },
         "maintainer": {
           "$ref": "#/$defs/MaintainerField"
+        },
+        "prediction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PredictionField"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "removedPredictions": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/RemovedPredictionMessage"
+          }
         }
       },
       "required": [
@@ -424,7 +650,9 @@
         "feePrices",
         "events",
         "refused",
-        "maintainer"
+        "maintainer",
+        "prediction",
+        "removedPredictions"
       ],
       "additionalProperties": false
     },

@@ -61,7 +61,9 @@ const notReadySocket = async (api: TonApi): Promise<Response> => {
     feePrices,
     events: [],
     refused: [],
-    maintainer: { lastTimeout: null, timeoutFailing: null }
+    maintainer: { lastTimeout: null, timeoutFailing: null },
+    prediction: null,
+    removedPredictions: []
   };
 
   return closedSocket([state], NOT_READY_CLOSE);

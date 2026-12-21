@@ -114,7 +114,9 @@ export class TableReader {
       blockTime,
       feePrices,
       ...recentMessageOf(tableStatus === 'ready' ? (recent ?? EMPTY_RECENT) : EMPTY_RECENT),
-      maintainer: maintainerFieldOf(copy, lastTimeout, failed)
+      maintainer: maintainerFieldOf(copy, lastTimeout, failed),
+      prediction: null,
+      removedPredictions: []
     };
   }
 

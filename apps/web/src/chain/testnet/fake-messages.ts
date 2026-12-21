@@ -56,5 +56,7 @@ export const stateMessage = (overrides: Partial<StateMessage> = {}): StateMessag
   events: [],
   refused: [],
   maintainer: { lastTimeout: null, timeoutFailing: null },
+  prediction: null,
+  removedPredictions: [],
   ...overrides,
 });

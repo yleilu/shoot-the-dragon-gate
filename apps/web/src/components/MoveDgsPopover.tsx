@@ -182,6 +182,8 @@ export const MoveDgsPopover = ({ name, hint, open, onOpenChange, ...form }: Move
   const content = useRef<HTMLDivElement>(null);
   // The row button that opened the popover. `open` is `null` while the close runs, so the ref keeps it.
   const opener = useRef<Direction>('Deposit');
+  // True after a press outside the popover and its row buttons: the clicked element keeps the focus (as Radix does for a non-modal popover).
+  const outside = useRef(false);
   if (open !== null) {
     opener.current = open;
   }
@@ -217,6 +219,7 @@ export const MoveDgsPopover = ({ name, hint, open, onOpenChange, ...form }: Move
         aria-label="Move DGS"
         className="flex w-72 flex-col gap-2.5 rounded-lg"
         onOpenAutoFocus={(event) => {
+          outside.current = false;
           // A fix button (a preset) opens the popover with the amount ready: the field takes the focus, not the Deposit radio.
           if (form.preset !== null) {
             event.preventDefault();
@@ -224,7 +227,10 @@ export const MoveDgsPopover = ({ name, hint, open, onOpenChange, ...form }: Move
           }
         }}
         onCloseAutoFocus={(event) => {
-          // The focus returns to the row button that opened the popover, also after Escape.
+          // The focus returns to the row button that opened the popover, also after Escape. After an outside press, the pressed element keeps it.
+          if (outside.current) {
+            return;
+          }
           event.preventDefault();
           anchor.current?.querySelector<HTMLElement>(`[data-testid="move-${opener.current.toLowerCase()}-${name}"]`)?.focus();
         }}
@@ -232,6 +238,8 @@ export const MoveDgsPopover = ({ name, hint, open, onOpenChange, ...form }: Move
           // A press on the row buttons is not an outside press: the buttons open, switch or close the popover.
           if (event.target instanceof Node && anchor.current?.contains(event.target) === true) {
             event.preventDefault();
+          } else {
+            outside.current = true;
           }
         }}
       >

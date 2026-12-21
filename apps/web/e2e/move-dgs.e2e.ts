@@ -187,3 +187,21 @@ test('demo#1 the 1203 fix button opens the popover with the focus in the amount 
 
   await expect(page.getByRole('dialog').getByRole('textbox')).toBeFocused();
 });
+
+test('demo#1 after a press outside the popover, the pressed field keeps the focus', async ({ page }) => {
+  await openTestTable(page);
+  await page.evaluate(() => {
+    const field = document.createElement('input');
+    field.id = 'outside-field';
+    document.body.append(field);
+  });
+
+  await page.getByTestId('move-deposit-Alice').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.locator('#outside-field').click();
+  // The focus return of the popover runs in a timer of 0 ms, and the page has a fake clock.
+  await page.clock.runFor(1);
+
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('#outside-field')).toBeFocused();
+});

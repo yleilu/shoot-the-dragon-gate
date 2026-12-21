@@ -1,0 +1,110 @@
+---
+title: P3 — Console interaction fixes
+created: 2026-12-22T01:12:00+08:00
+tags:
+  - prd
+  - shoot-the-dragon-gate
+type: prd
+status: draft
+---
+
+# P3 — Console interaction fixes
+
+## Purpose
+
+The test console of `docs/specs/demo.md` must handle each state of the page, and each state must follow good web interaction practice. This PRD holds the fixes from three inputs:
+
+1. A design draft for the waiting screens of the on-turn card. A waiting screen is an adjacent-gates card, a "Timed out" overlay or a removal screen. While a waiting screen shows, the Next step line and the Timeout overlay read the turn on the chain. So the card of player A can show the expired turn of player B, and that overlay makes the button of player A inert.
+2. An audit of the console against an interaction checklist: 10 medium findings (M1 to M10) and 6 low findings (L1 to L6).
+3. A design review of the waiting-screen design and of the audit findings. It gave proposals for M1, M4, M5, M6, M9 and M10, and 6 new findings (F1 to F6).
+
+The checklist uses these sources:
+
+- The NN/g usability heuristics and response-time limits.
+- WCAG 2.2: status messages, timing adjustable, and pause, stop, hide.
+- The Carbon patterns for loading, empty states, notifications and status indicators.
+- web.dev offline UX.
+- Practitioner articles on dApp transaction states and on disabled buttons.
+
+The core rules of the checklist:
+
+- Each data area has a loading, empty, error, partial and ideal state. A first load never looks like "no data".
+- A sent action shows "pending" at once, and each pending item has an end state.
+- No status uses color alone. A status change reaches a screen reader.
+- A lost connection shows a labelled status, and data that can be old shows its last update.
+- A view of the past marks itself as past. A player card shows only the facts of that player.
+- A disabled control tells the tester the reason.
+
+In each requirement, "waiting screen", "turn screen", "Next step line", "lag line" and "player on turn" have the meanings of `docs/specs/demo.md`. "Live turn" is the turn that waits on the chain while a waiting screen of a different turn shows on the card.
+
+Each requirement ends with the test that checks it. A test file that does not exist yet is a new file of this work.
+
+## Requirements
+
+**Waiting screens and the live turn**
+
+- **R1.** The console must handle each state of each control and each data area. No state shows a blank page, a false value or a control with no end state. Test: the tests of R2 to R28.
+- **R2.** The on-turn card must show one player only: the player of its shown screen. A state or a message of a different player never shows on the card. Examples are the countdown, the expired turn and the Timeout of the live turn. Test: `apps/web/e2e/held-screen.e2e.ts`, 3 cases. They are "adjacent card with a live turn", "adjacent card after the live deadline" and "Timed out overlay with a live turn". Each case checks that the card holds no text with the name of the live player.
+- **R3.** The player of the live turn must never get a Timeout because a waiting screen shows on the card. Test: `apps/web/e2e/held-screen.e2e.ts`, case "the live player acts from the waiting screen". The turn time is 30 s. The test clicks the button of the waiting screen and then Shoot on the turn screen. The Shoot succeeds before the turn deadline.
+- **R4.** The adjacent-gates card must keep its button "No move, next round". While a waiting screen shows and a turn waits, the console must show a countdown reminder of the live turn. Test: `apps/web/e2e/held-screen.e2e.ts`, case "adjacent card with a live turn".
+- **R5.** *(proposed)* The countdown reminder of R4 shows on the Next step line, not on the button and not elsewhere on the card. The button is a part of the card, so a reminder on it would break R2. Test: `apps/web/src/components/NextStepLine.test.ts`, case "a waiting screen with a live turn". `apps/web/e2e/held-screen.e2e.ts` checks the exact label "No move, next round".
+- **R6.** The row of the player on turn in *Seated players* must show the countdown of the turn too. Test: `apps/web/e2e/held-screen.e2e.ts`, case "seat-row countdown". Exactly one row shows a countdown. After a Shoot, the countdown moves to the row of the next player on turn.
+- **R7.** *(proposed)* No waiting screen names the next player on turn. The "Timed out" overlay and the removal screen lose the line "Next on turn: <name>". The adjacent-gates card loses the text "The turn of the next player already runs on the chain." Test: `apps/web/e2e/held-screen.e2e.ts` and `apps/web/e2e/seat-trace.e2e.ts` check that no waiting screen holds the name of the next player.
+- **R8.** *(proposed)* The lag line stays on the card with its current text. It names no player and no time. Test: the existing lag-line criteria of `apps/web/e2e/seat-trace.e2e.ts` and `apps/web/e2e/card-wait.e2e.ts` pass unchanged.
+- **R9.** *(proposed)* While a waiting screen shows and a turn waits, this rule of the Next step line comes before each other rule. The line puts the live fact first: the player and the time left. The click follows. When more waiting screens follow the shown screen, the line also names their count and the button "Skip to now". Test: `apps/web/src/components/NextStepLine.test.ts`, cases "waiting screen before an expired turn", "live fact first" and "more screens wait". This work inverts the old case "an expired turn comes before the click of the card".
+- **R10.** *(proposed)* While rule R9 applies, the Next step line has a state style. The text has the foreground color, and the seconds use Geist Mono. At 10 s or less and after the turn deadline, the line has the mark ⚠. The line uses no orange, because orange marks only the primary action and the selected state. Test: `apps/web/e2e/held-screen.e2e.ts`, case "line style". The line shows ⚠ at 10 s and not at 11 s.
+- **R11.** *(proposed)* Three places show the countdown: the Next step line, the seat row and the turn screen. They read it from one source: the chain time and the turn deadline of one state. They show it in one format, "<s> s left". Test: `apps/web/e2e/held-screen.e2e.ts`, case "seat-row countdown". The value on the row equals the time readout of the turn screen.
+- **R12.** *(proposed)* `docs/specs/demo.md` states the lower bound of R3. A waiting screen leaves the live player enough time only when the turn time is more than the page lag plus about 5 s. In testnet mode, the 5 s choice of the Open a table form has a hint that states this bound. Test: `apps/web/e2e/testnet-sends.e2e.ts`, case "5 s turn time hint".
+- **R13.** *(proposed)* Each waiting screen marks itself as past (finding M10). Its header has the form "<name> · round <id> · <outcome>", with the outcome chip "no move", "timeout" or "seat removed", and no word "turn". A removal screen with no round has the header "<name> · seat removed". The avatar has an outline, and the card has a dashed border. Test: `apps/web/e2e/held-screen.e2e.ts`, case "waiting-screen header", for each of the 3 waiting screens.
+
+**Pending state and reactions**
+
+- **R14.** *(proposed)* Pass and Shoot of the on-turn card keep their pending state and reaction with the round of their turn screen (finding M1). When the card shows a different screen before the result, the card shows neither. The result area of the row of the sending player shows the reaction, with "(card)" after the action name. Test: `apps/web/e2e/misuse-on-turn-card.e2e.ts`, case 16 with the new place of the reaction. Also the new case "card reaction after a turn change". In that case, the card of the next player has Pass and Shoot enabled and shows no reaction.
+- **R15.** *(proposed)* In testnet mode, an open with no lobby transaction must end (finding M2). 10 s after the expiry time of its message, the result line shows `R3 MessageExpired`, and the console enables the open button again. Test: `apps/web/e2e/testnet-sends.e2e.ts`, case "open with no lobby transaction", with a fake backend and a fake browser clock.
+- **R16.** *(proposed)* In testnet mode, each relay request has a time limit of 10 s (finding M3). After the limit, the request ends with `R2 BackendUnreachable`, and the next send of each player can go. Test: `apps/web/src/chain/testnet/sends.test.ts`, case "a relay with no answer", and `apps/web/e2e/testnet-sends.e2e.ts`, case "a hung relay blocks no other send".
+- **R17.** *(proposed)* In testnet mode, a Shoot or a Pass of the on-turn card can wait for its result. Then a second Shoot or Pass of the card for the same round gets `C6 StaleScreen`, and the console sends no second message (finding L4). Test: `apps/web/e2e/testnet-sends.e2e.ts`, case 16 in testnet mode. The fake backend receives one BOC.
+
+**Connection and first load**
+
+- **R18.** *(proposed)* In testnet mode, a dropped WebSocket of a table must show on the table page (finding M4). The status bar shows "table live" or "⚠ table offline · last update <time>". The Next step line shows the drop before each other rule. Each countdown shows "≤ <s> s left" in the muted color until the next state message. Pass and Shoot stay enabled. Test: `apps/web/e2e/testnet-reads.e2e.ts`, case "table channel drop and reconnect".
+- **R19.** *(proposed)* The first load in testnet mode never shows a value that looks real before the console reads it (finding M5). The lobby count shows "reading the chain…" until the first lobby list. An empty list shows "No table on the chain. Open one with the form below." Each unread balance shows "—" with the hint "Reading the wallet…". A table page shows "Reading table <address>…" until the first state message of the table. "not ready" keeps its one meaning: a table of version 0.0.0. Test: `apps/web/e2e/testnet-reads.e2e.ts`, case "first load", with the fake backend held before its first message.
+- **R20.** *(proposed)* The page shows a start view before the script runs, and a failure view when the simulated chain does not start (finding M6). The failure view names the error and has the button "Reload". Test: `apps/web/e2e/smoke.e2e.ts`, cases "start view" and "start failure", with a start that the test makes fail through the test handle.
+
+**Testnet texts**
+
+- **R21.** *(proposed)* In testnet mode, the fix text of `47 BalanceError` has no faucet step (finding M7). Test: `apps/web/src/game/error-texts.test.ts`, case "testnet fix texts name no faucet", for each code.
+- **R22.** *(proposed)* In testnet mode, the Next step line and the Timeout overlay never tell the tester to press the faucet (findings M8 and F4). They never tell the tester to wait while the Timeouts fail. The texts name the state "too low" or "Timeout failing" and the next step for that mode. Test: `apps/web/src/components/NextStepLine.test.ts`, cases "testnet too low" and "testnet Timeout failing". `apps/web/src/game/card-wait.test.ts` has the same two cases for the overlay.
+- **R23.** *(proposed)* In testnet mode, the hint of the time readout tells the tester that a message reaches the chain some seconds late (finding L6). So a Shoot or a Pass close to the turn deadline can get `1302 TurnExpired`. Test: `apps/web/e2e/testnet-sends.e2e.ts`, case "time readout hint".
+
+**Controls with consequences**
+
+- **R24.** *(proposed)* "Clear keys" asks for a confirmation in the Test keys panel before it removes funded keys (finding M9). The confirmation offers "Export keys", "Clear the keys" and "Cancel", and the focus goes to "Cancel". With unreadable keys, one click clears. Test: `apps/web/e2e/testnet-reads.e2e.ts`, case "clear keys confirmation". After one click and Esc, `localStorage` still holds the 5 keys.
+- **R25.** *(proposed)* With unreadable test keys, the console disables each control that sends from a player wallet, also the open button (finding L5). The hint of each such control tells the tester to clear the keys. Test: `apps/web/e2e/testnet-sends.e2e.ts`, case "unreadable keys".
+
+**Assistive technology and labels**
+
+- **R26.** *(proposed)* A screen reader reads each reaction and each new rule of the Next step line (findings L1 and F6). The focus does not move. The seconds of a countdown are a timer, and the screen reader does not read them each second. Test: `apps/web/e2e/reaction-layout.e2e.ts`, case "live regions". Each reaction area and the Next step line have `aria-live="polite"`. Each countdown value has `role="timer"`.
+- **R27.** *(proposed)* The hint of a disabled control shows on keyboard focus too, and a disabled control stays in the tab order (finding L2). The row on turn has a text label, not only a color (finding L3). Test: `apps/web/e2e/misuse-on-turn-card.e2e.ts`, case 18 with the keyboard. Also `apps/web/e2e/held-screen.e2e.ts`, case "seat-row countdown", reads the label "on turn".
+- **R28.** *(proposed)* The round history shows a player with no player name as a short address, with the full address in the hint (finding F5). So the Outcome column stays in view at 1280 × 800. Test: `apps/web/e2e/testnet-reads.e2e.ts`, case "unknown player in the round history".
+
+## Non-goals
+
+- The one-command local demo. P2 holds it.
+- Each change of a contract, of the backend or of the messages between them.
+- Wallets of real players.
+- Layouts for a phone width.
+- The orange border of the Next step line, a proposal of the design review. Orange marks only the primary action and the selected state (*Visual style*). So R10 uses the foreground color and ⚠.
+- A strip above the card with the live turn, a proposal of the design review. The review itself holds it until a test with a person shows the need. It would be a fourth place for one value.
+- "Next on turn: <name>" on each waiting screen, a proposal of the design review. R7 removes this line, because it names a different player on the card.
+
+## Supersedes
+
+- None.
+
+## Open questions
+
+1. Do you approve the new intents 9, 10 and 11 of `docs/specs/demo.md` with the text of the spec draft? Recommendation: yes. They hold R2, R3 and R1.
+2. R7 removes "Next on turn" from the removal screen too, not only from the "Timed out" overlay. Do you agree? Recommendation: yes. The same reason applies: the line names a different player on the card.
+3. How does the console handle a turn time of 5 s in testnet mode (R12)? Recommendation: keep the 5 s choice, state the bound in the spec, and add the hint in testnet mode. The other choice is to remove 5 s from the form in testnet mode.
+4. Is the kept button "No move, next round" a mandated mechanism item (MM3) of `docs/specs/demo.md`? Recommendation: yes. You chose this path from the alternatives, so a later change must pass the gate. The seat-row countdown stays design text.
+5. Do you ratify the `*(proposed)*` requirements R5, R7 to R28? Recommendation: ratify all of them after your answers to questions 2 and 3. Keep R7 and R12 proposed until then.

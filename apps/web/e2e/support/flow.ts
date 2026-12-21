@@ -5,7 +5,7 @@ import type { LoggedMessage } from '../../src/chain/simulated/chain';
 import { messageLog } from './console';
 import { closeNextCards, openNextCards, selectRank, sendFromPopover } from './next-cards';
 import type { Preset } from './next-cards';
-import { cardShoot } from './scenarios';
+import { cardButton, cardShoot } from './scenarios';
 import { deposit, openTestTable, rowAction } from './table';
 
 /** Reads the state of `table` through `window.__stdgSim`. The read writes nothing. */
@@ -100,13 +100,10 @@ export const clickScreensUntil = async (page: Page, target: Locator | null = nul
   return clicked;
 };
 
-/** Clicks the row action `action` of `name` and waits for its message in the message log. */
-export const rowMessage = async (page: Page, name: string, action: 'Join' | 'Leave' | 'Pass'): Promise<LoggedMessage> => {
+/** Runs `press` and waits until the message log holds the message `action` from `name`. Gives that message. */
+const sentBy = async (page: Page, name: string, action: string, press: () => Promise<void>): Promise<LoggedMessage> => {
   const start = (await messageLog(page)).length;
-  await page
-    .locator(`[data-testid="seated-row-${name}"], [data-testid="bench-row-${name}"]`)
-    .getByRole('button', { name: action, exact: true })
-    .click();
+  await press();
   await expect.poll(async () => (await messagesFrom(page, start)).some(({ op, from }) => op === action && from === name)).toBe(true);
   const sent = (await messagesFrom(page, start)).find(({ op, from }) => op === action && from === name);
   if (sent === undefined) {
@@ -114,6 +111,25 @@ export const rowMessage = async (page: Page, name: string, action: 'Join' | 'Lea
   }
 
   return sent;
+};
+
+/** Clicks the row action `action` of `name` and waits for its message in the message log. */
+export const rowMessage = async (page: Page, name: string, action: 'Join' | 'Leave'): Promise<LoggedMessage> =>
+  sentBy(page, name, action, () =>
+    page
+      .locator(`[data-testid="seated-row-${name}"], [data-testid="bench-row-${name}"]`)
+      .getByRole('button', { name: action, exact: true })
+      .click(),
+  );
+
+/**
+ * Checks that the on-turn card shows the turn of `name`, presses its button `action` and waits for
+ * the message in the message log.
+ */
+export const cardMessage = async (page: Page, name: string, action: 'Shoot' | 'Pass'): Promise<LoggedMessage> => {
+  await expect(page.getByTestId('turn-player')).toHaveText(name);
+
+  return sentBy(page, name, action, () => cardButton(page, action).click());
 };
 
 /** The player on turn on the chain. */
@@ -165,13 +181,13 @@ export const sendWinningRanks = async (page: Page, candidates: readonly RankName
 
 /**
  * Sends winning ranks with the next cards control during the waiting turn, then the player on turn
- * passes with the row button. The chain connection drops the filler before the Pass, so the next
+ * passes on the on-turn card. The chain connection drops the filler before the Pass, so the next
  * round deals the ranks. Gives the player that passed.
  */
 export const passWithPreset = async (page: Page, table: string): Promise<string> => {
   const player = await playerOnTurn(page, table);
   await sendWinningRanks(page);
-  const pass = await rowMessage(page, player, 'Pass');
+  const pass = await cardMessage(page, player, 'Pass');
   expect(pass.ok).toBe(true);
   // The log records the message before the table view folds its events, so wait for the new turn.
   await expect.poll(async () => (await tableState(page, table)).turn?.player).not.toBe(player);

@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { messageLog, tick } from './support/console';
 import {
   balanceOf,
+  cardMessage,
   carolLosesHerBalance,
   clickScreensUntil,
   hasEntry,
@@ -174,7 +175,7 @@ test('demo#1 demo#4 the adjacent-gates card waits through a Timeout with the lag
   await rowAction(page, 'Carol', 'Join');
   // Bob waits with 3 and 9. Alice then gets the adjacent ranks 5 and 6.
   await sendPreset(page, 'Adjacent');
-  await rowMessage(page, 'Bob', 'Pass');
+  await cardMessage(page, 'Bob', 'Pass');
   const notice = page.getByRole('button', { name: 'No move, next round' });
   await expect(notice).toBeVisible();
   await expect.poll(async () => hasEntry('round', 'Alice')(await tableState(page, table))).toBe(true);

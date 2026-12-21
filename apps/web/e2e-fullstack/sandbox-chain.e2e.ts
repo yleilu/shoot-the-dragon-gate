@@ -5,6 +5,7 @@ import type { TestKeyExport } from '../../../packages/sandbox-toncenter/src/keys
 import { backendUrl, consoleUrl, FULLSTACK_PORTS } from '../../../packages/sandbox-toncenter/src/local-stack';
 import { tableRows, openTablePage } from '../e2e/support/lobby';
 import { CENTS, tableBalance } from '../e2e/support/money';
+import { openMoveDgs } from '../e2e/support/reaction';
 import { cardButton, onTurnCard } from '../e2e/support/scenarios';
 import { deposit, playerRow, rowAction } from '../e2e/support/table';
 
@@ -202,10 +203,9 @@ test('demo#3 demo#7 demo#8 the round history shows an entry for each played roun
   // Carol holds 200 DGS in her wallet. Her jetton wallet refuses a Deposit of 250 DGS with 47 before
   // the table gets a message, and the backend finds that failed transaction in the trace.
   await expect(playerRow(page, BENCH_PLAYER)).toBeVisible();
-  await page.getByTestId(`wallet-balance-${BENCH_PLAYER}`).click();
-  const popover = page.getByRole('dialog');
+  const popover = await openMoveDgs(page, BENCH_PLAYER, 'Deposit');
   await popover.getByRole('textbox').fill('250');
-  await popover.getByRole('button', { name: 'Deposit', exact: true }).click();
+  await popover.getByTestId('move-dgs-submit').click();
   await expect(page.getByTestId(`row-result-${BENCH_PLAYER}`)).toHaveText('47 BalanceError');
   await expect(popover.getByTestId('popover-result')).toContainText('47 BalanceError');
   await page.keyboard.press('Escape');

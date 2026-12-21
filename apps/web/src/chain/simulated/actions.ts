@@ -25,8 +25,6 @@ export interface ActionContext {
   readonly world: SimulatedWorld;
   readonly tables: TableRegistry;
   readonly run: SerialRunner;
-  /** Reads the getters and gives the new snapshot to the listeners. */
-  readonly publish: () => Promise<void>;
   /**
    * Runs at the end of the job of a send. With a block interval of 0, it waits for the result and
    * publishes. With blocks, it does nothing: the block job reads the state.
@@ -72,10 +70,10 @@ const CHOICES: Readonly<Record<Choice, bigint>> = { high: testGameTable.Choice.H
  * `C6 StaleScreen` when the round id of the screen is not the current round id, then
  * `C5 WalletTonLow` when the wallet cannot pay for the message (`demo.md` *Console refusals*).
  *
- * @param context - The world, the table registry, the serial runner and the publish step.
+ * @param context - The world, the table registry, the serial runner, the step after a send and the filler guard.
  */
 export const createPlayerActions = (context: ActionContext): PlayerActions => {
-  const { world, tables, run, publish, afterSend, fillerGuard } = context;
+  const { world, tables, run, afterSend, fillerGuard } = context;
 
   const walletOf = (player: string): SandboxContract<TreasuryContract> => {
     const found = world.players.find(({ name }) => name === player);
@@ -110,14 +108,11 @@ export const createPlayerActions = (context: ActionContext): PlayerActions => {
       }
       const { to, send } = await build(wallet, tables.contract(table), messageTon);
       const message = { table, from: player, to, op, send };
-      // The filler guard acts only when the queue copy starts with the filler.
-      if (endsTurn && tables.view(table).queueFiller) {
-        // WIP not final: docs/specs/demo.md Blocks, tracked in P3 — the filler guard needs the result in the job, so its messages send at once, also with blocks
-        const result = await fillerGuard(table, player, () => tables.send(message));
-        await publish();
+      if (endsTurn) {
+        const { settled, finished } = await fillerGuard(table, player, () => tables.enqueue(message));
+        await afterSend(settled);
 
-        return settledNow(result);
-        // WIP end: docs/specs/demo.md Blocks
+        return { settled: finished };
       }
       const sent = await tables.enqueue(message);
       await afterSend(sent.settled);
@@ -128,7 +123,7 @@ export const createPlayerActions = (context: ActionContext): PlayerActions => {
     return settled;
   };
 
-  // A result that the job already has: a console refusal, or a result of the filler guard.
+  // A result that the job already has: a console refusal.
   const settledNow = (result: PlayerResult): { readonly settled: Promise<PlayerResult> } => ({ settled: Promise.resolve(result) });
 
   // The minimum TON of a message at the fee prices of the chain at the time of the job.

@@ -13,7 +13,7 @@ describe('refusedReaction', () => {
     expect(reaction).toEqual({
       kind: 'refused',
       head: '1203 JoinBelowBlind',
-      why: 'Why: The balance of Carol is 0.999999999 DGS. A Join needs one blind: 1.00 DGS.',
+      why: 'Why: The table balance of Carol is 0.999999999 DGS. A Join needs one blind: 1.00 DGS.',
       fix: 'Fix: Deposit 0.000000001 DGS or more, then press Join.',
     });
   });
@@ -53,7 +53,12 @@ describe('refusedReaction', () => {
     expect(refusedReaction('1201', 'NotSeated', {}, 'simulated').why).toBe('Why: <player> has no seat at this table.');
   });
 
-  test('demo#8 the table holds 28 codes: -1, 19 contract codes and C1 to C8', () => {
+  test('demo#8 1200 has no row: its reaction shows the fallback why line', () => {
+    expect(ERROR_TEXTS.some(({ code }) => code === '1200')).toBe(false);
+    expect(refusedReaction('1200', 'AlreadySeated', {}, 'simulated').why).toBe('Why: No action of the console causes this code.');
+  });
+
+  test('demo#8 the table holds 27 codes: -1, 18 contract codes and C1 to C8', () => {
     expect(ERROR_TEXTS.map(({ code }) => code)).toEqual([
       '-1',
       '47',
@@ -62,7 +67,6 @@ describe('refusedReaction', () => {
       '1002',
       '1003',
       '1005',
-      '1200',
       '1201',
       '1202',
       '1203',

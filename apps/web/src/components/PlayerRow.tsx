@@ -1,18 +1,21 @@
 import { useAtomValue } from 'jotai';
+import { useState } from 'react';
 import type { PlayerResult, PlayerView, SeatView, TableView } from '@/chain/types';
-import { BalancePopover } from '@/components/BalancePopover';
+import { BalanceReadout } from '@/components/BalanceReadout';
 import { CountdownTimer } from '@/components/CountdownTimer';
+import { MoveDgsPopover } from '@/components/MoveDgsPopover';
+import type { Direction } from '@/components/MoveDgsPopover';
 import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
 import { StaleValue } from '@/components/StaleValue';
-import { READING_WALLET_HINT } from '@/components/WalletValue';
-import { rankOf } from '@/game/cards';
+import { Button } from '@/components/ui/button';
 import type { Countdown } from '@/game/countdown';
 import { formatDgs, shortAddress } from '@/game/format';
 import { hintOf } from '@/game/hints';
+import { joinShortAmount } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { cn } from '@/lib/utils';
-import { actionReactionsAtom, cardReactionsOf, chainAtom, pendingAtom, pendingKey, turnInputAtom } from '@/state/atoms';
+import { actionReactionsAtom, cardReactionsOf, chainAtom, pendingAtom, pendingKey } from '@/state/atoms';
 
 /** The reaction to the last action of a row, with the action that caused it. */
 export interface RowReaction {
@@ -29,7 +32,7 @@ interface PlayerRowProps {
   readonly reaction: RowReaction | null;
   /** Runs one action of the row and records its reaction. */
   readonly onAction: (input: TableActionInput, run: () => Promise<PlayerResult>) => void;
-  /** Records the reaction to a console refusal of a balance popover, which sends nothing. */
+  /** Records the reaction to a console refusal of the Move DGS popover, which sends nothing. */
   readonly onRefuse: (reaction: RowReaction) => void;
   /** The turn countdown of the table, or `null` when no turn waits. Only the row on turn shows it. */
   readonly countdown: Countdown | null;
@@ -49,7 +52,7 @@ interface PlayerRowProps {
 // CONTROL_BAND, the height of the name and the address, so they share one centre line with the
 // avatar. The padding puts the first line of the reaction on that centre line too. The left part of
 // the row wraps when it has no room, and the right part keeps its place.
-const CONTROL_BAND = 'flex h-9 items-center gap-3.5';
+const CONTROL_BAND = 'flex h-9 items-center gap-3';
 const RESULT_AREA = 'w-[220px] pt-2.5';
 
 const POPOVER_ACTIONS: ReadonlySet<string> = new Set(['Deposit', 'Withdraw']);
@@ -79,32 +82,34 @@ const SkipMark = ({ needed }: { readonly needed: bigint }): React.JSX.Element =>
 );
 
 /**
- * The row of one player on a table page: the two balance popovers and the actions Join, Leave,
- * Shoot and Pass. Each action goes to the table, and the table checks it (principle 1).
+ * The row of one player on a table page: the balance readout, the Move DGS buttons and one seat button: Join
+ * for a bench player, Leave for a seated player. Shoot and Pass are on the on-turn card only. Each action goes to the table, and the table checks it (principle 1).
  */
 export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, countdown, tableStale, consoleStale, shownCardKey, unknown = false }: PlayerRowProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const pending = useAtomValue(pendingAtom);
   // The result area also shows the reaction of an action of the on-turn card of this player (demo.md *Reactions*).
   const cardReactions = cardReactionsOf(useAtomValue(actionReactionsAtom), table.address, player.name, shownCardKey);
-  const { bet, choice } = useAtomValue(turnInputAtom(table.address));
   const { name, address, dgs } = player;
   const { turn } = table;
   const onTurn = turn !== null && turn.player === name;
-  const equalGates = turn !== null && rankOf(turn.gate1) === rankOf(turn.gate2);
   const run = (input: Omit<TableActionInput, 'player'>, action: () => Promise<PlayerResult>): void =>
     onAction({ player: name, ...input }, action);
-  const popoverReaction = (action: string): Reaction | null =>
-    reaction === null || reaction.input.action !== action ? null : reaction.reaction;
+  const popoverReaction = (): Reaction | null =>
+    reaction === null || !POPOVER_ACTIONS.has(reaction.input.action) ? null : reaction.reaction;
   const place = seat === null ? null : table.seats.indexOf(seat) + 1;
   const balance = table.balances.get(address) ?? 0n;
   // A table that is not ready takes no action of a player (demo.md *Table not ready*).
   // In testnet mode, a player wallet with keys that the console cannot read sends nothing (demo.md *Disabled controls*).
   const label = unknown ? shortAddress(name) : name;
   const hint = chain.testKeys?.unreadable === true ? hintOf('unreadableKeys') : table.ready ? null : hintOf('notReady');
-  // The popover of a wallet that the console did not read yet stays disabled, with the hint of the dash (demo.md *Page layout*, area 4).
-  const walletHint = hint === null && dgs === null ? READING_WALLET_HINT : hint;
+  const [moveOpen, setMoveOpen] = useState<Direction | null>(null);
+  // The fix button of 1203 opens the popover in Deposit with the short amount, and sends nothing.
+  const short = reaction === null ? null : joinShortAmount(reaction.reaction);
+  const [fixPreset, setFixPreset] = useState<{ readonly direction: Direction; readonly amount: string } | null>(null);
   const isPending = (action: TableActionInput['action']): boolean => pending.has(rowPendingKey(table.address, { player: name, action }));
+  // One seat button: Join while a Join is pending, Leave while a Leave is pending, else Join without a seat and Leave with one.
+  const seatAction: 'Join' | 'Leave' = isPending('Join') ? 'Join' : isPending('Leave') ? 'Leave' : seat === null ? 'Join' : 'Leave';
 
   return (
     <div
@@ -153,70 +158,39 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
           </div>
         ) : (
           <div className={CONTROL_BAND}>
-            <StaleValue stale={consoleStale && dgs !== null}>
-              <BalancePopover
-                testId={`wallet-balance-${name}`}
-                label="wallet"
-                balance={dgs}
-                action="Deposit"
-                reaction={popoverReaction('Deposit')}
-                hint={walletHint}
-                pending={isPending('Deposit')}
-                onSend={(amount) => run({ action: 'Deposit', amount }, () => chain.deposit(name, table.address, amount))}
-                onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Deposit' }, reaction: refused })}
-              />
-            </StaleValue>
-            <StaleValue stale={tableStale}>
-              <BalancePopover
-                testId={`table-balance-${name}`}
-                label="balance"
-                balance={balance}
-                action="Withdraw"
-                reaction={popoverReaction('Withdraw')}
-                hint={hint}
-                pending={isPending('Withdraw')}
-                onSend={(amount) => run({ action: 'Withdraw', amount }, () => chain.withdraw(name, table.address, amount))}
-                onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Withdraw' }, reaction: refused })}
-              />
-            </StaleValue>
-            <div className="flex gap-1.5">
-              <PendingButton
-                variant="outline"
-                size="sm"
-                pending={isPending('Join')}
-                hint={hint}
-                onClick={() => run({ action: 'Join' }, () => chain.join(name, table.address))}
-              >
-                Join
-              </PendingButton>
-              <PendingButton
-                variant="outline"
-                size="sm"
-                pending={isPending('Leave')}
-                hint={hint}
-                onClick={() => run({ action: 'Leave' }, () => chain.leave(name, table.address))}
-              >
-                Leave
-              </PendingButton>
-              <PendingButton
-                variant="outline"
-                size="sm"
-                pending={isPending('Shoot')}
-                hint={hint}
-                onClick={() => run({ action: 'Shoot', bet }, () => chain.shoot(name, table.address, bet, equalGates ? choice : null))}
-              >
-                Shoot
-              </PendingButton>
-              <PendingButton
-                variant="outline"
-                size="sm"
-                pending={isPending('Pass')}
-                hint={hint}
-                onClick={() => run({ action: 'Pass' }, () => chain.pass(name, table.address))}
-              >
-                Pass
-              </PendingButton>
-            </div>
+            <BalanceReadout name={name} ton={player.ton} dgs={dgs} balance={balance} consoleStale={consoleStale} tableStale={tableStale} />
+            <MoveDgsPopover
+              name={name}
+              dgs={dgs}
+              balance={balance}
+              blind={table.config === null ? null : table.config.blind}
+              seated={seat !== null}
+              hint={hint}
+              pending={{ Deposit: isPending('Deposit'), Withdraw: isPending('Withdraw') }}
+              reaction={popoverReaction()}
+              open={moveOpen}
+              onOpenChange={(next) => {
+                // Each open by a row button or a close clears the preset (demo.md *Move DGS popover*).
+                setFixPreset(null);
+                setMoveOpen(next);
+              }}
+              preset={fixPreset}
+              onSend={(direction, amount) =>
+                run({ action: direction, amount, before: balance }, () => (direction === 'Deposit' ? chain.deposit(name, table.address, amount) : chain.withdraw(name, table.address, amount)))
+              }
+              onRefuse={(direction, refused) => onRefuse({ input: { player: name, action: direction }, reaction: refused })}
+            />
+            <PendingButton
+              variant="outline"
+              size="sm"
+              data-testid={`seat-button-${name}`}
+              className="w-20"
+              pending={isPending(seatAction)}
+              hint={hint}
+              onClick={() => run({ action: seatAction }, () => (seatAction === 'Join' ? chain.join(name, table.address) : chain.leave(name, table.address)))}
+            >
+              {seatAction}
+            </PendingButton>
           </div>
         )}
         <div className={cn('flex flex-col gap-1', RESULT_AREA)}>
@@ -225,6 +199,20 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
             testId={`row-result-${name}`}
             compact={reaction !== null && POPOVER_ACTIONS.has(reaction.input.action)}
           />
+          {short === null ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="self-start"
+              onClick={() => {
+                setFixPreset({ direction: 'Deposit', amount: short });
+                setMoveOpen('Deposit');
+              }}
+            >
+              Deposit {short} DGS
+            </Button>
+          )}
           {cardReactions.map((cardReaction) => (
             <div key={cardReaction.press} data-testid={`row-card-${name}`} className="flex flex-col gap-0.5">
               <span className="font-mono text-xs text-muted-foreground">{cardReaction.input.action} (card)</span>

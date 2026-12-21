@@ -23,7 +23,12 @@ export interface TableActionInput {
   readonly amount?: bigint;
   /** The bet amount of a Shoot. */
   readonly bet?: bigint;
+  /** The player balance at the press of a Deposit or a Withdraw: the "before" of the ok text. */
+  readonly before?: bigint;
 }
+
+/** The ok text of a Deposit or a Withdraw: the player balance at the press and after the result (demo.md *Move DGS popover*, part 7). */
+export const moveOkText = (before: bigint, after: bigint): string => `ok · Table ${formatDgs(before)} → ${formatDgs(after)} DGS`;
 
 const SENDING: Reaction = { kind: 'sending' };
 
@@ -132,14 +137,35 @@ export const tableActionReaction = (
   snapshot: ChainSnapshot,
   tableAddress: string,
 ): Reaction => {
-  if (result.ok) {
-    return { kind: 'ok' };
-  }
   const table = snapshot.tables.find(({ address }) => address === tableAddress);
+  if (result.ok) {
+    const wallet = snapshot.players.find(({ name }) => name === input.player);
+    if (input.before === undefined || table === undefined || wallet === undefined) {
+      return { kind: 'ok' };
+    }
+
+    return { kind: 'ok', text: moveOkText(input.before, table.balances.get(wallet.address) ?? 0n) };
+  }
   const code = codeOf(result);
   const slots = table === undefined || !isReady(table) ? { player: input.player, action: input.action } : tableSlots(input, snapshot, table, code);
 
   return refusedReaction(code, result.name, 'exitCode' in result ? slots : { ...slots, ...consoleSlots(result) }, snapshot.mode);
+};
+
+const JOIN_SHORT_FIX = /^Fix: Deposit (.+) DGS or more, then press Join\.$/;
+
+/**
+ * The value of the slot `<short>` of a reaction with the code `1203`, read from its fix line, so
+ * that the fix button and the fix line show the same amount. It gives `null` for each other reaction.
+ *
+ * @param reaction - The reaction of a row.
+ */
+export const joinShortAmount = (reaction: Reaction): string | null => {
+  if (reaction.kind !== 'refused' || !reaction.head.startsWith('1203 ')) {
+    return null;
+  }
+
+  return JOIN_SHORT_FIX.exec(reaction.fix)?.[1] ?? null;
 };
 
 /**

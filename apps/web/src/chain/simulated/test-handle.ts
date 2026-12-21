@@ -33,6 +33,8 @@ export interface SimulatedTestHandle {
   readonly chainTime: () => ChainSnapshot['chainTime'];
   /** Reads the state of the table `table`, or `null` when the chain has no such table. It writes nothing. */
   readonly table: (table: string) => HandleTable | null;
+  /** The TON balance of the player wallet `player` in nanoTON as a decimal text, or `null` for an unknown name. */
+  readonly walletTon: (player: string) => string | null;
   readonly setNextCards: (table: string, values: readonly number[]) => Promise<ActionResult>;
   /**
    * The next open delivers the transactions up to and with the deploy transaction of the table, and
@@ -87,6 +89,7 @@ export const installTestHandle = (chain: SimulatedChain): void => {
     blockNumber: () => chain.blockNumber(),
     chainTime: () => chain.snapshot().chainTime,
     table: (table) => readTable(chain, table),
+    walletTon: (player) => chain.snapshot().players.find(({ name }) => name === player)?.ton?.toString() ?? null,
     setNextCards: (table, values) => chain.testControls.setNextCards(table, values),
     stopOpenReplies: () => chain.stopOpenReplies(),
   };

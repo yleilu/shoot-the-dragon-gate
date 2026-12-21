@@ -1,11 +1,10 @@
-import { chainTime, setNextCards } from './support/console';
+import { chainTime, setNextCards, walletTon } from './support/console';
+import { formatTon } from '../src/game/format';
 import { cardButton } from './support/scenarios';
 import { deposit, openTestTable, playerRow, rowAction, seatTwo, tableOfPage } from './support/table';
 import { expect, test } from './support/test';
 
 const PLAYERS = ['Alice', 'Bob', 'Carol', 'Dave', 'Erin'] as const;
-
-const ROW_ACTIONS = ['Join', 'Leave', 'Shoot', 'Pass'] as const;
 
 // Bob is on turn with the gates 3♠ and 9♠ (card values 2 and 8).
 const BOB_FIRST = { first: 'Bob', second: 'Alice', queue: [2, 8] } as const;
@@ -16,25 +15,62 @@ test('demo#1 a table page shows the player rows with each action and the status 
 
   await expect(page.locator('[data-testid^="bench-row-"]')).toHaveCount(PLAYERS.length);
   await Promise.all(
-    PLAYERS.flatMap((name) =>
-      ROW_ACTIONS.map((action) =>
-        expect(playerRow(page, name).getByRole('button', { name: action, exact: true })).toBeVisible(),
-      ),
-    ),
+    PLAYERS.flatMap((name) => [
+      expect(page.getByTestId(`seat-button-${name}`)).toHaveText('Join'),
+      expect(playerRow(page, name).getByRole('button', { name: /^(Shoot|Pass|Leave)$/ })).toHaveCount(0),
+      expect(page.getByTestId(`balance-readout-${name}`)).toHaveText(/^TON \d+\.\d{2} · Wallet \d+\.\d+ DGS → Table \d+\.\d+ DGS$/),
+      expect(page.getByTestId(`balance-readout-${name}`).getByRole('button')).toHaveCount(0),
+      expect(playerRow(page, name).getByRole('group', { name: 'Move DGS' }).getByRole('button')).toHaveText(['Deposit', 'Withdraw']),
+    ]),
   );
 
-  await page.getByTestId('wallet-balance-Alice').click();
-  await expect(page.getByRole('dialog')).toContainText('Deposit');
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const seatBoxes = await Promise.all(PLAYERS.map((name) => page.getByTestId(`seat-button-${name}`).boundingBox()));
+  expect(seatBoxes.map((box) => box?.width)).toEqual(PLAYERS.map(() => 80));
+  expect(new Set(seatBoxes.map((box) => box?.x)).size).toBe(1);
 
-  await page.getByTestId('table-balance-Alice').click();
-  await expect(page.getByRole('dialog')).toContainText('Withdraw');
+  await page.getByTestId('move-withdraw-Alice').click();
+  const direction = page.getByRole('dialog').getByRole('radiogroup', { name: 'Direction' });
+  await expect(direction.getByRole('radio')).toHaveText([/Deposit/, /Withdraw/]);
+  await expect(direction.getByRole('radio', { name: 'Withdraw' })).toBeChecked();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await expect(page.getByTestId('status-bar')).toBeVisible();
   expect(await chainTime(page)).toBe(startTime);
+});
+
+test('demo#1 a seated row shows Leave in the seat button, with the width and the column of the bench rows', async ({ page }) => {
+  await openTestTable(page);
+  const bench = await page.getByTestId('seat-button-Bob').boundingBox();
+  await deposit(page, 'Alice', '1');
+
+  await rowAction(page, 'Alice', 'Join');
+
+  await expect(page.getByTestId('seat-button-Alice')).toHaveText('Leave');
+  await expect(playerRow(page, 'Alice').getByRole('button', { name: /^(Join|Shoot|Pass)$/ })).toHaveCount(0);
+  const seated = await page.getByTestId('seat-button-Alice').boundingBox();
+  expect([seated?.x, seated?.width]).toEqual([bench?.x, 80]);
+});
+
+test('demo#1 a player row shows the TON balance', async ({ page }) => {
+  await openTestTable(page);
+  const tonOf = async (name: string): Promise<string> => formatTon(BigInt((await walletTon(page, name)) ?? '0'), 2);
+
+  await Promise.all(
+    PLAYERS.map(async (name) => {
+      const readout = page.getByTestId(`balance-readout-${name}`);
+      await expect(readout.getByTestId(`ton-balance-${name}`)).toHaveText(await tonOf(name));
+      await expect(readout).toHaveText(/^TON /);
+      await expect(readout).not.toContainText('⚠');
+      await expect(readout.locator('[data-hint]:not([data-hint=""])')).toHaveCount(0);
+    }),
+  );
+
+  await deposit(page, 'Alice', '1');
+  await rowAction(page, 'Alice', 'Join');
+
+  const after = await tonOf('Alice');
+  await expect(page.getByTestId('ton-balance-Alice')).toHaveText(after);
 });
 
 test('table-flow#1 a Join seats the player and a Leave removes the seat', async ({ page }) => {
@@ -85,11 +121,10 @@ test('demo#1 the round area shows the round of the player on turn', async ({ pag
 
 test('demo#1 a refused row action shows the exit code', async ({ page }) => {
   await openTestTable(page);
-  await seatTwo(page, BOB_FIRST);
 
-  await rowAction(page, 'Alice', 'Pass');
+  await rowAction(page, 'Alice', 'Join');
 
-  await expect(page.getByTestId('row-result-Alice')).toHaveText('1301 NotOnTurn');
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('1203 JoinBelowBlind');
 });
 
 test('demo#1 the seat ring keeps its places', async ({ page }) => {

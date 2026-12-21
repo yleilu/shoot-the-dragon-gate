@@ -99,7 +99,7 @@ describe('console refusals of the chain connection', () => {
     expect(chain.messageLog().filter(({ op }) => op === 'Pass')).toHaveLength(1);
   });
 
-  test('demo#8 a Shoot with no round id, as from a player row, goes to the table, and the table checks it', async () => {
+  test('demo#8 a Shoot with no round id goes to the table, and the table checks it', async () => {
     const { chain } = await startTestChain();
     // Bob shoots 4 between 2 and 8. Then Alice is on turn with the gates 3 and 9.
     const address = await seatTwo(chain, { queue: [2, 8, 4, 3, 9] });

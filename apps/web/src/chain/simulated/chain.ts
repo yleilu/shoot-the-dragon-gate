@@ -94,8 +94,16 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
   const tables = createTableRegistry(world, blocks);
   await tables.add(world.testTable, { label: TEST_TABLE_LABEL, isTestTable: true });
   const chainTime = createChainTime(world.blockchain, clock);
-  const fillerGuard = createFillerGuard(createSendList(world, tables), tables);
-  const maintainer = createMaintainer({ world, tables, fillerGuard });
+  // With a block interval of 0, a send has its result in the send, so a job can wait for it. A job never waits for a block.
+  const settleInJob = async (settled: Promise<unknown>): Promise<void> => {
+    if (blockMs === 0) {
+      await settled;
+    } else {
+      settled.catch(onError);
+    }
+  };
+  const fillerGuard = createFillerGuard(createSendList(world, tables), { tables, run, afterSend: (settled) => afterSend(settled), onError });
+  const maintainer = createMaintainer({ world, tables, fillerGuard, settleInJob });
   const views = (): readonly TableView[] =>
     tables.views().map((view) => ({ ...view, lastTimeout: maintainer.lastTimeout(view.address) }));
   const lobby = createLobby({ world, tables });
@@ -106,6 +114,7 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
   // Runs inside a serial job: the maintainer check, then the read of the new snapshot (demo.md, Simulated maintainer).
   const check = async (): Promise<void> => {
     lobby.expireOpens();
+    await lobby.addNewTables();
     await maintainer.check();
     await tables.refresh();
     current = await read();
@@ -122,20 +131,26 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
       await publish();
     }
   };
-  const context = { world, tables, run, publish, afterSend, fillerGuard };
+  const context = { world, tables, run, afterSend, fillerGuard };
 
   const tick = async (): Promise<void> => {
     chainTime.tick();
     await publish();
   };
 
-  // WIP not final: docs/specs/demo.md Blocks, tracked in P3 — the listeners get no snapshot of the previous block yet
+  // The page sees the chain one block late: each block first publishes the snapshot that the previous block read (demo.md *Blocks*, **Snapshot**).
   const block = async (): Promise<void> => {
+    listeners.forEach((listener) => {
+      try {
+        listener(current);
+      } catch (error) {
+        onError(error);
+      }
+    });
     chainTime.tick();
     tables.foldBlock(await blocks.runBlock());
     await check();
   };
-  // WIP end: docs/specs/demo.md Blocks
 
   const stopTicks = blockMs === 0 ? timer.every(TICK_MS, () => {
     run(tick).catch(onError);
@@ -154,10 +169,10 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
     },
     ...createPlayerActions(context),
     openTable: async (opener, params) => {
-      // The serial job ends after the send. An open with no result settles in a later job, at its expiry time.
+      // The serial job ends after the send. The open settles at its finality block, or in a later job at its expiry time.
       const { settled } = await run(async () => {
         const sent = await lobby.openTable(opener, params);
-        await publish();
+        await afterSend(sent.traced);
 
         return sent;
       });
@@ -171,13 +186,12 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
       ...createFaucets(context),
       setNextCards: createSetNextCards(context),
       sendNextCards: createSendNextCards(context),
-      // WIP not final: docs/specs/demo.md Chain time, tracked in P3 — with blocks, a move publishes the new chain time at once, not at the next block
+      // With blocks, the move reads the upkeep state, and the next block shows the new chain time (demo.md *Chain time*).
       moveChainTime: (seconds) =>
         run(async () => {
           chainTime.moveBy(seconds);
-          await publish();
+          await (blockMs === 0 ? publish() : check());
         }),
-      // WIP end: docs/specs/demo.md Chain time
     },
     testKeys: null,
     messageLog: tables.log,

@@ -17,10 +17,16 @@ export interface BlockStep {
   readonly last: boolean;
 }
 
+/** True for the last transaction that a trace runs. Each later message of the trace drops (misuse case 42). */
+export type StopAfter = (transaction: BlockchainTransaction) => boolean;
+
 /** The blocks of the simulated chain (`demo.md` *Blocks*). */
 export interface Blocks {
-  /** Puts the external message of `send` on the list of the next block. With a block interval of 0, runs it at once. */
-  readonly enqueue: (send: () => Promise<SendMessageResult>) => Promise<Sent>;
+  /**
+   * Puts the external message of `send` on the list of the next block. With a block interval of 0,
+   * runs it at once. With `stopAfter`, the trace ends after the first transaction that it accepts.
+   */
+  readonly enqueue: (send: () => Promise<SendMessageResult>, stopAfter?: StopAfter) => Promise<Sent>;
   /**
    * Runs one block: the finality of each trace that ended in the previous block, then each message
    * of the list. Gives the transactions of the block for each send, in the order in which they ran.
@@ -55,6 +61,7 @@ interface Trace {
   readonly lastBlock: Settle<number>;
   readonly transactions: BlockchainTransaction[];
   steps: AsyncIterator<BlockchainTransaction> | null;
+  readonly stopAfter: StopAfter;
   /** The number of the messages of this trace on the list of the next block. */
   due: number;
   error: { readonly cause: unknown } | null;
@@ -95,7 +102,8 @@ const captureExternal = async (blockchain: Blockchain, send: () => Promise<SendM
   return message;
 };
 
-const resultOf = (transactions: readonly BlockchainTransaction[]): SendMessageResult => ({
+/** The result of a send from the transactions of its trace. */
+export const resultOf = (transactions: readonly BlockchainTransaction[]): SendMessageResult => ({
   transactions: [...transactions],
   events: transactions.flatMap(({ events }) => events),
   externals: transactions.flatMap(({ externals }) => externals),
@@ -136,6 +144,10 @@ export const createBlocks = (blockchain: Blockchain, blockMs: number): Blocks =>
           break;
         }
         trace.transactions.push(value);
+        if (trace.stopAfter(value)) {
+          next = 0;
+          break;
+        }
         next += nextMessagesOf(value);
       }
       trace.due = next;
@@ -169,9 +181,26 @@ export const createBlocks = (blockchain: Blockchain, blockMs: number): Blocks =>
     return steps;
   };
 
-  const enqueue = async (send: () => Promise<SendMessageResult>): Promise<Sent> => {
+  // With a block interval of 0: each transaction of the trace runs at once, up to the stop.
+  const runAtOnce = async (send: () => Promise<SendMessageResult>, stopAfter: StopAfter | undefined): Promise<SendMessageResult> => {
+    if (stopAfter === undefined) {
+      return send();
+    }
+    const steps = await blockchain.sendMessageIter(await captureExternal(blockchain, send), { allowParallel: true });
+    const transactions: BlockchainTransaction[] = [];
+    for await (const transaction of steps) {
+      transactions.push(transaction);
+      if (stopAfter(transaction)) {
+        break;
+      }
+    }
+
+    return resultOf(transactions);
+  };
+
+  const enqueue = async (send: () => Promise<SendMessageResult>, stopAfter?: StopAfter): Promise<Sent> => {
     if (blockMs === 0) {
-      const result = await send();
+      const result = await runAtOnce(send, stopAfter);
 
       return { settled: Promise.resolve(result), firstBlock: Promise.resolve(block), lastBlock: Promise.resolve(block) };
     }
@@ -187,6 +216,7 @@ export const createBlocks = (blockchain: Blockchain, blockMs: number): Blocks =>
       lastBlock,
       transactions: [],
       steps: null,
+      stopAfter: stopAfter ?? (() => false),
       due: 1,
       error: null,
     };

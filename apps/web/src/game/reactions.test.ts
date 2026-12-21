@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { OPEN_BOUNCE_WINDOW_S } from '../chain/simulated/open-window';
 import type { ChainSnapshot, SeatView, TableView } from '../chain/types';
 import { UNIT } from './format';
-import { amountReaction, nextCardsReaction, openReaction, tableActionReaction } from './reactions';
+import { amountReaction, joinShortAmount, moveOkText, nextCardsReaction, openReaction, tableActionReaction } from './reactions';
 import { fullShoe } from './shoe-copy';
 
 const TABLE = '0:aa';
@@ -68,13 +68,20 @@ describe('tableActionReaction', () => {
     expect(tableActionReaction({ ok: true }, { player: 'Bob', action: 'Pass' }, createSnapshot(), TABLE)).toEqual({ kind: 'ok' });
   });
 
+  test('demo#8 an accepted Deposit shows the table balance before and after', () => {
+    expect(tableActionReaction({ ok: true }, { player: 'Bob', action: 'Deposit', amount: 5n * UNIT, before: UNIT }, createSnapshot(), TABLE)).toEqual({
+      kind: 'ok',
+      text: 'ok · Table 1.00 → 6.00 DGS',
+    });
+  });
+
   test('demo#8 1203 shows the balance and the blind, and the fix shows the missing amount', () => {
     const reaction = tableActionReaction(refusal(1203, 'JoinBelowBlind'), { player: 'Carol', action: 'Join' }, createSnapshot(), TABLE);
 
     expect(reaction).toEqual({
       kind: 'refused',
       head: '1203 JoinBelowBlind',
-      why: 'Why: The balance of Carol is 0.999999999 DGS. A Join needs one blind: 1.00 DGS.',
+      why: 'Why: The table balance of Carol is 0.999999999 DGS. A Join needs one blind: 1.00 DGS.',
       fix: 'Fix: Deposit 0.000000001 DGS or more, then press Join.',
     });
   });
@@ -133,11 +140,11 @@ describe('tableActionReaction', () => {
     });
   });
 
-  test('demo#8 1200 and 1500 show the place of the seat', () => {
+  test('demo#8 1500 shows the place of the seat, and 1200 shows the fallback why line', () => {
     const snapshot = createSnapshot();
 
     expect(tableActionReaction(refusal(1200, 'AlreadySeated'), { player: 'Alice', action: 'Join' }, snapshot, TABLE)).toMatchObject({
-      why: 'Why: Alice already has seat 2.',
+      why: 'Why: No action of the console causes this code.',
     });
     expect(tableActionReaction(refusal(1500, 'SeatedWithdraw'), { player: 'Alice', action: 'Withdraw', amount: UNIT }, snapshot, TABLE)).toMatchObject({
       why: 'Why: Alice has seat 2. A seated player cannot withdraw.',
@@ -240,6 +247,12 @@ describe('tableActionReaction', () => {
   });
 });
 
+describe('moveOkText', () => {
+  test('moveOkText gives the table balance before and after', () => {
+    expect(moveOkText(40n * UNIT, 50n * UNIT)).toBe('ok · Table 40.00 → 50.00 DGS');
+  });
+});
+
 describe('amountReaction', () => {
   test('demo#8 an amount refusal shows the text, the decimals and the action', () => {
     expect(amountReaction({ ok: false, code: 'C3', name: 'TooManyDecimals', text: '0.0000000001', decimals: 10 }, 'Deposit', 'simulated')).toMatchObject({
@@ -318,5 +331,22 @@ describe('nextCardsReaction', () => {
 
   test('demo#8 an accepted SetNextCards shows accepted', () => {
     expect(nextCardsReaction({ ok: true }, [2, 8, 4], fullShoe(1), 'simulated')).toEqual({ kind: 'ok', text: 'accepted' });
+  });
+});
+
+describe('joinShortAmount', () => {
+  test('demo#8 joinShortAmount reads the short amount of 1203', () => {
+    const snapshot = createSnapshot();
+    const reaction = tableActionReaction(refusal(1203, 'JoinBelowBlind'), { player: 'Carol', action: 'Join' }, snapshot, TABLE);
+
+    expect(joinShortAmount(reaction)).toBe('0.000000001');
+  });
+
+  test('demo#8 joinShortAmount gives null for each other code', () => {
+    const other = tableActionReaction(refusal(1200, 'AlreadySeated'), { player: 'Carol', action: 'Join' }, createSnapshot(), TABLE);
+
+    expect(joinShortAmount(other)).toBeNull();
+    expect(joinShortAmount({ kind: 'ok' })).toBeNull();
+    expect(joinShortAmount({ kind: 'sending' })).toBeNull();
   });
 });

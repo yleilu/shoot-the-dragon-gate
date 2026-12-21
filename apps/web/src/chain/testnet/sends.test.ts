@@ -95,7 +95,7 @@ describe('testnet chain connection, sends', () => {
     const testnet = await startWithSeqno7();
 
     await testnet.chain.shoot('Alice', TABLE_A, 2n * UNIT, 'high', 3n);
-    // The Pass of a player row carries no round id, so the pending Shoot of the card does not refuse it.
+    // This Pass carries no round id, so the pending Shoot does not refuse it.
     await testnet.chain.pass('Alice', TABLE_A);
     await testnet.chain.withdraw('Alice', TABLE_A, UNIT);
 

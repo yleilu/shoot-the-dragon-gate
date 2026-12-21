@@ -18,6 +18,8 @@ export const DISABLED_HINTS = {
   notReady: 'The table is not ready yet.',
   pending: 'The action of this button waits for its result. The result enables the button.',
   unknownPlayer: 'This browser has no key for <onTurn>. The browser that holds the key can act for this player.',
+  maxUnread: 'The console did not read this balance yet. The first read enables Max.',
+  seatedWithdraw: 'A seated player cannot withdraw. Press Leave first. Press to see the table refuse it: 1500 SeatedWithdraw.',
   unreadableKeys: 'The test keys in this browser are unreadable. Press "Clear keys" in the Test keys panel.',
 } as const;
 

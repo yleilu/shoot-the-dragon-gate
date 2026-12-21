@@ -1,16 +1,13 @@
+// The fee parts of a step, the size of a sent message, and the tables of the fee tests.
+import "@stdlib/gas-payments"
+import "@acton/emulation/network"
+import "@acton/emulation/testing"
 import "@acton/testing/expect"
 import "@acton/tlb/maybe"
-// The fee parts of a worst path: the gas fee at the network gas price and the forward fees.
 import "@acton/types/transaction"
-
-// The gas price of config parameter 21 on mainnet and on testnet: 66.667 nanoton per gas, read
-// through toncenter on 2026-12-19. The unit is 1/1000 nanoton per gas.
-const NETWORK_GAS_PRICE_MILLI = 66667
-
-// The fee of `gas` at the network gas price, rounded up to 1 nanoton.
-fun networkGasFee(gas: int): coins {
-    return mulDivCeil(gas, NETWORK_GAS_PRICE_MILLI, 1000);
-}
+import "@contracts/table-messages"
+import "@wrappers/TestGameTable.gen"
+import "table-setup"
 
 // The gas fee that the emulator charged for `tx`. Expects a VM compute phase with a fee above 0.
 fun chargedGasFee(tx: TlbTransaction): coins {
@@ -26,10 +23,10 @@ fun chargedGasFee(tx: TlbTransaction): coins {
     return gasFees;
 }
 
-// The gas fee of `tx` for the bound: the charged fee, or the fee of its gas at the network gas
-// price when the emulator charges less.
+// The gas fee of `tx` for a bound: the charged fee, or the fee of its gas at the gas prices of
+// config parameter 21 when the emulator charges less.
 fun gasFeeOf(tx: TlbTransaction): coins {
-    return max(chargedGasFee(tx), networkGasFee(tx.getUsedGas()));
+    return max(chargedGasFee(tx), calculateGasFee(BASECHAIN, tx.getUsedGas()));
 }
 
 // The forward fees of all messages that `tx` sent, its events included. 0 when it sent none.
@@ -47,7 +44,75 @@ fun forwardFeesOf(tx: TlbTransaction): coins {
     return 0;
 }
 
-// The fees of one step of a worst path: the gas fee of `tx` and the forward fees of its messages.
+// The fees of one step: the gas fee of `tx` and the forward fees of its messages.
 fun stepFeesOf(tx: TlbTransaction): coins {
     return gasFeeOf(tx) + forwardFeesOf(tx);
+}
+
+// The bits and the cells of a message for its forward fee: the message tree less its root cell.
+struct MessageSize {
+    bits: int
+    cells: int
+}
+
+// The size of out message `index` of `tx`, in the order of the send.
+fun outMessageSize(tx: TlbTransaction, index: int): MessageSize {
+    val message = tx.messages.load().outMsgs.mustGet(index) as cell;
+    val (cells, bits, _) = message.calculateSizeStrict(10000);
+    val root = message.beginParse().remainingBitsCount();
+    return { bits: bits - root, cells: cells - 1 };
+}
+
+// Expects that out message `index` of `tx` has at most `bits` and `cells`.
+fun expectMessageSizeAtMost(tx: TlbTransaction, index: int, bits: int, cells: int) {
+    val size = outMessageSize(tx, index);
+    expect(size.bits <= bits).toBeTrue();
+    expect(size.cells <= cells).toBeTrue();
+}
+
+fun joinBody(): cell {
+    return Join {}.toCell();
+}
+
+fun leaveBody(): cell {
+    return Leave {}.toCell();
+}
+
+// A Shoot of one blind. The gate ranks differ, so the choice is not needed.
+fun shootBody(): cell {
+    return Shoot {
+        bet: TEST_BLIND,
+        choice: null,
+    }.toCell();
+}
+
+// The sender of the Leave has a seat, so the minimum check runs and the exact minimum passes.
+fun tableWithSeat(): TestGameTable {
+    val table = deployTestTable({ minPlayers: 3 });
+    table.sendJoin(player(1).address, { value: grams("1"), bounce: true });
+    return table;
+}
+
+// p1 is on turn with the gates 3 and 9, so the Shoot of p1 passes all checks before the TON check.
+// The queue also holds the hit card and the gates of p2.
+fun tableWithTurn(): TestGameTable {
+    val table = deployTestTable({ minPlayers: 2 });
+    queueCards(
+        table,
+        [3, 9, 18, 28, 35],
+    );
+    table.sendJoin(player(1).address, { value: grams("1"), bounce: true });
+    table.sendJoin(player(2).address, { value: grams("1"), bounce: true });
+    return table;
+}
+
+// The turn of p1 is expired, so a Timeout of the maintainer passes all checks before the TON check.
+fun tableWithExpiredTurn(): TestGameTable {
+    val table = tableWithTurn();
+    testing.setNow(table.getUpkeepState().turnDeadline);
+    return table;
+}
+
+fun timeoutBodyOf(table: TestGameTable): cell {
+    return Timeout { roundId: table.getUpkeepState().roundId }.toCell();
 }

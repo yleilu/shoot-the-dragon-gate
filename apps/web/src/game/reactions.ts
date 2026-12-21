@@ -1,13 +1,16 @@
-import type { ActionResult, ChainSnapshot, ConsoleRefusal, OpenLogEntry, PlayerResult, TableView } from '../chain/types';
+import { isReady } from '../chain/ready';
+import type { ActionResult, ChainSnapshot, ConsoleRefusal, OpenLogEntry, PlayerResult, ReadyTableView, TableView } from '../chain/types';
 import type { AmountRefusal } from './amount-text';
 import { maxBet } from './bet';
 import { RANK_NAMES, rankOf } from './cards';
-import { refusedReaction } from './error-texts';
+import { BOUNCE_NO_CODE_TEXT, refusedReaction } from './error-texts';
 import type { RefusedReaction, SlotValues } from './error-texts';
 import { formatClock, formatDgs } from './format';
 import { WALLET_FEE_RESERVE } from './wallet-fee';
 
-/** The reaction next to a control (demo.md *Reactions*). `text` replaces "ok", for example "accepted". */
+/**
+ * The reaction next to a control (demo.md *Reactions*). `text` replaces "ok", for example "accepted".
+ */
 export type Reaction = { readonly kind: 'sending' } | { readonly kind: 'ok'; readonly text?: string } | RefusedReaction;
 
 /** The actions of a player row, with the names that the why texts show. */
@@ -35,15 +38,25 @@ const positive = (amount: bigint): bigint => (amount > 0n ? amount : 0n);
 const consoleSlots = (refusal: ConsoleRefusal): SlotValues => {
   switch (refusal.code) {
     case '-1':
-      return { tableVersion: refusal.tableVersion, consoleVersion: refusal.consoleVersion };
+      if (refusal.name === 'VersionMismatch') {
+        return { tableVersion: refusal.tableVersion, consoleVersion: refusal.consoleVersion };
+      }
+      return { backendVersion: refusal.backendVersion, consoleVersion: refusal.consoleVersion };
     case 'C5':
       return {
         ton: formatTon(refusal.ton),
         messageTon: formatTon(refusal.messageTon),
         need: formatTon(refusal.messageTon + WALLET_FEE_RESERVE),
+        address: refusal.address,
       };
     case 'C6':
       return { shown: refusal.shown.toString(), round: refusal.round.toString() };
+    case 'R1':
+      return { error: refusal.error };
+    case 'R2':
+      return {};
+    case 'R3':
+      return { expiry: formatClock(refusal.expiry) };
   }
 };
 
@@ -70,7 +83,7 @@ const turnSlots = (snapshot: ChainSnapshot, table: TableView, bet: bigint): Slot
 };
 
 /** The value of each slot of *Error texts* for an action of a player row, from the state after the result. */
-const tableSlots = (input: TableActionInput, snapshot: ChainSnapshot, table: TableView, code: string): SlotValues => {
+const tableSlots = (input: TableActionInput, snapshot: ChainSnapshot, table: ReadyTableView, code: string): SlotValues => {
   const { player, action, amount = 0n, bet = 0n } = input;
   const { config, seats, pot, balances } = table;
   const wallet = snapshot.players.find(({ name }) => name === player);
@@ -124,7 +137,7 @@ export const tableActionReaction = (
   }
   const table = snapshot.tables.find(({ address }) => address === tableAddress);
   const code = codeOf(result);
-  const slots = table === undefined ? { player: input.player, action: input.action } : tableSlots(input, snapshot, table, code);
+  const slots = table === undefined || !isReady(table) ? { player: input.player, action: input.action } : tableSlots(input, snapshot, table, code);
 
   return refusedReaction(code, result.name, 'exitCode' in result ? slots : { ...slots, ...consoleSlots(result) });
 };
@@ -144,7 +157,7 @@ export const amountReaction = (refusal: AmountRefusal, action: string): RefusedR
 
 /**
  * The reaction to an open of the Open a table form: ok, a refusal of the lobby with the values of
- * the form, or a console refusal of the wallet TON.
+ * the form, `C8 OpenNoReply` with the expiry time, or a console refusal of the wallet TON.
  *
  * @param sent - The log entry of the open, or the console refusal.
  * @param opener - The player name of the opener.
@@ -156,6 +169,12 @@ export const openReaction = (sent: OpenLogEntry | ConsoleRefusal, opener: string
   const { result, params } = sent;
   if (result.ok) {
     return { kind: 'ok' };
+  }
+  if ('code' in result) {
+    return refusedReaction(result.code, result.name, { expiry: formatClock(result.expiry) });
+  }
+  if (result.exitCode === null) {
+    return { kind: 'refused', head: result.name, why: `Why: ${BOUNCE_NO_CODE_TEXT.why}`, fix: `Fix: ${BOUNCE_NO_CODE_TEXT.fix}` };
   }
 
   return refusedReaction(String(result.exitCode), result.name, {

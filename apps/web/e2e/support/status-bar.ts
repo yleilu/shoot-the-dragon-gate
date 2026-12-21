@@ -33,7 +33,7 @@ export const expectOneRow = async (page: Page): Promise<void> => {
 };
 
 // The values with a bound (demo.md *Status bar*, rule 2). Up to its bound, each one shows in full.
-const BOUNDED_VALUES = ['timeout-state', 'last-timeout', 'maintainer-ton', 'maintainer-sent'] as const;
+const BOUNDED_VALUES = ['timeout-state', 'last-timeout', 'maintainer-ton', 'maintainer-sent', 'maintainer-exit-code'] as const;
 
 /**
  * Gives each bounded value that does not show in full, and each item of the bar that the bar

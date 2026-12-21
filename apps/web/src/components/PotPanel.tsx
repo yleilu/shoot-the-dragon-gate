@@ -1,8 +1,8 @@
-import type { TableView } from '@/chain/types';
+import type { ReadyTableView } from '@/chain/types';
 import { formatAmount, formatDgs } from '@/game/format';
 
 /** The pot of the round area: its number, size, last change, the blind and the paid players. */
-export const PotPanel = ({ table }: { readonly table: TableView }): React.JSX.Element => {
+export const PotPanel = ({ table }: { readonly table: ReadyTableView }): React.JSX.Element => {
   const { potNumber, pot, lastPotChange, config, seats } = table;
   const paid = seats.filter((seat) => seat.paid).length;
 

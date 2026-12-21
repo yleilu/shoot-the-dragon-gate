@@ -1,17 +1,17 @@
 import { useAtom, useAtomValue } from 'jotai';
 import { useState } from 'react';
-import type { ConsoleRefusal, OpenLogEntry } from '@/chain/types';
+import type { ConsoleRefusal, OpenLogEntry, PendingOpen } from '@/chain/types';
 import { Hint } from '@/components/Hint';
 import { openedTableLabel } from '@/components/OpenLog';
+import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { checkAmountText } from '@/game/amount-text';
-import { formatTon } from '@/game/format';
+import { formatClock, formatTon } from '@/game/format';
 import { hintOf } from '@/game/hints';
 import { amountReaction, openReaction, sendingReaction } from '@/game/reactions';
-import type { Reaction } from '@/game/reactions';
 import { cn } from '@/lib/utils';
 import { chainAtom, openResultAtom, snapshotAtom } from '@/state/atoms';
 import type { OpenResult } from '@/state/atoms';
@@ -82,12 +82,18 @@ const Stepper = ({ label, value, min, max, onChange }: StepperProps): React.JSX.
 );
 
 /** The result line of the form: the reaction to the last open, and the query id of a sent open. */
-const OpenResultLine = ({ reaction, queryId }: { readonly reaction: Reaction; readonly queryId: bigint | null }): React.JSX.Element => (
+const OpenResultLine = ({ reaction, queryId, lead }: OpenResult): React.JSX.Element => (
   <div className="flex items-baseline gap-2.5 text-[13px]">
-    <ReactionLines reaction={reaction} testId="open-result" lead={reaction.kind === 'refused' && queryId !== null ? 'TableOpenRefused ·' : undefined} />
+    <ReactionLines reaction={reaction} testId="open-result" lead={lead} />
     {queryId === null ? null : <span className="ml-auto text-muted-foreground">query {queryId.toString()}</span>}
   </div>
 );
+
+// The hint of the open button holds the expiry time of the open, so it shows when that time is known (demo.md *Disabled controls*).
+// WIP not final: docs/specs/demo.md Disabled controls, open button, tracked in M5+ — the hint pending, not the hint of the open button, while the open is sent, before its lobby transaction gives the expiry time
+const openButtonHint = (pendingOpen: PendingOpen | null): string | null =>
+  pendingOpen === null ? null : hintOf('openButton', { expiry: formatClock(pendingOpen.expiresAt) });
+// WIP end: docs/specs/demo.md Disabled controls, open button
 
 /**
  * The Open a table area of the lobby page (demo.md *Open a table form*). It sends each value as the
@@ -95,13 +101,14 @@ const OpenResultLine = ({ reaction, queryId }: { readonly reaction: Reaction; re
  */
 export const OpenTableForm = (): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
-  const { players } = useAtomValue(snapshotAtom);
+  const { players, pendingOpen, connecting } = useAtomValue(snapshotAtom);
   const [opener, setOpener] = useState(() => (players.length === 0 ? '' : players[0].name));
   const [blindText, setBlindText] = useState(DEFAULT_BLIND);
   const [turnTime, setTurnTime] = useState(DEFAULT_TURN_TIME);
   const [counts, setCounts] = useState(DEFAULT_COUNTS);
   const [open, setOpen] = useAtom(openResultAtom);
   const sending = open !== null && open.reaction.kind === 'sending';
+  const openHint = connecting ? hintOf('connecting') : sending ? openButtonHint(pendingOpen) : null;
 
   const resultOf = (sent: OpenLogEntry | ConsoleRefusal): OpenResult => {
     if ('result' in sent && sent.result.ok) {
@@ -110,7 +117,13 @@ export const OpenTableForm = (): React.JSX.Element => {
       return { reaction: { kind: 'ok', text: `${label} is open` }, queryId: sent.queryId };
     }
 
-    return { reaction: openReaction(sent, opener), queryId: 'result' in sent ? sent.queryId : null };
+    if (!('result' in sent)) {
+      return { reaction: openReaction(sent, opener), queryId: null };
+    }
+    // C8 OpenNoReply has no TableOpenRefused, because the lobby sent no message (demo.md *Reaction layout*).
+    const lead = 'exitCode' in sent.result && sent.result.exitCode !== null ? 'TableOpenRefused ·' : undefined;
+
+    return { reaction: openReaction(sent, opener), queryId: sent.queryId, lead };
   };
 
   // The blind field follows the amount rules of demo.md *Reactions*, with no zero check.
@@ -121,8 +134,9 @@ export const OpenTableForm = (): React.JSX.Element => {
 
       return;
     }
-    setOpen({ reaction: sendingReaction(), queryId: null });
-    chain.openTable(opener, { blind: blind.amount, turnTime, ...counts }).then(
+    const params = { blind: blind.amount, turnTime, ...counts };
+    setOpen({ reaction: sendingReaction(), queryId: null, waiting: { opener, params } });
+    chain.openTable(opener, params).then(
       (sent) => setOpen(resultOf(sent)),
       (error: unknown) => {
         setOpen(null);
@@ -213,13 +227,12 @@ export const OpenTableForm = (): React.JSX.Element => {
         <p className="text-xs text-muted-foreground">
           The console sends each value as it is. The lobby checks it and refuses a bad value with its code.
         </p>
-        {open === null ? null : <OpenResultLine reaction={open.reaction} queryId={open.queryId} />}
+        {open === null ? null : <OpenResultLine {...open} />}
         <div className="mt-auto pt-1">
-          <Hint text={sending ? hintOf('openButton') : null} className="flex w-full">
-            <Button size="lg" className="w-full font-semibold" disabled={sending} onClick={send}>
-              Open table
-            </Button>
-          </Hint>
+          {/* The open button shows a spinner until the reply of the lobby (demo.md *Reactions*, **Pending actions**). */}
+          <PendingButton size="lg" className="w-full font-semibold" hintClassName="flex w-full" pending={sending} hint={openHint} onClick={send}>
+            Open table
+          </PendingButton>
         </div>
       </div>
     </article>

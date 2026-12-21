@@ -6,8 +6,18 @@ export type Mode = 'simulated' | 'testnet';
 
 export type Outcome = 'adjacent' | 'win' | 'lose' | 'post' | 'sameRank' | 'pass' | 'timeout' | 'leave';
 
-/** The result of a message that the chain connection sent: accepted, or refused by a contract with its exit code. */
-export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly exitCode: number; readonly name: string };
+/** A message that a contract refused, with its exit code and the name of that code. */
+export interface RefusedResult {
+  readonly ok: false;
+  readonly exitCode: number;
+  readonly name: string;
+}
+
+/**
+ * The result of a message that the chain connection sent: accepted, or refused by a contract with its
+ * exit code. In testnet mode, an accepted message holds the hash that the relay returned.
+ */
+export type ActionResult = { readonly ok: true; readonly hash?: string } | RefusedResult;
 
 /**
  * A console refusal of the chain connection (demo.md *Reactions*: *Console refusals*, kinds 2 and
@@ -25,12 +35,41 @@ export type ConsoleRefusal =
     }
   | {
       readonly ok: false;
+      readonly code: '-1';
+      readonly name: 'BackendVersionMismatch';
+      /** The MAJOR.MINOR of the backend. */
+      readonly backendVersion: string;
+      /** The MAJOR.MINOR of the console build. */
+      readonly consoleVersion: string;
+    }
+  | {
+      readonly ok: false;
       readonly code: 'C5';
       readonly name: 'WalletTonLow';
       /** The TON balance of the player wallet. */
       readonly ton: bigint;
       /** The TON that the console adds to the message. */
       readonly messageTon: bigint;
+      /**
+       * Testnet mode only: the address of the player wallet, testnet and non-bounceable. The fix text
+       * names it, because testnet mode has no faucet (demo.md *Error texts*).
+       */
+      readonly address?: string;
+    }
+  | {
+      readonly ok: false;
+      readonly code: 'R1';
+      readonly name: 'RelayRefused';
+      /** The reason of the relay: the `error` of its answer. */
+      readonly error: string;
+    }
+  | { readonly ok: false; readonly code: 'R2'; readonly name: 'BackendUnreachable' }
+  | {
+      readonly ok: false;
+      readonly code: 'R3';
+      readonly name: 'MessageExpired';
+      /** The expiry time of the message, in Unix seconds (demo.md *Reactions*, **Results of an accepted message in testnet mode**). */
+      readonly expiry: number;
     }
   | {
       readonly ok: false;
@@ -128,7 +167,11 @@ export interface TableView {
   readonly address: string;
   readonly isTestTable: boolean;
   readonly label: string;
-  readonly config: TableConfigView;
+  /** False when `get_version()` gives 0.0.0: the table holds no config yet (`demo.md` *Table not ready*). */
+  readonly ready: boolean;
+  /** `null` while the table is not ready. */
+  readonly config: TableConfigView | null;
+  /** True when the MAJOR.MINOR of the table equals the console build. Always true for a table that is not ready. */
   readonly compatible: boolean;
   readonly seats: readonly SeatView[];
   /** Key: the raw player address. */
@@ -150,6 +193,26 @@ export interface TableView {
   /** The result of the last `SetNextCards` to the table, or `null` before the first one. */
   readonly nextCardsResult: ActionResult | null;
   readonly lastTimeout: LastTimeout | null;
+  /**
+   * The state Timeout failing of the table, with the exit code of the last failed Timeout, or `null`.
+   * Testnet mode only: the maintainer field of the state message gives it (demo.md *Maintainer status*).
+   */
+  readonly timeoutFailing: { readonly exitCode: number } | null;
+  /**
+   * True after the backend closed the WebSocket of the table with 4001, until the next connect gives
+   * a state message (demo.md *Reactions*, **Table read failure**). Always false in simulated mode.
+   */
+  readonly readFailed: boolean;
+  // WIP not final: docs/specs/demo.md Version mismatch, tracked in M5+ — the page of an out-of-date table shows the mismatch, not the table state
+  /** The MAJOR.MINOR.PATCH of an out-of-date table, which has no config. `null` for each other table. Testnet mode only. */
+  readonly outOfDateVersion: string | null;
+  // WIP end: docs/specs/demo.md Version mismatch
+}
+
+/** A table view of a table that is ready: it holds its config. */
+export interface ReadyTableView extends TableView {
+  readonly ready: true;
+  readonly config: TableConfigView;
 }
 
 export interface TableParamsInput {
@@ -160,11 +223,33 @@ export interface TableParamsInput {
   readonly maxSeats: number;
 }
 
+/**
+ * The result of a sent open: the table of a `TableOpened` event, the exit code of a
+ * `TableOpenRefused` or a `TableDeployBounced`, or `C8 OpenNoReply` when no result came before the
+ * expiry time of the open (demo.md *Open a table form*). `expiry` is that time, in Unix seconds.
+ */
+export type OpenTableResult =
+  | { readonly ok: true; readonly table: string }
+  | { readonly ok: false; readonly exitCode: number; readonly name: string }
+  | { readonly ok: false; readonly exitCode: null; readonly name: 'TableDeployBounced' }
+  | { readonly ok: false; readonly code: 'C8'; readonly name: 'OpenNoReply'; readonly expiry: number };
+
+/** A sent open with its result. The open log gets it when the result is known. */
 export interface OpenLogEntry {
   readonly queryId: bigint;
   readonly opener: string;
   readonly params: TableParamsInput;
-  readonly result: { readonly ok: true; readonly table: string } | { readonly ok: false; readonly exitCode: number; readonly name: string };
+  readonly result: OpenTableResult;
+}
+
+/**
+ * The last open of the console while it waits for its result. `openedAt` is the block time of the
+ * lobby transaction of the open. `expiresAt` is `openedAt` plus the open bounce window, in Unix seconds.
+ */
+export interface PendingOpen {
+  readonly queryId: bigint;
+  readonly openedAt: number;
+  readonly expiresAt: number;
 }
 
 export interface ChainSnapshot {
@@ -175,6 +260,10 @@ export interface ChainSnapshot {
   readonly maintainer: MaintainerStatus;
   readonly tables: readonly TableView[];
   readonly openLog: readonly OpenLogEntry[];
+  /** The last open while it waits for its result, or `null`. */
+  readonly pendingOpen: PendingOpen | null;
+  /** Testnet mode: true until the first console message, which gives the seqnos and the fee prices of the sends. */
+  readonly connecting: boolean;
 }
 
 export interface TestControls {
@@ -186,6 +275,16 @@ export interface TestControls {
   readonly faucetTon: (player: string) => Promise<ActionResult>;
   readonly faucetDgs: (player: string) => Promise<ActionResult>;
   readonly faucetMaintainer: () => Promise<ActionResult>;
+}
+
+/** The test keys of testnet mode (`demo.md` *Wallets*): the report of unreadable keys, the export and the clear. */
+export interface TestKeysControl {
+  /** True when `localStorage` holds keys of a format that the console cannot read. The console then has no wallets. */
+  readonly unreadable: boolean;
+  /** The export of the keys as JSON, or `null` when the keys are unreadable. */
+  readonly exportText: () => string | null;
+  /** Removes the keys from `localStorage` and loads the console again, which then creates 5 new wallets. */
+  readonly clear: () => void;
 }
 
 export interface ChainConnection {
@@ -202,7 +301,19 @@ export interface ChainConnection {
   readonly shoot: (player: string, table: string, bet: bigint, choice: Choice | null, shownRound?: bigint) => Promise<PlayerResult>;
   /** `shownRound` as for `shoot`. */
   readonly pass: (player: string, table: string, shownRound?: bigint) => Promise<PlayerResult>;
-  /** Gives the log entry of the sent open, or the console refusal of an open that it did not send. */
+  /**
+   * Gives the log entry of the sent open when its result is known, or the console refusal of an open
+   * that it did not send. An open with no result settles at its expiry time with `C8 OpenNoReply`.
+   */
   readonly openTable: (opener: string, params: TableParamsInput) => Promise<OpenLogEntry | ConsoleRefusal>;
+  /**
+   * Gives the final result of an action of a player wallet on `table`. In testnet mode, the relay
+   * accepts a message before the chain applies it. So an accepted message waits for a state message
+   * with an event or a refused transaction of its relay hash, or for its expiry time, which gives
+   * `R3 MessageExpired` (demo.md *Reactions*). Each other result settles as it is.
+   */
+  readonly settle: (table: string, result: PlayerResult) => Promise<PlayerResult>;
   readonly testControls: TestControls | null;
+  /** Testnet mode only. */
+  readonly testKeys: TestKeysControl | null;
 }

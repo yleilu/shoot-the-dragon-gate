@@ -30,9 +30,11 @@ struct ShoeView {
     fullSize: uint16
 }
 
-fun configOf(root: cell): TableConfig {
+// The config, or null before the table accepts InitTable.
+fun configOf(root: cell): TableConfig? {
     val storage = lazy TableStorage.fromCell(root, { assertEndAfterReading: false });
-    return storage.config.load();
+    val config = storage.config;
+    return config == null ? null : config.load();
 }
 
 fun ledgerOf(root: cell): Ledger {
@@ -49,12 +51,21 @@ fun getUpkeepState(root: cell): UpkeepState {
     return gameOf(root).upkeepState();
 }
 
+// 0, 0 and 0 before the table accepts InitTable (contracts/table.md, Getters).
 fun getVersion(root: cell): (int, int, int) {
-    val version = configOf(root).version;
-    return (version.major, version.minor, version.patch);
+    val config = configOf(root);
+    if (config == null) {
+        return (0, 0, 0);
+    }
+    return (config.version.major, config.version.minor, config.version.patch);
 }
 
-fun getConfig(root: cell): TableConfig {
+fun getOrigin(root: cell): TableOrigin {
+    val storage = lazy TableStorage.fromCell(root, { assertEndAfterReading: false });
+    return storage.origin;
+}
+
+fun getConfig(root: cell): TableConfig? {
     return configOf(root);
 }
 
@@ -106,9 +117,11 @@ fun getRound(root: cell): RoundView {
     };
 }
 
+// A full shoe size of 0 before the table accepts InitTable (contracts/table.md, Getters).
 fun getShoe(root: cell): ShoeView {
     val cardsLeft = gameOf(root).shoe.cardsLeft;
-    return { cardsLeft: cardsLeft, fullSize: configOf(root).deckCount * 52 };
+    val config = configOf(root);
+    return { cardsLeft: cardsLeft, fullSize: config == null ? 0 : config.deckCount * 52 };
 }
 
 fun getWithdrawsInFlight(root: cell): map<uint64, InFlightWithdraw> {

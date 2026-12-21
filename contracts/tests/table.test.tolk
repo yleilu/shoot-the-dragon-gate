@@ -14,6 +14,7 @@ import "@wrappers/GameTable.gen"
 import "@wrappers/JettonMinter.gen"
 import "@wrappers/TestGameTable.gen"
 import "@jetton/contracts/messages"
+import "@tests/helpers/init-setup"
 import "@tests/helpers/table-setup"
 
 // The sum of all balances. Test helper: the contract keeps no such sum.
@@ -30,7 +31,6 @@ fun sumOfBalances(ledger: Ledger, players: array<address>): int {
 fun emptyLedger(): Ledger {
     return {
         tableWallet: null,
-        initPayer: null,
         balances: createEmptyMap<address, coins>(),
         pot: 0,
         acceptedTotal: 0,
@@ -113,9 +113,10 @@ get fun `test table#1 a message with an empty body succeeds`() {
     expect(table.snapshot()).toEqual(before);
 }
 
-get fun `test table#1 each getter returns the deploy data`() {
+get fun `test table#1 each getter returns the origin, the config of the InitTable and the deposits`() {
     val table = deployTestTable({});
-    val config = table.getConfig();
+    expect(table.getOrigin()).toEqual(TableOptions {}.origin());
+    val config = table.getConfig()!;
     expect(config.version.major).toEqual(0);
     expect(config.jettonMaster == jettonMinter().address).toBeTrue();
     expect(config.maintainer == maintainer().address).toBeTrue();
@@ -154,8 +155,8 @@ get fun `test table#1 each getter returns the deploy data`() {
 get fun `test table#2 the UpkeepState event equals get_upkeep_state`() {
     val table = deployTestTable({ minPlayers: 2 });
     queueCards(table, [2, 9]);
-    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
-    val result = table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(player(1).address, { value: minTonJoin(), bounce: true });
+    val result = table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true });
     val event = expectEvent<UpkeepState>(result, table.address);
     val upkeep = table.getUpkeepState();
     expect(event).toEqual(upkeep);
@@ -179,8 +180,8 @@ get fun `test table#2 two adjacent re-deals in one Join send one UpkeepState for
         ],
     );
     val p1 = player(1).address;
-    table.sendJoin(p1, { value: MIN_TON_JOIN, bounce: true });
-    val result = table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(p1, { value: minTonJoin(), bounce: true });
+    val result = table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true });
     expect(result).toHaveSuccessfulTx({ to: table.address });
     val seatAdded = reflect.serializationPrefixOf<SeatAdded>().0;
     val balance = reflect.serializationPrefixOf<BalanceChanged>().0;
@@ -219,37 +220,13 @@ get fun `test table#2 two adjacent re-deals in one Join send one UpkeepState for
     expect(events.get(2).playerOnTurn! == p1).toBeTrue();
 }
 
-// Both deploys must start.
-fun expectDeployStarts(opts: TableOptions) {
-    val test = newTestTable(opts);
-    expect(
-        test.deploy(maintainer().address, { value: grams("1") }),
-    ).toHaveSuccessfulTx({ to: test.address });
-    val game = newGameTable(opts, TEST_SEED);
-    expect(
-        game.deploy(maintainer().address, { value: grams("1") }),
-    ).toHaveSuccessfulTx({ to: game.address });
-}
-
-get fun `test table#1 round#4 a direct deploy with a blind of 0 fails with 1005 and changes nothing`() {
-    expectDeployFails({ blind: 0 }, 1005);
-    expectDeployStarts({ blind: 1 });
-}
-
-get fun `test table#1 a direct deploy with a turn time of 3601 fails with 1006 and changes nothing`() {
-    expectDeployFails({ turnTime: 3601 }, 1006);
-    expectDeployStarts({ turnTime: 3600 });
-}
-
-get fun `test table#1 get_config returns the lobby address and the table index of the deploy data`() {
+get fun `test table#1 get_origin returns the lobby address and the table index of the deploy data`() {
     val test = deployTestTable({ tableIndex: 7 });
-    val testOrigin = test.getConfig().origin.load();
-    expect(testOrigin.lobby == testLobby().address).toBeTrue();
-    expect(testOrigin.tableIndex).toEqual(7);
+    expect(test.getOrigin().lobby == testLobby().address).toBeTrue();
+    expect(test.getOrigin().tableIndex).toEqual(7);
     val game = deployGameTable({ tableIndex: 9 }, TEST_SEED);
-    val gameOrigin = game.getConfig().origin.load();
-    expect(gameOrigin.lobby == testLobby().address).toBeTrue();
-    expect(gameOrigin.tableIndex).toEqual(9);
+    expect(game.getOrigin().lobby == testLobby().address).toBeTrue();
+    expect(game.getOrigin().tableIndex).toEqual(9);
 }
 
 // Deploys `state` with the queue `nextCards` on TestGameTable directly, with no InitTable.
@@ -258,6 +235,7 @@ fun expectTestStateRejected(state: TableState, nextCards: cell) {
     testing.setRandomSeed(TEST_SEED);
     val root = TableStorage.fromState(state);
     val table = TestGameTable.fromStorage({
+        origin: root.origin,
         config: root.config,
         ledger: root.ledger,
         game: root.game,
@@ -266,17 +244,6 @@ fun expectTestStateRejected(state: TableState, nextCards: cell) {
     expectDeployRejected(
         table.deploy(maintainer().address, { value: grams("1") }),
         table.address,
-        1004,
-    );
-}
-
-// Deploys `state` on both builds directly. Both deploys must fail with 1004 and change nothing.
-fun expectStateRejected(state: TableState) {
-    expectTestStateRejected(state, createEmptyCell());
-    val game = GameTable.fromStorage(TableStorage.fromState(state));
-    expectDeployRejected(
-        game.deploy(maintainer().address, { value: grams("1") }),
-        game.address,
         1004,
     );
 }

@@ -1,3 +1,4 @@
 export type Choice = 'high' | 'low';
 
-export type MaintainerState = 'ok' | 'low' | 'too low';
+/** The state of the maintainer. `lost contact` and `connecting` are states of testnet mode only (demo.md *Maintainer status*). */
+export type MaintainerState = 'ok' | 'low' | 'too low' | 'lost contact' | 'connecting';

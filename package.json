@@ -6,6 +6,8 @@
   "scripts": {
     "intent-check": "bun run packages/ci-checks/src/intent-check.ts",
     "source-check": "bun run packages/ci-checks/src/source-search.ts",
+    "contracts:deploy": "bun run packages/ci-checks/src/contracts-deploy.ts",
+    "testnet:sweep": "bun run packages/ci-checks/src/testnet-sweep.ts",
     "console-check": "bun run packages/ci-checks/src/console-search.ts",
     "jetton-check": "bun run packages/ci-checks/src/jetton-hash.ts",
     "abi-check": "bun run packages/ci-checks/src/abi-diff.ts",
@@ -16,7 +18,8 @@
     "mutation-report": "bun run packages/ci-checks/src/mutation.ts",
     "web:test": "bun test apps/web packages/contracts-ts",
     "checks:test": "bun test packages/ci-checks",
-    "typecheck": "tsc --noEmit -p packages/ci-checks && tsc --noEmit -p packages/contracts-ts && tsc --noEmit -p apps/web"
+    "typecheck": "tsc --noEmit -p packages/ci-checks && tsc --noEmit -p packages/contracts-ts && tsc --noEmit -p apps/web && tsc --noEmit -p packages/backend-api && tsc --noEmit -p apps/backend && tsc --noEmit -p packages/sandbox-toncenter",
+    "backend:test": "bun run --cwd apps/backend test"
   },
   "devDependencies": {
     "typescript": "5.9.3"

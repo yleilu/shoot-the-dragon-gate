@@ -1,3 +1,8 @@
+import { Cell } from '@ton/core';
+import { defaultConfig, loadConfig, updateConfig } from '@ton/sandbox';
+import type { Blockchain } from '@ton/sandbox';
+import { feePricesOf } from '@stdg/contracts-ts';
+import type { FeePrices } from '@stdg/contracts-ts';
 import { UNIT } from '../../game/format';
 import type { Clock, Timer } from '../clock';
 import type { ChainSnapshot, OpenLogEntry, PlayerResult, PlayerView, TableParamsInput, TableView } from '../types';
@@ -5,6 +10,37 @@ import { createSimulatedChain } from './chain';
 import type { SimulatedChain } from './chain';
 import { startSimulated } from './start';
 import type { SimulatedWorld } from './start';
+
+/** The fee prices of the default config of `@ton/sandbox`, the config of each started chain. */
+export const DEFAULT_FEE_PRICES: FeePrices = feePricesOf(Cell.fromBase64(defaultConfig));
+
+/** Doubles the five fee prices of the basechain: parameters 21 and 25 (docs/knowledge/ton-test-fee-config.md). */
+export const doublePrices = (blockchain: Blockchain): void => {
+  const params = loadConfig(blockchain.config);
+  const gas = params[21].anon0;
+  const forward = params[25].anon0;
+  if (gas.kind !== 'GasLimitsPrices_gas_flat_pfx' || gas.other.kind !== 'GasLimitsPrices_gas_prices_ext') {
+    throw new Error('The default config has a different gas prices layout');
+  }
+  blockchain.setConfig(
+    updateConfig(
+      blockchain.config,
+      {
+        ...params[21],
+        anon0: { ...gas, flat_gas_price: gas.flat_gas_price * 2n, other: { ...gas.other, gas_price: gas.other.gas_price * 2n } },
+      },
+      {
+        ...params[25],
+        anon0: {
+          ...forward,
+          lump_price: forward.lump_price * 2n,
+          bit_price: forward.bit_price * 2n,
+          _cell_price: forward._cell_price * 2n,
+        },
+      },
+    ),
+  );
+};
 
 /** The fake time that each chain test starts at. */
 export const START_MS = Date.parse('2026-12-19T12:00:00Z');
@@ -66,11 +102,19 @@ export interface TestChainOptions {
   readonly testTableVersion?: string;
 }
 
-/** Starts a simulated chain on a fake clock at `START_MS` and a fake timer. */
+/**
+ * The random seed of each test chain (`testing.md` intent 3). The emulator replaces a seed of 32 zero
+ * bytes, the default of `@ton/sandbox`, with new random bytes for each transaction. So a test chain
+ * needs a seed that is not zero, else each random draw of a table differs from run to run.
+ */
+const TEST_RANDOM_SEED = Buffer.alloc(32, 1);
+
+/** Starts a simulated chain on a fake clock at `START_MS`, a fake timer and a fixed random seed. */
 export const startTestChain = async (options: TestChainOptions = {}): Promise<TestChain> => {
   const clock = createFakeClock();
   const timer = createFakeTimer();
   const world = await startSimulated({ nowSeconds: Math.floor(START_MS / 1e3), ...options });
+  world.blockchain.random = TEST_RANDOM_SEED;
   const chain = await createSimulatedChain({ clock, timer, world });
 
   return { chain, world, clock, timer };
@@ -98,6 +142,16 @@ export const testTableOf = (chain: SimulatedChain): TableView => {
   }
 
   return table;
+};
+
+/** The wallet of one player of the world. */
+export const walletOf = (world: SimulatedWorld, name: string): SimulatedWorld['players'][number]['wallet'] => {
+  const found = world.players.find((player) => player.name === name);
+  if (found === undefined) {
+    throw new Error(`Unknown player ${name}`);
+  }
+
+  return found.wallet;
 };
 
 /** The wallet view of one player in the current snapshot. */

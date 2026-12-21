@@ -1,5 +1,5 @@
 import { beginCell } from '@ton/core';
-import { MIN_TON_SET_NEXT_CARDS, testGameTable } from '@stdg/contracts-ts';
+import { minTon, testGameTable } from '@stdg/contracts-ts';
 import { nextCardsList } from '../../game/filler';
 import type { SerialRunner } from '../serial';
 import type { ActionResult } from '../types';
@@ -30,7 +30,8 @@ const packValues = (values: readonly number[]): bigint =>
   );
 
 /**
- * Creates the send of one `SetNextCards` from `operator` with `MIN_TON_SET_NEXT_CARDS`. It logs the
+ * Creates the send of one `SetNextCards` from `operator` with the minimum TON of a
+ * `SetNextCards` at the fee prices of the chain. It logs the
  * message with its cards and records its result on the table view. When the table accepts it, the
  * queue copy becomes `values`, with the filler mark when `filler` is true (`demo.md` *Queue copy*,
  * step 1). It runs inside a serial job and publishes nothing.
@@ -52,7 +53,7 @@ export const createSendList =
       to: contract.address,
       op: 'SetNextCards',
       cards: values,
-      send: () => contract.sendSetNextCards(world.operator.getSender(), MIN_TON_SET_NEXT_CARDS, { cards: { ref: nextCards } }),
+      send: () => contract.sendSetNextCards(world.operator.getSender(), minTon('SetNextCards', world.feePrices()), { cards: { ref: nextCards } }),
     });
     tables.recordNextCards(table, values, filler, result);
 

@@ -2,7 +2,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const TIMEOUT_BUILD = /createCellOfTimeout|sendTimeout|Timeout\.(?:create|toCell|store)/;
-const CHAIN_IMPORT = /(?:\bfrom|\bimport)\s+['"](?:@ton\/sandbox|@ton\/ton|@tonconnect\/[^'"]*)['"]/;
+// The chain libraries, and `@stdg/backend-api` of the testnet chain connection (demo.md, *Acceptance criteria*).
+const CHAIN_IMPORT = /(?:\bfrom|\bimport)\s+['"](?:@ton\/sandbox|@ton\/ton|@tonconnect\/[^'"]*|@stdg\/backend-api)['"]/;
 const MAINTAINER = join('src', 'chain', 'simulated', 'maintainer.ts');
 const CHAIN_FOLDER = join('src', 'chain');
 
@@ -35,11 +36,11 @@ export const findTimeoutBuilds = (webRoot: string): string[] =>
   search(webRoot, TIMEOUT_BUILD, (path) => path !== MAINTAINER);
 
 /**
- * Finds the files that import a chain library outside the chain folder.
+ * Finds the files that import a chain library or the backend API outside the chain folder.
  *
  * @param webRoot - The root of the web app. A root with no `src` folder gives no hit.
  * @returns Each file below `<webRoot>/src` outside `src/chain/` that imports `@ton/sandbox`,
- * `@ton/ton` or a module that starts with `@tonconnect/`.
+ * `@ton/ton`, `@stdg/backend-api` or a module that starts with `@tonconnect/`.
  */
 export const findChainImportsOutsideChain = (webRoot: string): string[] =>
   search(webRoot, CHAIN_IMPORT, (path) => !path.startsWith(`${CHAIN_FOLDER}/`));

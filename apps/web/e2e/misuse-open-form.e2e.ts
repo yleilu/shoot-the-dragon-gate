@@ -1,11 +1,13 @@
 import type { Page } from '@playwright/test';
-import { openConsole } from './support/console';
+import { OPEN_BOUNCE_WINDOW_S } from '../src/chain/simulated/open-window';
+import { formatClock } from '../src/game/format';
+import { openConsole, START_TIME } from './support/console';
 import { openButton, openTable, openTablePage, setStepper, stepper, tableRows } from './support/lobby';
 import { expectHint, expectReaction, settledReaction } from './support/reaction';
 import type { ExpectedReaction } from './support/reaction';
 import { expect, test } from './support/test';
 
-// demo.md *Misuse cases* 30 to 37: the Open a table form. The lobby checks each value.
+// demo.md *Misuse cases* 30 to 37 and 42: the Open a table form. The lobby checks each value.
 
 interface FormValues {
   readonly deckCount?: number;
@@ -145,26 +147,67 @@ test('demo#8 case 37: each stepper button at the end of its range is disabled, a
   }, Promise.resolve());
 });
 
-test('demo#8 the open button is disabled while an open waits for the reply of the lobby, and its hint tells why', async ({ page }) => {
+test('demo#8 the open button is disabled while an open waits for the reply of the lobby', async ({ page }) => {
   await openConsole(page);
   // The pointer rests on the enabled button: no hint shows.
   await openButton(page).hover();
   await expect(page.getByRole('tooltip')).toHaveCount(0);
 
-  // The click and the read run in one task of the page, before the lobby replies.
-  const waiting = await openButton(page).evaluate(async (button: HTMLButtonElement) => {
+  // The click and the read run in one task of the page, before the lobby replies. The hint with the
+  // expiry time shows in case 42: here the lobby replies before the expiry time is known.
+  const disabled = await openButton(page).evaluate(async (button: HTMLButtonElement) => {
     button.click();
     await Promise.resolve();
-    const tooltip = document.querySelector<HTMLElement>('[role="tooltip"]');
 
-    return { disabled: button.disabled, hint: tooltip !== null && tooltip.checkVisibility() ? tooltip.textContent : null };
+    return button.disabled;
   });
 
-  expect(waiting).toEqual({
-    disabled: true,
-    hint: 'An open waits for the reply of the lobby. The reply enables the button.',
-  });
+  expect(disabled).toBe(true);
   await expect(page.getByTestId('open-result')).toHaveText('Table #0 is open');
   await expect(openButton(page)).toBeEnabled();
   await expect(page.getByRole('tooltip')).toHaveCount(0);
+});
+
+test('demo#8 case 42: an open with no reply shows C8 OpenNoReply after the expiry time, and the open button is enabled again', async ({
+  page,
+}) => {
+  await openConsole(page);
+  const form = page.getByTestId('open-form');
+  const logRows = page.getByTestId('open-log').locator('[data-query-id]');
+  const chainTimeControl = page.getByTestId('test-controls').getByRole('group', { name: 'Chain time' });
+  // The fake clock stands still, so the lobby transaction of the open runs at the start time.
+  const expiry = formatClock(START_TIME.getTime() / 1e3 + OPEN_BOUNCE_WINDOW_S);
+  const noReply: ExpectedReaction = {
+    code: 'C8 OpenNoReply',
+    why: `The lobby got no reply from the table before the open expired at ${expiry}. The table may stay without its jetton wallet.`,
+    fix: 'Open a new table.',
+  };
+  const waitHint = `An open waits for the reply of the lobby. The reply enables the button. With no reply, the expiry of the open at ${expiry} enables it.`;
+  // The one write of a browser test to the test handle (demo.md *Terms*, *Test handle*).
+  await page.evaluate(() => {
+    window.__stdgSim.stopOpenReplies();
+  });
+
+  await openTable(page);
+
+  await expectHint(page, openButton(page), waitHint);
+  await expect(form.getByTestId('open-result')).toHaveText('sending');
+  await expect(logRows).toHaveCount(0);
+
+  // At the expiry time the open still waits. One second later it expires.
+  await openTablePage(page, 'Test table');
+  await chainTimeControl.getByRole('button', { name: '+1 d', exact: true }).click();
+  await expect(page.getByTestId('time-offset')).toHaveText(String(OPEN_BOUNCE_WINDOW_S));
+  await page.getByRole('link', { name: 'Lobby' }).first().click();
+  await expectHint(page, openButton(page), waitHint);
+  await openTablePage(page, 'Test table');
+  await chainTimeControl.getByRole('button', { name: '+10 s', exact: true }).click();
+  await page.getByRole('link', { name: 'Lobby' }).first().click();
+
+  await expectReaction(form, 'open-result', noReply);
+  // The lobby sent no message, so the result line has no TableOpenRefused and no separator.
+  await expect(form.getByTestId('open-result').locator('xpath=..')).toHaveText(`⚠ ${noReply.code}`);
+  await expect(logRows).toHaveCount(1);
+  await expect(logRows.first().locator('td').last()).toHaveText(noReply.code);
+  await expect(openButton(page)).toBeEnabled();
 });

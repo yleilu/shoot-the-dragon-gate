@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { DEPOSIT_TON, MIN_TON_JOIN, MIN_TON_OPEN_TABLE } from '@stdg/contracts-ts';
+import { DEPOSIT_TON, minTon } from '@stdg/contracts-ts';
 import { UNIT } from '../../game/format';
 import { WALLET_FEE_RESERVE } from '../../game/wallet-fee';
-import { expectOk, seatTwo, startTestChain, testTableOf } from './support';
+import { DEFAULT_FEE_PRICES, expectOk, seatTwo, startTestChain, testTableOf } from './support';
 
 const TON = UNIT;
+// The start chain has the default config, so each minimum TON is the minimum at the default fee prices.
+const JOIN_MINIMUM = minTon('Join', DEFAULT_FEE_PRICES);
+const OPEN_MINIMUM = minTon('OpenTable', DEFAULT_FEE_PRICES);
 const OPEN_PARAMS = { blind: UNIT, turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6 } as const;
 
 describe('console refusals of the chain connection', () => {
@@ -16,12 +19,12 @@ describe('console refusals of the chain connection', () => {
     const result = await chain.join('Carol', address);
 
     expect(WALLET_FEE_RESERVE).toBe(TON / 100n);
-    expect(result).toEqual({ ok: false, code: 'C5', name: 'WalletTonLow', ton: 50_000_000n, messageTon: MIN_TON_JOIN });
+    expect(result).toEqual({ ok: false, code: 'C5', name: 'WalletTonLow', ton: 50_000_000n, messageTon: JOIN_MINIMUM });
     expect(chain.messageLog()).toHaveLength(logLength);
   });
 
   test('demo#8 a wallet with exactly the TON of the message plus the fee reserve sends the Join, and the table checks it', async () => {
-    const { chain } = await startTestChain({ playerTon: { Carol: MIN_TON_JOIN + TON / 100n } });
+    const { chain } = await startTestChain({ playerTon: { Carol: JOIN_MINIMUM + TON / 100n } });
     const { address } = testTableOf(chain);
 
     const result = await chain.join('Carol', address);
@@ -31,7 +34,7 @@ describe('console refusals of the chain connection', () => {
   });
 
   test('demo#8 one smallest unit less than the TON of the message plus the fee reserve gives C5', async () => {
-    const { chain } = await startTestChain({ playerTon: { Carol: MIN_TON_JOIN + TON / 100n - 1n } });
+    const { chain } = await startTestChain({ playerTon: { Carol: JOIN_MINIMUM + TON / 100n - 1n } });
 
     const result = await chain.join('Carol', testTableOf(chain).address);
 
@@ -54,7 +57,7 @@ describe('console refusals of the chain connection', () => {
 
     const result = await chain.openTable('Carol', OPEN_PARAMS);
 
-    expect(result).toEqual({ ok: false, code: 'C5', name: 'WalletTonLow', ton: 30_000_000n, messageTon: MIN_TON_OPEN_TABLE });
+    expect(result).toEqual({ ok: false, code: 'C5', name: 'WalletTonLow', ton: 30_000_000n, messageTon: OPEN_MINIMUM });
     expect(chain.messageLog()).toHaveLength(logLength);
     expect(chain.snapshot().openLog).toEqual([]);
   });
@@ -69,7 +72,8 @@ describe('console refusals of the chain connection', () => {
 
   test('demo#8 a second Shoot with the round id of the old screen sends nothing and gives C6', async () => {
     const { chain } = await startTestChain();
-    const address = await seatTwo(chain, { queue: [2, 8, 4] });
+    // Bob shoots 4 between 2 and 8. Then Alice is on turn with the gates 3 and 9.
+    const address = await seatTwo(chain, { queue: [2, 8, 4, 3, 9] });
     const { roundId } = testTableOf(chain);
 
     const [first, second] = await Promise.all([
@@ -97,11 +101,13 @@ describe('console refusals of the chain connection', () => {
 
   test('demo#8 a Shoot with no round id, as from a player row, goes to the table, and the table checks it', async () => {
     const { chain } = await startTestChain();
-    const address = await seatTwo(chain, { queue: [2, 8, 4] });
+    // Bob shoots 4 between 2 and 8. Then Alice is on turn with the gates 3 and 9.
+    const address = await seatTwo(chain, { queue: [2, 8, 4, 3, 9] });
 
     const [first, second] = await Promise.all([chain.shoot('Bob', address, UNIT, null), chain.shoot('Bob', address, UNIT, null)]);
 
     expect(first).toEqual({ ok: true });
     expect(second).toEqual({ ok: false, exitCode: 1301, name: 'NotOnTurn' });
+    expect(testTableOf(chain).turn).toMatchObject({ player: 'Alice', gate1: 3, gate2: 9 });
   });
 });

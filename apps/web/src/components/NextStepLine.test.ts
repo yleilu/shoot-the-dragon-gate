@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { SeatView, TableView, TurnView } from '@/chain/types';
+import type { ReadyTableView, SeatView, TurnView } from '@/chain/types';
 import { UNIT } from '@/game/format';
 import { nextStepText } from './NextStepLine';
 
@@ -23,10 +23,11 @@ const createTurn = (overrides: Partial<TurnView> = {}): TurnView => ({
   ...overrides,
 });
 
-const createTable = (overrides: Partial<TableView> = {}): TableView => ({
+const createTable = (overrides: Partial<ReadyTableView> = {}): ReadyTableView => ({
   address: '0:00',
   isTestTable: true,
   label: 'Test table',
+  ready: true,
   config: { blind: UNIT, turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6, version: '0.1.0' },
   compatible: true,
   seats: [createSeat(), createSeat({ seatKey: 1, player: 'Alice', paid: false })],
@@ -44,6 +45,9 @@ const createTable = (overrides: Partial<TableView> = {}): TableView => ({
   queueFiller: false,
   nextCardsResult: null,
   lastTimeout: null,
+  timeoutFailing: null,
+  readFailed: false,
+  outOfDateVersion: null,
   ...overrides,
 });
 

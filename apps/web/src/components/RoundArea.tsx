@@ -1,4 +1,4 @@
-import type { ChainSnapshot, TableView } from '@/chain/types';
+import type { ChainSnapshot, ReadyTableView, TableView } from '@/chain/types';
 import { CardFace } from '@/components/CardFace';
 import { NextStepLine } from '@/components/NextStepLine';
 import { PotPanel } from '@/components/PotPanel';
@@ -24,7 +24,7 @@ const roundCards = ({ turn, history }: TableView): RoundCards => {
 };
 
 interface RoundAreaProps {
-  readonly table: TableView;
+  readonly table: ReadyTableView;
   readonly snapshot: ChainSnapshot;
   /** The label of the button that the on-turn card waits for, or `null`. */
   readonly waitLabel: string | null;

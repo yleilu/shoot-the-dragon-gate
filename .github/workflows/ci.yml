@@ -40,6 +40,9 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
         working-directory: .
+      # The type check of apps/backend reads the Env type that cf writes from cloudflare.config.ts.
+      - run: bunx cf workers types
+        working-directory: apps/backend
       - run: bun run typecheck
         working-directory: .
       - run: bun test packages/ci-checks
@@ -102,6 +105,9 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
         working-directory: .
+      # The type check of apps/backend reads the Env type that cf writes from cloudflare.config.ts.
+      - run: bunx cf workers types
+        working-directory: apps/backend
       - run: bun run typecheck
         working-directory: .
       - run: bun run web:test
@@ -112,6 +118,50 @@ jobs:
         working-directory: apps/web
       # One browser test is marked test.fail(): it passes when the network fixture blocks the external URL.
       - run: bun run --cwd apps/web e2e
+        working-directory: .
+      - run: bun test packages/sandbox-toncenter
+        working-directory: .
+      # The console in testnet mode, the backend in workerd (cf dev) and the contracts on one sandbox chain.
+      - run: bun run --cwd apps/web e2e:fullstack
+        working-directory: .
+
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      # actions/checkout v6.1.0
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      # ton-blockchain/setup-acton v1.2.0
+      - uses: ton-blockchain/setup-acton@0f9f436843d740466cae2d7411ff59072dde942e
+        with:
+          version: 1.2.1
+          working-directory: contracts
+      - name: Check the Acton version
+        run: |
+          version="$(acton --version)"
+          echo "$version"
+          case "$version" in
+            "acton 1.2.1"|"acton 1.2.1 "*) ;;
+            *) echo "Expected acton 1.2.1, got: $version" >&2; exit 1 ;;
+          esac
+      # The type check of apps/web and the tests of packages/contracts-ts read contracts/build.
+      - run: acton build
+      # oven-sh/setup-bun v2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      # The type check of apps/backend reads the Env type that cf writes from cloudflare.config.ts.
+      - run: bunx cf workers types
+        working-directory: apps/backend
+      - run: bun run typecheck
+        working-directory: .
+      - run: bun test packages/backend-api
+        working-directory: .
+      - run: bun run backend:test
         working-directory: .
 
   mutation:

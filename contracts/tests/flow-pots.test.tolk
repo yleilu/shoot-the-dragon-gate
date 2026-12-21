@@ -71,10 +71,10 @@ get fun `test table-flow#2 the first turn charges one blind before the gate card
 }
 
 get fun `test table-flow#2 a Pass sends RoundEnded, then UpkeepState, then the blind of the next player`() {
-    val table = deployTestTable({ minPlayers: 2, turnTime: 153 });
+    val table = deployTestTable({ minPlayers: 2, tableIndex: 153 });
     queueCards(table, [3, 9, 28, 35]);
     joinPlayers(table, 2);
-    val result = table.sendPass(player(1).address, { value: MIN_TON_PASS, bounce: true });
+    val result = table.sendPass(player(1).address, { value: minTonPass(), bounce: true });
     expect(result).toHaveSuccessfulTx({ to: table.address });
     // One UpkeepState after the step that clears the turn, one after the round that starts.
     expect(eventIdsOf(result, table.address)).toEqual(
@@ -151,7 +151,7 @@ get fun `test table-flow#2 a player who joins during a pot pays nothing at Join 
     );
     joinPlayers(table, 2);
     val p3 = player(3).address;
-    val join = table.sendJoin(p3, { value: MIN_TON_JOIN, bounce: true });
+    val join = table.sendJoin(p3, { value: minTonJoin(), bounce: true });
     expect(join).toHaveSuccessfulTx({ to: table.address });
     expect(eventsOf<BalanceChanged>(join, table.address).size()).toEqual(0);
     expect(table.getBalance(p3)).toEqual(10 * TEST_BLIND);
@@ -198,7 +198,7 @@ get fun `test table-flow#3 when the pot check fails a new pot starts and no blin
     // p1 and p2 paid, the pot is 2 blinds. The win of p2 takes 150 and leaves 50.
     // 50 + 1 blind still due is less than 3 blinds, so the pot ends.
     val p2 = player(2).address;
-    val shot = table.sendShoot(p2, 150, null, { value: MIN_TON_SHOOT, bounce: true });
+    val shot = table.sendShoot(p2, 150, null, { value: minTonShoot(), bounce: true });
     expect(shot).toHaveSuccessfulTx({ to: table.address });
     val ended = eventsOf<PotEnded>(shot, table.address);
     expect(ended.size()).toEqual(1);

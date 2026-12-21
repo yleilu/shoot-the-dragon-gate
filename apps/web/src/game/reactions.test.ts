@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { OPEN_BOUNCE_WINDOW_S } from '../chain/simulated/open-window';
 import type { ChainSnapshot, SeatView, TableView } from '../chain/types';
 import { UNIT } from './format';
 import { amountReaction, nextCardsReaction, openReaction, tableActionReaction } from './reactions';
@@ -15,6 +16,7 @@ const createTable = (overrides: Partial<TableView> = {}): TableView => ({
   address: TABLE,
   isTestTable: true,
   label: 'Test table',
+  ready: true,
   config: { blind: UNIT, turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6, version: '0.1.0' },
   compatible: true,
   seats: [seat('Bob', 1), seat('Alice', 2)],
@@ -36,6 +38,9 @@ const createTable = (overrides: Partial<TableView> = {}): TableView => ({
   queueFiller: false,
   nextCardsResult: null,
   lastTimeout: null,
+  timeoutFailing: null,
+  readFailed: false,
+  outOfDateVersion: null,
   ...overrides,
 });
 
@@ -47,6 +52,8 @@ const createSnapshot = (table: TableView = createTable()): ChainSnapshot => ({
   maintainer: { address: '0:ff', ton: UNIT, timeoutsSent: 0, state: 'ok' },
   tables: [table],
   openLog: [],
+  pendingOpen: null,
+  connecting: false,
 });
 
 const refusal = (exitCode: number, name: string) => ({ ok: false, exitCode, name }) as const;
@@ -164,6 +171,49 @@ describe('tableActionReaction', () => {
     });
   });
 
+  test('demo#8 C5 in testnet mode tells the tester to send TON to the address of the wallet, with no faucet step', () => {
+    const result = { ok: false, code: 'C5', name: 'WalletTonLow', ton: 50_000_000n, messageTon: 60_000_000n, address: '0QAAddress' } as const;
+
+    expect(tableActionReaction(result, { player: 'Carol', action: 'Join' }, createSnapshot(), TABLE)).toMatchObject({
+      head: 'C5 WalletTonLow',
+      fix: 'Fix: Send TON to 0QAAddress',
+    });
+  });
+
+  test('demo#8 R1 shows the reason of the relay as the why text, with a fix text', () => {
+    const result = { ok: false, code: 'R1', name: 'RelayRefused', error: 'the wallet does not have the code of wallet v5r1' } as const;
+
+    expect(tableActionReaction(result, { player: 'Carol', action: 'Join' }, createSnapshot(), TABLE)).toEqual({
+      kind: 'refused',
+      head: 'R1 RelayRefused',
+      why: 'Why: The relay of the backend refused the message: the wallet does not have the code of wallet v5r1.',
+      fix: 'Fix: Report it as a defect, with the reason.',
+    });
+  });
+
+  test('demo#8 R2 tells the tester that the console could not reach the backend', () => {
+    const result = { ok: false, code: 'R2', name: 'BackendUnreachable' } as const;
+
+    expect(openReaction(result, 'Carol')).toEqual({
+      kind: 'refused',
+      head: 'R2 BackendUnreachable',
+      why: 'Why: The console could not reach the relay of the backend.',
+      fix: 'Fix: Check that the backend runs and that this browser has a network connection. Then act again.',
+    });
+  });
+
+  test('demo#8 R3 shows the action and the expiry time of the message', () => {
+    // 12:01:00 UTC on 2026-12-19.
+    const result = { ok: false, code: 'R3', name: 'MessageExpired', expiry: Date.parse('2026-12-19T12:01:00Z') / 1e3 } as const;
+
+    expect(tableActionReaction(result, { player: 'Carol', action: 'Leave' }, createSnapshot(), TABLE)).toEqual({
+      kind: 'refused',
+      head: 'R3 MessageExpired',
+      why: 'Why: The message of the Leave did not reach the chain before it expired at 12:01:00. 10 s after that time, the console still had no event and no refusal of it.',
+      fix: 'Fix: Act again. When this repeats, check that the backend runs.',
+    });
+  });
+
   test('demo#8 C6 shows the round of the screen and the round of the chain', () => {
     const result = { ok: false, code: 'C6', name: 'StaleScreen', shown: 7n, round: 8n } as const;
 
@@ -215,6 +265,29 @@ describe('openReaction', () => {
 
     expect(openReaction(tonLow, 'Carol')).toMatchObject({
       why: 'Why: Carol holds 0.03 TON. The open needs 0.04 TON: 0.03 TON for the message and 0.01 TON for the wallet fee.',
+    });
+  });
+
+  test('demo#8 an open with no reply before its expiry time shows C8 with the expiry time', () => {
+    const expiry = START_SECONDS + OPEN_BOUNCE_WINDOW_S;
+    const entry = { queryId: 1n, opener: 'Alice', params, result: { ok: false, code: 'C8', name: 'OpenNoReply', expiry } } as const;
+
+    expect(openReaction(entry, 'Alice')).toEqual({
+      kind: 'refused',
+      head: 'C8 OpenNoReply',
+      why: 'Why: The lobby got no reply from the table before the open expired at 12:00:00. The table may stay without its jetton wallet.',
+      fix: 'Fix: Open a new table.',
+    });
+  });
+
+  test('demo#8 a bounced open with no exit code shows the bounce with no code', () => {
+    const entry = { queryId: 1n, opener: 'Alice', params, result: { ok: false, exitCode: null, name: 'TableDeployBounced' } } as const;
+
+    expect(openReaction(entry, 'Alice')).toEqual({
+      kind: 'refused',
+      head: 'TableDeployBounced',
+      why: 'Why: The deploy of the table bounced. The backend could not read the exit code of the failed table transaction.',
+      fix: 'Fix: Open a new table.',
     });
   });
 

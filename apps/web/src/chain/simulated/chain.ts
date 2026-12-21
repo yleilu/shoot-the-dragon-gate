@@ -21,6 +21,8 @@ export interface SimulatedOptions {
   readonly playerTon?: Readonly<Partial<Record<string, bigint>>>;
   /** The version of the test table. A test sets a version that differs from the console. */
   readonly testTableVersion?: string;
+  /** False leaves the test table not ready: no `InitTable` (`demo.md` *Table not ready*). The default is true. */
+  readonly initTestTable?: boolean;
   /**
    * A started world. A test passes it to read the getters that a snapshot does not show. The default
    * starts a new world with `maintainerTon` and `testTableVersion`.
@@ -44,6 +46,8 @@ export interface LoggedMessage {
 export interface SimulatedChain extends ChainConnection {
   readonly testControls: TestControls;
   readonly messageLog: () => readonly LoggedMessage[];
+  /** The stop of the open replies for misuse case 42 (`demo.md` *Terms*, *Test handle*). One time only. */
+  readonly stopOpenReplies: () => void;
   readonly stop: () => void;
 }
 
@@ -67,12 +71,13 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
     maintainerTon,
     playerTon,
     testTableVersion,
+    initTestTable,
     world: startedWorld,
     run = createSerialRunner(),
     onError = (error) => console.error(error),
   } = options;
   const world =
-    startedWorld ?? (await startSimulated({ nowSeconds: secondsOf(clock.now()), maintainerTon, playerTon, testTableVersion }));
+    startedWorld ?? (await startSimulated({ nowSeconds: secondsOf(clock.now()), maintainerTon, playerTon, testTableVersion, initTestTable }));
   const listeners = new Set<(snapshot: ChainSnapshot) => void>();
   const tables = createTableRegistry(world);
   await tables.add(world.testTable, { label: TEST_TABLE_LABEL, isTestTable: true });
@@ -83,11 +88,12 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
     tables.views().map((view) => ({ ...view, lastTimeout: maintainer.lastTimeout(view.address) }));
   const lobby = createLobby({ world, tables });
   const read = (): Promise<ChainSnapshot> =>
-    readSnapshot(world, chainTime.offset(), views(), maintainer.timeoutsSent(), lobby.openLog());
+    readSnapshot(world, chainTime.offset(), views(), maintainer.timeoutsSent(), lobby.openLog(), lobby.pendingOpen());
   let current = await read();
 
   // Runs inside each serial job, after its transaction or its tick (demo.md, Simulated maintainer).
   const publish = async (): Promise<void> => {
+    lobby.expireOpens();
     await maintainer.check();
     await tables.refresh();
     current = await read();
@@ -114,13 +120,19 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
       };
     },
     ...createPlayerActions(context),
-    openTable: (opener, params) =>
-      run(async () => {
-        const entry = await lobby.openTable(opener, params);
+    openTable: async (opener, params) => {
+      // The serial job ends after the send. An open with no result settles in a later job, at its expiry time.
+      const { settled } = await run(async () => {
+        const sent = await lobby.openTable(opener, params);
         await publish();
 
-        return entry;
-      }),
+        return sent;
+      });
+
+      return settled;
+    },
+    // The simulated chain applies each message in its send, so each result is final (demo.md *Reactions*).
+    settle: async (_table, result) => result,
     testControls: {
       ...createFaucets(context),
       setNextCards: createSetNextCards(context),
@@ -131,7 +143,9 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
           await publish();
         }),
     },
+    testKeys: null,
     messageLog: tables.log,
+    stopOpenReplies: lobby.stopOpenReplies,
     stop: stopTicks,
   };
 };

@@ -20,4 +20,10 @@ describe('console search', () => {
     expect(findChainImportsOutsideChain(`${fixtures}/good`)).toEqual([]);
     expect(findChainImportsOutsideChain(`${fixtures}/missing`)).toEqual([]);
   });
+
+  test('demo#3 a testnet import outside apps/web/src/chain fails the console search', () => {
+    expect(findChainImportsOutsideChain(`${fixtures}/testnet-bad`)).toEqual([`${fixtures}/testnet-bad/src/components/Status.tsx`]);
+    // Positive side: the testnet chain connection imports the backend API and the search allows it.
+    expect(findChainImportsOutsideChain(`${fixtures}/good`)).toEqual([]);
+  });
 });

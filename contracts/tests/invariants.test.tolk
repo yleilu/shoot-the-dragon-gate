@@ -79,7 +79,7 @@ fun senderOf<T>(table: T, playerBits: int, action: int): address {
 fun holdWithdraw<T>(table: T, mutate game: FuzzGame, from: address, amount: int): SendResultList {
     val withdraw = createMessage({
         bounce: true,
-        value: MIN_TON_WITHDRAW,
+        value: minTonWithdraw(),
         dest: table.address,
         body: Withdraw { amount: amount },
     });
@@ -121,7 +121,7 @@ fun runStep<T>(table: T, mutate game: FuzzGame, step: int): SendResultList? {
         return deposit(table, game.minter, player(playerBits + 1), amount);
     }
     if (action == STEP_JOIN) {
-        return table.sendJoin(from, { value: MIN_TON_JOIN, bounce: true });
+        return table.sendJoin(from, { value: minTonJoin(), bounce: true });
     }
     if (action == STEP_SHOOT) {
         // A bet of k + 1 half blinds: 0.5 to 4 blinds. Equal gates need a choice.
@@ -134,14 +134,14 @@ fun runStep<T>(table: T, mutate game: FuzzGame, step: int): SendResultList? {
             from,
             (k + 1) * TEST_BLIND / 2,
             choice,
-            { value: MIN_TON_SHOOT, bounce: true },
+            { value: minTonShoot(), bounce: true },
         );
     }
     if (action == STEP_PASS) {
-        return table.sendPass(from, { value: MIN_TON_PASS, bounce: true });
+        return table.sendPass(from, { value: minTonPass(), bounce: true });
     }
     if (action == STEP_LEAVE) {
-        return table.sendLeave(from, { value: MIN_TON_LEAVE, bounce: true });
+        return table.sendLeave(from, { value: minTonLeave(), bounce: true });
     }
     if (action == STEP_WITHDRAW) {
         // Bits 0 and 1 of k give 0, 3, 6 or 9 blinds. Bit 2 holds the transfer back.
@@ -160,7 +160,7 @@ fun runStep<T>(table: T, mutate game: FuzzGame, step: int): SendResultList? {
         return table.sendTimeout(
             maintainer().address,
             round.roundId,
-            { value: MIN_TON_TIMEOUT, bounce: true },
+            { value: minTonTimeout(), bounce: true },
         );
     }
     return bounceNewest(table, mutate game);
@@ -170,10 +170,10 @@ fun runStep<T>(table: T, mutate game: FuzzGame, step: int): SendResultList? {
 // and checks principle 2 after each step.
 fun playRandomGame<T>(table: T, input: int) {
     expect(
-        table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true }),
+        table.sendJoin(player(1).address, { value: minTonJoin(), bounce: true }),
     ).toHaveSuccessfulTx({ to: table.address });
     expect(
-        table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true }),
+        table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true }),
     ).toHaveSuccessfulTx({ to: table.address });
     var game: FuzzGame = {
         minter: jettonMinter(),

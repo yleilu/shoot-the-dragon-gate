@@ -27,11 +27,11 @@ fun emptyGame(): GameState {
 
 // Joins the players p1 to pN, in this order. Each Join must succeed.
 fun joinPlayers(table: TestGameTable, count: int): SendResultList {
-    var result = table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    var result = table.sendJoin(player(1).address, { value: minTonJoin(), bounce: true });
     expect(result).toHaveSuccessfulTx({ to: table.address });
     var i = 2;
     while (i <= count) {
-        result = table.sendJoin(player(i).address, { value: MIN_TON_JOIN, bounce: true });
+        result = table.sendJoin(player(i).address, { value: minTonJoin(), bounce: true });
         expect(result).toHaveSuccessfulTx({ to: table.address });
         i += 1;
     }
@@ -55,7 +55,7 @@ fun blindsIn(result: SendResultList, table: address): int {
 // The player on turn sends a Pass. The Pass must succeed.
 fun passOnTurn(table: TestGameTable): SendResultList {
     val onTurn = table.getRound().turn!.player;
-    val result = table.sendPass(onTurn, { value: MIN_TON_PASS, bounce: true });
+    val result = table.sendPass(onTurn, { value: minTonPass(), bounce: true });
     expect(result).toHaveSuccessfulTx({ to: table.address });
     return result;
 }

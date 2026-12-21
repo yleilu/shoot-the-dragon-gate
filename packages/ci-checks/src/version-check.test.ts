@@ -3,18 +3,22 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'bun:test';
 
-import { abiHash, checkVersion, computeHashes, upkeepLayout } from './version-check';
+import { abiHash, backendApiHash, checkVersion, computeHashes, upkeepLayout } from './version-check';
 import type { VersionAbi, VersionFile } from './version-check';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const fixtures = fileURLToPath(new URL('../fixtures/version', import.meta.url));
+const schemaText = readFileSync(`${root}/packages/backend-api/schema.json`, 'utf8');
 
 // A fixture folder holds the base ABI of GameLobby, plus one GameTable ABI file for each change.
 const hashesWith = (tableFile: string): Record<string, string> =>
-  computeHashes({
-    GameLobby: JSON.parse(readFileSync(`${fixtures}/base/GameLobby.json`, 'utf8')),
-    GameTable: JSON.parse(readFileSync(`${fixtures}/${tableFile}`, 'utf8'))
-  });
+  computeHashes(
+    {
+      GameLobby: JSON.parse(readFileSync(`${fixtures}/base/GameLobby.json`, 'utf8')),
+      GameTable: JSON.parse(readFileSync(`${fixtures}/${tableFile}`, 'utf8'))
+    },
+    schemaText
+  );
 
 const base = hashesWith('base/GameTable.json');
 const previous: VersionFile = { version: '0.1.0', hashes: base };
@@ -45,6 +49,23 @@ describe('version check', () => {
     expect(statSync(path).mtimeMs).toBe(mtime);
   });
 
+  test('versioning#4 version-check --print prints each computed hash as JSON, exits 0 and leaves version.json unchanged', () => {
+    const path = `${root}/version.json`;
+    const bytes = readFileSync(path);
+    const result = Bun.spawnSync(['bun', 'run', 'packages/ci-checks/src/version-check.ts', '--print', `${fixtures}/changed`], { cwd: root });
+    const expected = computeHashes(
+      {
+        GameLobby: JSON.parse(readFileSync(`${fixtures}/changed/GameLobby.json`, 'utf8')),
+        GameTable: JSON.parse(readFileSync(`${fixtures}/changed/GameTable.json`, 'utf8'))
+      },
+      schemaText
+    );
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout.toString())).toEqual(expected);
+    expect(Object.keys(expected).sort()).toEqual(['GameLobby', 'GameTable', 'backend', 'upkeep']);
+    expect(readFileSync(path).equals(bytes)).toBe(true);
+  });
+
   test('versioning#2 versioning#4 with the release tag v0.1.0 a changed ABI hash of GameTable with no MAJOR or MINOR increase fails', () => {
     const changed = hashesWith('GameTable-extra-getter.json');
     expect(changed.GameTable).not.toBe(base.GameTable);
@@ -53,12 +74,29 @@ describe('version check', () => {
     ]);
   });
 
-  test('versioning#2 versioning#4 with the release tag v0.1.0 a changed backend API hash with no MAJOR or MINOR increase fails', () => {
-    const before = file('0.1.0', { ...base, backendApi: 'aa' });
-    const after = { ...base, backendApi: 'bb' };
-    expect(checkVersion(file('0.1.1', after), after, before, RELEASED)).toEqual([
-      'The hash backendApi changed and neither MAJOR nor MINOR increased'
+  test('versioning#4 a fixture with the tag v0.1.0 in which the backend API hash changes and neither MAJOR nor MINOR increases fails the check', () => {
+    const changedSchema = schemaText.replace('"FeePricesMessage"', '"FeePricesMessageX"');
+    expect(changedSchema).not.toBe(schemaText);
+    const changed = { ...base, backend: backendApiHash(changedSchema) };
+    expect(changed.backend).not.toBe(base.backend);
+    expect(checkVersion(file('0.1.1', changed), changed, previous, RELEASED)).toEqual([
+      'The hash backend changed and neither MAJOR nor MINOR increased'
     ]);
+    expect(checkVersion(file('0.2.0', changed), changed, previous, RELEASED)).toEqual([]);
+  });
+
+  test('versioning#4 a fixture with no release tag in which version.json stores a wrong backend hash fails the check', () => {
+    const stored = file('0.1.0', { ...base, backend: 'stale' });
+    expect(checkVersion(stored, base, previous, false)).toEqual(['The computed hash backend differs from the hash in version.json']);
+    expect(checkVersion(file('0.1.0', base), base, previous, false)).toEqual([]);
+  });
+
+  test('versioning#4 the backend hash does not change when only the white space or the key order of the schema changes', () => {
+    const value = JSON.parse(schemaText) as Record<string, unknown>;
+    const reordered = JSON.stringify(Object.fromEntries(Object.entries(value).reverse()), null, '\t');
+    expect(reordered).not.toBe(schemaText);
+    expect(backendApiHash(reordered)).toBe(backendApiHash(schemaText));
+    expect(backendApiHash(schemaText.replace('"FeePricesMessage"', '"FeePricesMessageX"'))).not.toBe(backendApiHash(schemaText));
   });
 
   test('versioning#4 with the release tag v0.1.0 a changed ABI hash with a MINOR increase passes', () => {
@@ -73,9 +111,9 @@ describe('version check', () => {
   });
 
   test('versioning#4 a hash key that only one of the two files holds counts as a changed hash', () => {
-    const added = { ...base, backendApi: 'aa' };
+    const added = { ...base, backend: 'aa' };
     expect(checkVersion(file('0.1.1', added), added, previous, RELEASED)).toEqual([
-      'The hash backendApi changed and neither MAJOR nor MINOR increased'
+      'The hash backend changed and neither MAJOR nor MINOR increased'
     ]);
     expect(checkVersion(file('0.2.0', added), added, previous, RELEASED)).toEqual([]);
   });

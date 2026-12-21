@@ -1,9 +1,9 @@
 import { atom, createStore } from 'jotai';
 import type { Atom, PrimitiveAtom, Store, WritableAtom } from 'jotai';
-import type { ChainConnection, ChainSnapshot, Choice, TableView } from '@/chain/types';
+import type { ChainConnection, ChainSnapshot, Choice, TableParamsInput, TableView } from '@/chain/types';
 import { defaultSide } from '@/game/bet';
 import { rankOf } from '@/game/cards';
-import type { Reaction } from '@/game/reactions';
+import type { Reaction, TableActionInput } from '@/game/reactions';
 import { parseRoute, routeHash } from './route';
 import type { Route } from './route';
 
@@ -65,8 +65,12 @@ export const ackAtom: PrimitiveAtom<ReadonlyMap<string, number>> = atom<Readonly
 /** The result line of the Open a table form: the reaction to the last open, and the query id of a sent open. */
 export interface OpenResult {
   readonly reaction: Reaction;
+  /** The opener and the params of an open while it waits for its result. The open log shows it as a row with a spinner. */
+  readonly waiting?: { readonly opener: string; readonly params: TableParamsInput };
   /** The query id of the sent open, or `null` for a console refusal and while it waits. */
   readonly queryId: bigint | null;
+  /** The text before the code of a refusal that came in a message of the lobby: `TableOpenRefused ·`. */
+  readonly lead?: string;
 }
 
 /**
@@ -74,6 +78,74 @@ export interface OpenResult {
  * in the store, so that it stays when the tester visits a table page (demo.md *Reactions*).
  */
 export const openResultAtom: PrimitiveAtom<OpenResult | null> = atom<OpenResult | null>(null);
+
+const pendingKeysAtom = atom<ReadonlySet<string>>(new Set<string>());
+
+/**
+ * The key of each control whose action is pending, from the press to the result of its action
+ * (demo.md *Reactions*, **Pending actions**). `pendingKey` gives the key of a control.
+ */
+export const pendingAtom: Atom<ReadonlySet<string>> = atom((get) => get(pendingKeysAtom));
+
+/**
+ * The key of a control for `pendingAtom`: the parts that name the control, for example the place of
+ * the control, the table, the player and the action.
+ *
+ * @param parts - The parts of the name of the control.
+ */
+export const pendingKey = (...parts: readonly string[]): string => parts.join('|');
+
+/** Marks the control `key` as pending until `result` settles, with a value or with an error. */
+export const trackPendingAtom: WritableAtom<null, [key: string, result: Promise<unknown>], void> = atom(
+  null,
+  (_get, set, key: string, result: Promise<unknown>) => {
+    set(pendingKeysAtom, (keys) => new Set([...keys, key]));
+    const done = (): void => set(pendingKeysAtom, (keys) => new Set([...keys].filter((pending) => pending !== key)));
+    result.then(done, done);
+  },
+);
+
+/** The reaction to the last press of a player row or an on-turn card, with the action and the number of that press. */
+export interface PressedReaction {
+  readonly input: TableActionInput;
+  readonly reaction: Reaction;
+  readonly press: number;
+}
+
+const pressCountAtom = atom(0);
+const reactionsAtom = atom<ReadonlyMap<string, PressedReaction>>(new Map<string, PressedReaction>());
+
+/**
+ * The reaction of each player row and each on-turn card, by the key of `pendingKey`. It lives in the
+ * store, so that it stays when the tester visits another page, and a later result still shows.
+ */
+export const actionReactionsAtom: Atom<ReadonlyMap<string, PressedReaction>> = atom((get) => get(reactionsAtom));
+
+/** Records a press of the control group `key` with its first reaction. Gives the number of the press. */
+export const pressAtom: WritableAtom<null, [key: string, input: TableActionInput, reaction: Reaction], number> = atom(
+  null,
+  (get, set, key: string, input: TableActionInput, reaction: Reaction) => {
+    const press = get(pressCountAtom) + 1;
+    set(pressCountAtom, press);
+    set(reactionsAtom, (reactions) => new Map([...reactions, [key, { input, reaction, press }]]));
+
+    return press;
+  },
+);
+
+/**
+ * Records the result of the press `press` of the control group `key`. The reaction stays until the
+ * next action of the same row or card (demo.md *Reactions*), so a result of an older press writes nothing.
+ */
+export const pressResultAtom: WritableAtom<null, [key: string, press: number, reaction: Reaction], void> = atom(
+  null,
+  (get, set, key: string, press: number, reaction: Reaction) => {
+    const current = get(reactionsAtom).get(key);
+    if (current !== undefined && current.press === press) {
+      set(reactionsAtom, (reactions) => new Map([...reactions, [key, { ...current, reaction }]]));
+    }
+  },
+);
 
 /** The bet and the High or Low choice of the on-turn card of a table. */
 export interface TurnInput {
@@ -91,6 +163,9 @@ interface WrittenInput {
 // The input at the start of a round: one blind, and the side with more cards in the shoe copy.
 const startInput = (view: TableView): TurnInput => {
   const { config, turn, shoeCopy } = view;
+  if (config === null) {
+    return { bet: 0n, choice: 'high' };
+  }
 
   return { bet: config.blind, choice: turn === null ? 'high' : defaultSide(rankOf(turn.gate1), shoeCopy) };
 };

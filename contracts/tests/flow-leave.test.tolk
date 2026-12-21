@@ -17,7 +17,7 @@ import "@tests/helpers/table-setup"
 // The player on turn sends a Leave. The Leave must succeed.
 fun leaveOnTurn(table: TestGameTable): SendResultList {
     val onTurn = table.getRound().turn!.player;
-    val result = table.sendLeave(onTurn, { value: MIN_TON_LEAVE, bounce: true });
+    val result = table.sendLeave(onTurn, { value: minTonLeave(), bounce: true });
     expect(result).toHaveSuccessfulTx({ to: table.address });
     return result;
 }
@@ -156,7 +156,7 @@ get fun `test table-flow#4 after the turn time expires a Leave from the player o
     testing.setNow(deadline);
     // Positive: the turn time expired, so a Pass from p1 fails.
     val before = table.snapshot();
-    expect(table.sendPass(p1, { value: MIN_TON_PASS, bounce: true })).toHaveFailedTx({
+    expect(table.sendPass(p1, { value: minTonPass(), bounce: true })).toHaveFailedTx({
         to: table.address,
         exitCode: 1302,
     });
@@ -180,24 +180,24 @@ get fun `test table-flow#5 after the last player leaves the pot stays, and a new
     joinPlayers(table, 2);
     leaveOnTurn(table);
     expect(
-        table.sendLeave(player(2).address, { value: MIN_TON_LEAVE, bounce: true }),
+        table.sendLeave(player(2).address, { value: minTonLeave(), bounce: true }),
     ).toHaveSuccessfulTx({ to: table.address });
     expect(table.getSeats()).toHaveLength(0);
     expect(table.getRound().turn == null).toBeTrue();
     expect(table.getLedger().pot).toEqual(TEST_BLIND);
     // p3 and p4 join. The turn of p3 starts, and p3 pays the blind into the same pot.
     val p3 = player(3).address;
-    expect(table.sendJoin(p3, { value: MIN_TON_JOIN, bounce: true })).toHaveSuccessfulTx({
+    expect(table.sendJoin(p3, { value: minTonJoin(), bounce: true })).toHaveSuccessfulTx({
         to: table.address,
     });
     expect(
-        table.sendJoin(player(4).address, { value: MIN_TON_JOIN, bounce: true }),
+        table.sendJoin(player(4).address, { value: minTonJoin(), bounce: true }),
     ).toHaveSuccessfulTx({ to: table.address });
     expect(table.getRound().turn!.player == p3).toBeTrue();
     expect(table.getLedger().pot).toEqual(2 * TEST_BLIND);
     // A bet of the whole pot wins the blind that p1 left in it. The turn advance after the Shoot
     // draws random cards, so the test reads the result event, not the balance after the message.
-    val shot = table.sendShoot(p3, 2 * TEST_BLIND, null, { value: MIN_TON_SHOOT, bounce: true });
+    val shot = table.sendShoot(p3, 2 * TEST_BLIND, null, { value: minTonShoot(), bounce: true });
     expect(shot).toHaveSuccessfulTx({ to: table.address });
     val ended = expectEvent<RoundEnded>(shot, table.address);
     expect(ended.outcome).toEqual(Outcome.Win);

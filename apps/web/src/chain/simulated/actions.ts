@@ -6,20 +6,15 @@ import {
   DEPOSIT_TON,
   JettonWallet,
   jettonWallet,
-  MIN_TON_JOIN,
-  MIN_TON_LEAVE,
-  MIN_TON_PASS,
-  MIN_TON_SHOOT,
-  MIN_TON_WITHDRAW,
+  minTon,
   testGameTable,
 } from '@stdg/contracts-ts';
-import type { TestGameTable } from '@stdg/contracts-ts';
+import type { FeeMessage, TestGameTable } from '@stdg/contracts-ts';
 import type { SerialRunner } from '../serial';
-import { CLIENT_VERSION } from '../../version';
+import { CLIENT_VERSION, majorMinor } from '../../version';
 import type { ActionResult, ChainConnection, Choice, PlayerResult } from '../types';
 import type { FillerGuard } from './next-cards';
 import type { SimulatedWorld } from './start';
-import { majorMinor } from './table-view';
 import type { TableRegistry } from './tables';
 import { walletTonRefusal } from './wallet-ton';
 
@@ -42,8 +37,11 @@ interface Outgoing {
 }
 
 interface SendOptions {
-  /** The TON that the console adds to the message (demo.md *Console refusals*, kind 2). */
-  readonly messageTon: bigint;
+  /**
+   * The TON that the console adds to the message (demo.md *Console refusals*, kind 2). The job reads
+   * it before the wallet check, so the check and the send use the same fee prices.
+   */
+  readonly messageTon: () => bigint;
   /** A Pass or a Leave, which ends the turn of the player on turn with no hit draw. */
   readonly endsTurn?: boolean;
   /** The round id of the turn screen of the on-turn card (demo.md *Console refusals*, kind 3). */
@@ -53,6 +51,7 @@ interface SendOptions {
 type BuildMessage = (
   wallet: SandboxContract<TreasuryContract>,
   table: SandboxContract<TestGameTable>,
+  messageTon: bigint,
 ) => Outgoing | Promise<Outgoing>;
 
 const CHOICES: Readonly<Record<Choice, bigint>> = { high: testGameTable.Choice.High, low: testGameTable.Choice.Low };
@@ -83,9 +82,9 @@ export const createPlayerActions = (context: ActionContext): PlayerActions => {
 
   const act = (player: string, table: string, op: string, build: BuildMessage, options: SendOptions): Promise<PlayerResult> =>
     run(async () => {
-      const { messageTon, endsTurn = false, shownRound } = options;
+      const { endsTurn = false, shownRound } = options;
       const view = tables.view(table);
-      if (!view.compatible) {
+      if (!view.compatible && view.config !== null) {
         return {
           ok: false,
           code: '-1',
@@ -98,17 +97,21 @@ export const createPlayerActions = (context: ActionContext): PlayerActions => {
         return { ok: false, code: 'C6', name: 'StaleScreen', shown: shownRound, round: view.roundId };
       }
       const wallet = walletOf(player);
+      const messageTon = options.messageTon();
       const tonLow = await walletTonRefusal(world, wallet.address, messageTon);
       if (tonLow !== null) {
         return tonLow;
       }
-      const { to, send } = await build(wallet, tables.contract(table));
+      const { to, send } = await build(wallet, tables.contract(table), messageTon);
       const sendLogged = (): Promise<ActionResult> => tables.send({ table, from: player, to, op, send });
       const result = endsTurn ? await fillerGuard(table, player, sendLogged) : await sendLogged();
       await publish();
 
       return result;
     });
+
+  // The minimum TON of a message at the fee prices of the chain at the time of the job.
+  const tonOf = (message: FeeMessage) => (): bigint => minTon(message, world.feePrices());
 
   const toTable = (contract: SandboxContract<TestGameTable>, send: () => Promise<SendMessageResult>): Outgoing => ({
     to: contract.address,
@@ -134,41 +137,41 @@ export const createPlayerActions = (context: ActionContext): PlayerActions => {
               forwardPayload: jettonWallet.PayloadInline.create({ value: Cell.EMPTY.beginParse() }),
             }),
         };
-      }, { messageTon: DEPOSIT_TON }),
+      }, { messageTon: () => DEPOSIT_TON }),
     withdraw: (player, table, amount) =>
-      act(player, table, 'Withdraw', (wallet, contract) =>
-        toTable(contract, () => contract.sendWithdraw(wallet.getSender(), MIN_TON_WITHDRAW, { amount })),
-      { messageTon: MIN_TON_WITHDRAW }),
+      act(player, table, 'Withdraw', (wallet, contract, ton) =>
+        toTable(contract, () => contract.sendWithdraw(wallet.getSender(), ton, { amount })),
+      { messageTon: tonOf('Withdraw') }),
     join: (player, table) =>
-      act(player, table, 'Join', (wallet, contract) =>
-        toTable(contract, () => contract.sendJoin(wallet.getSender(), MIN_TON_JOIN, {})),
-      { messageTon: MIN_TON_JOIN }),
+      act(player, table, 'Join', (wallet, contract, ton) =>
+        toTable(contract, () => contract.sendJoin(wallet.getSender(), ton, {})),
+      { messageTon: tonOf('Join') }),
     leave: (player, table) =>
       act(
         player,
         table,
         'Leave',
-        (wallet, contract) => toTable(contract, () => contract.sendLeave(wallet.getSender(), MIN_TON_LEAVE, {})),
-        { messageTon: MIN_TON_LEAVE, endsTurn: true },
+        (wallet, contract, ton) => toTable(contract, () => contract.sendLeave(wallet.getSender(), ton, {})),
+        { messageTon: tonOf('Leave'), endsTurn: true },
       ),
     shoot: (player, table, bet, choice, shownRound) =>
       act(
         player,
         table,
         'Shoot',
-        (wallet, contract) =>
+        (wallet, contract, ton) =>
           toTable(contract, () =>
-            contract.sendShoot(wallet.getSender(), MIN_TON_SHOOT, { bet, choice: choice === null ? null : CHOICES[choice] }),
+            contract.sendShoot(wallet.getSender(), ton, { bet, choice: choice === null ? null : CHOICES[choice] }),
           ),
-        { messageTon: MIN_TON_SHOOT, shownRound },
+        { messageTon: tonOf('Shoot'), shownRound },
       ),
     pass: (player, table, shownRound) =>
       act(
         player,
         table,
         'Pass',
-        (wallet, contract) => toTable(contract, () => contract.sendPass(wallet.getSender(), MIN_TON_PASS, {})),
-        { messageTon: MIN_TON_PASS, endsTurn: true, shownRound },
+        (wallet, contract, ton) => toTable(contract, () => contract.sendPass(wallet.getSender(), ton, {})),
+        { messageTon: tonOf('Pass'), endsTurn: true, shownRound },
       ),
   };
 };

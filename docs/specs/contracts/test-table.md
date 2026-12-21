@@ -40,7 +40,7 @@ Serves intent 1 and principle 3.
 
 | Part | GameTable | TestGameTable |
 |---|---|---|
-| Storage root | `TableStorage`: 3 references | `TestTableStorage`: the same 3 references and a fourth reference `nextCards` |
+| Storage root | `TableStorage`: the origin and up to 3 references | `TestTableStorage`: the same fields and one more reference `nextCards` |
 | Message union | `TableMessage` | `TableMessage | SetNextCards` |
 | Pick function | `randomPick` | `queuePick` |
 | Source state | null | the `nextCards` reference |
@@ -105,9 +105,9 @@ A rule test sends `SetNextCards` with the two gate cards and the hit card, in th
 Serves intent 3 and principle 3.
 
 - The deploy scripts in `contracts/scripts/` deploy GameLobby, which deploys only GameTable.
-- The contract tests deploy TestGameTable directly, with the deploy data of a table. The deploy data holds the initial state of `contracts/table.md` and an empty next-card queue, so the start check passes.
+- The contract tests deploy TestGameTable directly, with the deploy data of a table. The deploy data holds the initial state of `contracts/table.md` and an empty next-card queue, so the start check passes. The origin of the deploy data names a test address as its lobby. That address sends the `InitTable` with the config of the test (`contracts/table.md`, *Init*), and it gets the `TableReady` of the table.
 - The console in simulated mode deploys TestGameTable on the `@ton/sandbox` chain (`demo.md`). The console in testnet mode uses only GameTable.
-- The table checks that its address equals the hash of its own code and initial data on each message (`table.md`, *Start check*). So TestGameTable cannot run at the GameTable address. The two builds run at different addresses, and `random()` mixes the account address into its seed. So the two builds never draw the same random cards. A test that compares them sets the cards of TestGameTable through `SetNextCards`.
+- The table checks that its address equals the hash of its own code and deploy data on each message (`table.md`, *Start check*). So TestGameTable cannot run at the GameTable address. The two builds run at different addresses, and `random()` mixes the account address into its seed. So the two builds never draw the same random cards. A test that compares them sets the cards of TestGameTable through `SetNextCards`.
 - TestGameTable is not a production contract. CI computes no version hash for it (`versioning.md`).
 
 ### Proof that GameTable has no test code

@@ -1,0 +1,264 @@
+import type { Page } from '@playwright/test';
+import type { ConsoleMessage, OpenResultMessage } from '@stdg/backend-api';
+import { skippedTurn } from '../src/chain/testnet/fake-events';
+import { TABLE_A, TABLE_B, consoleMessage, stateMessage } from '../src/chain/testnet/fake-messages';
+import { START_TIME, tick } from './support/console';
+import { CLIENT_VERSION, installFakeBackend, openTestnetConsole, seqnoOf } from './support/fake-backend';
+import type { FakeBackend, FakeBackendScript, FakeTableScript } from './support/fake-backend';
+import { openButton, openTable } from './support/lobby';
+import { expectReaction } from './support/reaction';
+import { playerRow } from './support/table';
+import { expect, test } from './support/test';
+
+const KEYS_ITEM = 'stdg.testKeys';
+const START_MS = START_TIME.getTime();
+const WARNING = 'These keys are test keys. They must never hold real money.';
+const MESSAGE_EXPIRY_SECONDS = 60;
+const EXPIRY_GRACE_SECONDS = 10;
+
+/** A console message with table A, and a wallet entry with 10 TON for each hello address. Alice has the seqno 7. */
+const consoleWithSeqno7 = (addresses: readonly string[], openResults: readonly OpenResultMessage[] = []): ConsoleMessage =>
+  consoleMessage({
+    tables: [TABLE_A, TABLE_B],
+    openResults,
+    wallets: addresses.map((address, index) => ({ address, seqno: index === 0 ? 7 : 0, ton: '10000000000', dgs: '0' })),
+  });
+
+const gotoTable = async (page: Page, table: string): Promise<void> => {
+  await page.evaluate((address) => {
+    window.location.hash = `#/table/${address}`;
+  }, table);
+  await expect(playerRow(page, 'Alice')).toBeVisible();
+};
+
+const openTableA = async (
+  page: Page,
+  relay?: FakeBackendScript['relay'],
+  tables: Readonly<Record<string, FakeTableScript>> = {},
+): Promise<FakeBackend> => {
+  const backend = await installFakeBackend(page, {
+    console: (addresses) => [consoleWithSeqno7(addresses)],
+    tables: { [TABLE_A]: { states: [stateMessage()] }, [TABLE_B]: { states: [stateMessage()] }, ...tables },
+    relay,
+  });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+
+  return backend;
+};
+
+const pressRow = async (page: Page, player: string, action: string): Promise<void> => {
+  await playerRow(page, player).getByRole('button', { name: action, exact: true }).click();
+};
+
+/** The addresses of the 5 wallet rows of the lobby page. */
+const walletAddresses = async (page: Page): Promise<readonly string[]> =>
+  page.locator('[data-testid^="wallet-row-"] [title]').evaluateAll((spans) => spans.map((span) => span.getAttribute('title') ?? ''));
+
+test('demo#3 a console message with seqno 7 and a Join then a Leave give 2 signed BOCs with seqnos 7 and 8', async ({ page }) => {
+  const backend = await openTableA(page);
+
+  await pressRow(page, 'Alice', 'Join');
+  await expect.poll(() => backend.relayed.length).toBe(1);
+  await pressRow(page, 'Alice', 'Leave');
+  await expect.poll(() => backend.relayed.length).toBe(2);
+
+  expect(backend.relayed.map(seqnoOf)).toEqual([7, 8]);
+});
+
+test('demo#3 a Join gives one signed BOC to the fake backend and no request to a different address', async ({ page }) => {
+  const backend = await openTableA(page);
+  const posts: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') {
+      posts.push(new URL(request.url()).pathname);
+    }
+  });
+
+  await pressRow(page, 'Alice', 'Join');
+  await expect.poll(() => backend.relayed.length).toBe(1);
+
+  expect(posts).toEqual(['/relay']);
+  expect(backend.relayed).toHaveLength(1);
+});
+
+test('demo#1 the wallet addresses stay the same after a reload, a clear empties localStorage and gives new addresses, and the lobby page shows the warning', async ({
+  page,
+}) => {
+  await installFakeBackend(page, { console: (addresses) => [consoleMessage({ tables: [], wallets: addresses.map((address) => ({ address, seqno: 0, ton: '0', dgs: '0' })) })] });
+  await openTestnetConsole(page);
+  await expect(page.getByText(WARNING)).toBeVisible();
+  const first = await walletAddresses(page);
+
+  await page.reload();
+  await expect(page.getByTestId('status-bar')).toBeVisible();
+  expect(await walletAddresses(page)).toEqual(first);
+  // The keys item at the unload of the clear goes to sessionStorage, which keeps it over the reload.
+  await page.evaluate((item) => {
+    window.addEventListener('beforeunload', () => {
+      sessionStorage.setItem('keysAtUnload', String(localStorage.getItem(item)));
+    });
+  }, KEYS_ITEM);
+  await page.getByRole('button', { name: 'Clear keys' }).click();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('keysAtUnload'))).toBe('null');
+
+  await expect(page.getByText(WARNING)).toBeVisible();
+  await expect.poll(async () => (await walletAddresses(page)).length).toBe(5);
+  const second = await walletAddresses(page);
+  expect(second.filter((address) => first.includes(address))).toEqual([]);
+});
+
+test('demo#1 keys of an older format in localStorage show the unreadable report and the clear, and the clear gives 5 new wallets', async ({ page }) => {
+  await page.addInitScript((item) => {
+    if (sessionStorage.getItem('olderKeysSet') === null) {
+      sessionStorage.setItem('olderKeysSet', 'yes');
+      localStorage.setItem(item, JSON.stringify({ secretKeys: ['00'] }));
+    }
+  }, KEYS_ITEM);
+  await installFakeBackend(page, { console: (addresses) => [consoleMessage({ tables: [], wallets: addresses.map((address) => ({ address, seqno: 0, ton: '0', dgs: '0' })) })] });
+  await openTestnetConsole(page);
+
+  await expect(page.getByTestId('test-keys-unreadable')).toBeVisible();
+  expect(await walletAddresses(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Clear keys' }).click();
+
+  await expect.poll(async () => (await walletAddresses(page)).length).toBe(5);
+  await expect(page.getByTestId('test-keys-unreadable')).toHaveCount(0);
+});
+
+test('demo#1 the export of the keys shows the 5 friendly testnet addresses of the wallets', async ({ page }) => {
+  await installFakeBackend(page, { console: () => [] });
+  await openTestnetConsole(page);
+
+  await page.getByRole('button', { name: 'Export keys' }).click();
+
+  const exported: { readonly wallets: readonly { readonly address: string }[] } = JSON.parse(await page.getByTestId('test-keys-export').inputValue());
+  expect(exported.wallets).toHaveLength(5);
+  exported.wallets.forEach(({ address }) => {
+    expect(address.startsWith('0Q')).toBe(true);
+  });
+});
+
+test('demo#8 a relay refusal shows R1 RelayRefused with the reason, an unreachable relay shows R2 BackendUnreachable, and a backend of a different MAJOR.MINOR shows -1 BackendVersionMismatch with no send', async ({
+  page,
+}) => {
+  const [major = '', minor = ''] = CLIENT_VERSION.split('.');
+  const consoleVersion = `${major}.${minor}`;
+  const backendVersion = `${major}.${Number(minor) + 1}`;
+  const backend = await openTableA(page, { refuse: 'a message goes to an address that is not a contract of this game' }, {
+    [TABLE_B]: { version: `${backendVersion}.0`, states: [stateMessage()] },
+  });
+
+  await pressRow(page, 'Alice', 'Join');
+  await expectReaction(page, 'row-result-Alice', {
+    code: 'R1 RelayRefused',
+    why: 'The relay of the backend refused the message: a message goes to an address that is not a contract of this game.',
+    fix: 'Report it as a defect, with the reason.',
+  });
+  backend.setRelay('unreachable');
+  await pressRow(page, 'Alice', 'Join');
+  await expectReaction(page, 'row-result-Alice', {
+    code: 'R2 BackendUnreachable',
+    why: 'The console could not reach the relay of the backend.',
+    fix: 'Check that the backend runs and that this browser has a network connection. Then act again.',
+  });
+  const relayedBefore = backend.relayed.length;
+  await gotoTable(page, TABLE_B);
+  await pressRow(page, 'Alice', 'Join');
+
+  await expectReaction(page, 'row-result-Alice', {
+    code: '-1 BackendVersionMismatch',
+    why: `The backend has version ${backendVersion}. The console has version ${consoleVersion}. The console sends no action of a player wallet through a backend with a different MAJOR.MINOR.`,
+    fix: `Use a backend of version ${consoleVersion}. Or use a console build of version ${backendVersion}.`,
+  });
+  expect(backend.relayed).toHaveLength(relayedBefore);
+});
+
+test('demo#8 a refused transaction with the relay hash of a Join ends the pending Join with 1203 JoinBelowBlind', async ({ page }) => {
+  const backend = await openTableA(page);
+  await pressRow(page, 'Alice', 'Join');
+  await expect.poll(() => backend.hashes.length).toBe(1);
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
+  const [alice = ''] = backend.addresses();
+
+  backend.sendState(TABLE_A, stateMessage({ refused: [{ sender: alice, exitCode: 1203, hash: backend.hashes[0] ?? '' }] }));
+
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('1203 JoinBelowBlind');
+  await expect(page.getByTestId('row-result-Alice-why')).toContainText('Alice');
+});
+
+test('demo#8 a refused transaction with a different hash leaves the Join pending, and an event with its relay hash ends it with ok', async ({ page }) => {
+  const backend = await openTableA(page);
+  await pressRow(page, 'Alice', 'Join');
+  await expect.poll(() => backend.hashes.length).toBe(1);
+  const [alice = ''] = backend.addresses();
+
+  // The blind of 2 DGS shows when the page has the state message.
+  backend.sendState(
+    TABLE_A,
+    stateMessage({
+      config: { blind: '2000000000', turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6 },
+      refused: [{ sender: alice, exitCode: 1203, hash: 'ff' }],
+    }),
+  );
+  await expect(page.getByTestId('pot-blind')).toHaveText('2.00');
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
+
+  backend.sendState(TABLE_A, stateMessage({ events: [{ ...skippedTurn(10, alice), hash: backend.hashes[0] ?? '' }] }));
+
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
+});
+
+test('demo#8 a testnet Deposit above the wallet balance shows 47 BalanceError from a refused transaction with its relay hash, and no R3 follows', async ({
+  page,
+}) => {
+  const backend = await openTableA(page);
+  await page.getByTestId('wallet-balance-Alice').click();
+  const popover = page.getByRole('dialog');
+  await popover.getByRole('textbox').fill('250');
+  await popover.getByRole('button', { name: 'Deposit', exact: true }).click();
+  await expect.poll(() => backend.hashes.length).toBe(1);
+  const [alice = ''] = backend.addresses();
+
+  // The jetton wallet of Alice refuses the Deposit before the table gets a message.
+  backend.sendState(TABLE_A, stateMessage({ refused: [{ sender: alice, exitCode: 47, hash: backend.hashes[0] ?? '' }] }));
+  await expectReaction(popover, 'popover-result', {
+    code: '47 BalanceError',
+    why: 'The wallet of Alice holds 0.00 DGS. The Deposit asks for 250.00 DGS.',
+    fix: 'Deposit 0.00 DGS or less. Or press "+100 DGS" for Alice on the lobby page.',
+  });
+  // 10 s after the expiry time of the message, the reaction stays.
+  await tick(page, MESSAGE_EXPIRY_SECONDS + EXPIRY_GRACE_SECONDS);
+
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('47 BalanceError');
+});
+
+test('demo#8 a TableDeployBounced with a null exit code shows TableDeployBounced with no code in the result line and the open log', async ({ page }) => {
+  const backend = await installFakeBackend(page, { console: (addresses) => [consoleWithSeqno7(addresses)] });
+  await openTestnetConsole(page);
+  await expect(openButton(page)).toBeEnabled();
+
+  await openTable(page);
+  // The paused clock gives the open the query id of the start time in ms.
+  const queryId = String(START_MS);
+  await expect.poll(() => backend.relayed.length).toBe(1);
+  // The relay request reaches the fake backend before the console waits for the result of the open.
+  // Each console message of the backend holds the open results, so the fake backend sends one at each
+  // poll until the console shows the result.
+  const bounced = consoleWithSeqno7(backend.addresses(), [{ kind: 'bounced', queryId, exitCode: null }]);
+  await expect
+    .poll(async () => {
+      backend.sendConsole(bounced);
+
+      return page.getByTestId('open-result').textContent();
+    })
+    .toBe('TableDeployBounced');
+
+  await expectReaction(page, 'open-result', {
+    code: 'TableDeployBounced',
+    why: 'The deploy of the table bounced. The backend could not read the exit code of the failed table transaction.',
+    fix: 'Open a new table.',
+  });
+  await expect(page.getByTestId('open-log').locator(`[data-query-id="${queryId}"]`)).toContainText('TableDeployBounced');
+  await expect(page.getByTestId('open-log').locator(`[data-query-id="${queryId}"]`)).not.toContainText('null');
+});

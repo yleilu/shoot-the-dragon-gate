@@ -1,4 +1,4 @@
-import { MIN_TON_TIMEOUT, TIMEOUT_RESERVE } from '@stdg/contracts-ts';
+import { minTon, timeoutReserve } from '@stdg/contracts-ts';
 import type { LastTimeout } from '../types';
 import type { FillerGuard } from './next-cards';
 import type { SimulatedWorld } from './start';
@@ -41,7 +41,7 @@ export const createMaintainer = (context: MaintainerContext): Maintainer => {
     if (playerOnTurn === null || BigInt(blockchain.now ?? 0) < turnDeadline) {
       return;
     }
-    if ((await balance()) < TIMEOUT_RESERVE) {
+    if ((await balance()) < timeoutReserve(world.feePrices())) {
       return;
     }
     const previous = lastTimeouts.get(table);
@@ -54,7 +54,7 @@ export const createMaintainer = (context: MaintainerContext): Maintainer => {
         to: contract.address,
         op: 'Timeout',
         roundId,
-        send: () => contract.sendTimeout(maintainer.getSender(), MIN_TON_TIMEOUT, { roundId }),
+        send: () => contract.sendTimeout(maintainer.getSender(), minTon('Timeout', world.feePrices()), { roundId }),
       }),
     );
     if (result.ok) {

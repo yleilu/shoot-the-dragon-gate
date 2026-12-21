@@ -18,6 +18,19 @@ describe('refusedReaction', () => {
     });
   });
 
+  test('versioning#3 a backend of a different MAJOR.MINOR shows its own lines with the backend version', () => {
+    const reaction = refusedReaction('-1', 'BackendVersionMismatch', { backendVersion: '0.2', consoleVersion: '0.1' });
+
+    expect(reaction).toEqual({
+      kind: 'refused',
+      head: '-1 BackendVersionMismatch',
+      why: 'Why: The backend has version 0.2. The console has version 0.1. The console sends no action of a player wallet through a backend with a different MAJOR.MINOR.',
+      fix: 'Fix: Use a backend of version 0.1. Or use a console build of version 0.2.',
+    });
+    // Positive side: the table mismatch keeps the text of the table.
+    expect(refusedReaction('-1', 'VersionMismatch', { tableVersion: '0.2', consoleVersion: '0.1' }).why).toContain('The table has version 0.2.');
+  });
+
   test('demo#8 a code that no action of the console causes shows the fallback lines', () => {
     expect(refusedReaction('1304', 'WrongRoundId', {})).toEqual({
       kind: 'refused',
@@ -31,7 +44,7 @@ describe('refusedReaction', () => {
     expect(refusedReaction('1201', 'NotSeated', {}).why).toBe('Why: <player> has no seat at this table.');
   });
 
-  test('demo#8 the table holds 27 codes: -1, 19 contract codes and C1 to C7', () => {
+  test('demo#8 the table holds 28 codes: -1, 19 contract codes and C1 to C8', () => {
     expect(ERROR_TEXTS.map(({ code }) => code)).toEqual([
       '-1',
       '47',
@@ -60,6 +73,7 @@ describe('refusedReaction', () => {
       'C5',
       'C6',
       'C7',
+      'C8',
     ]);
   });
 });

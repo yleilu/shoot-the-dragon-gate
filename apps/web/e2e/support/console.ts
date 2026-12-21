@@ -13,6 +13,8 @@ export interface OpenConsoleOptions {
   readonly playerTon?: { readonly player: string; readonly ton: string };
   /** The version of the test table, for example `0.2.0`. */
   readonly testTableVersion?: string;
+  /** False opens the console with a test table that is not ready (`testTableReady=0`). */
+  readonly testTableReady?: boolean;
 }
 
 /**
@@ -20,7 +22,7 @@ export interface OpenConsoleOptions {
  * The fake time never moves by itself, only through `tick`.
  */
 export const openConsole = async (page: Page, options: OpenConsoleOptions = {}): Promise<void> => {
-  const { maintainerTon, playerTon, testTableVersion } = options;
+  const { maintainerTon, playerTon, testTableVersion, testTableReady } = options;
   const search = new URLSearchParams();
   if (maintainerTon !== undefined) {
     search.set('maintainerTon', maintainerTon);
@@ -30,6 +32,9 @@ export const openConsole = async (page: Page, options: OpenConsoleOptions = {}):
   }
   if (testTableVersion !== undefined) {
     search.set('testTableVersion', testTableVersion);
+  }
+  if (testTableReady === false) {
+    search.set('testTableReady', '0');
   }
   const query = search.toString();
   const path = query === '' ? '/' : `/?${query}`;

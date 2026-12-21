@@ -2,10 +2,11 @@ import { OpenLog } from '@/components/OpenLog';
 import { OpenTableForm } from '@/components/OpenTableForm';
 import { PlayerWallets } from '@/components/PlayerWallets';
 import { TablesList } from '@/components/TablesList';
+import { TestKeysPanel } from '@/components/TestKeysPanel';
 
 /**
  * The lobby page (demo.md *Page layout*): the tables with the open log, the open form, and the
- * player wallets. The app frame adds the status bar.
+ * player wallets with the test keys of testnet mode. The app frame adds the status bar.
  */
 export const LobbyPage = (): React.JSX.Element => (
   <>
@@ -17,5 +18,6 @@ export const LobbyPage = (): React.JSX.Element => (
       <OpenTableForm />
     </div>
     <PlayerWallets />
+    <TestKeysPanel />
   </>
 );

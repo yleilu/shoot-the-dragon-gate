@@ -1,6 +1,4 @@
 // Storage structs of the table. Shared by GameTable and TestGameTable.
-import "shoe"
-
 struct Shoe {
     cardsLeft: uint16
     counts: uint208 // 52 counts of 4 bits. Count i is the number of cards of value i in the shoe.
@@ -14,7 +12,6 @@ struct InFlightWithdraw {
 
 struct Ledger {
     tableWallet: address?         // null until the jetton master replies
-    initPayer: address?           // the payer of the last accepted InitTable, null before the first
     balances: map<address, coins> // holds only balances above 0
     pot: coins
     acceptedTotal: coins          // sum of all accepted deposits
@@ -52,7 +49,7 @@ struct Version {
     patch: uint16
 }
 
-// The fields that the lobby sets. They sit in their own cell, so TableConfig fits in 1023 bits.
+// The lobby and the table index of a table. The deploy data holds it, and it never changes.
 struct TableOrigin {
     lobby: address     // the lobby that opened the table
     tableIndex: uint64 // the table index that the lobby gave to the table
@@ -60,7 +57,6 @@ struct TableOrigin {
 
 struct TableConfig {
     version: Version
-    origin: Cell<TableOrigin>
     jettonMaster: address
     maintainer: address
     blind: coins
@@ -70,48 +66,54 @@ struct TableConfig {
     maxSeats: uint8
 }
 
-// The root cell. Each part is a reference, so a reader loads only the part that it needs.
+// The root cell: the origin and up to three references. So a reader loads only the part that it
+// needs.
 struct TableStorage {
-    config: Cell<TableConfig>
+    origin: TableOrigin        // set at the deploy. It never changes.
+    config: Cell<TableConfig>? // null until the table accepts InitTable
     ledger: Cell<Ledger>
     game: Cell<GameState>
 }
 
 // The loaded parts of the root cell.
 struct TableState {
-    config: TableConfig
+    origin: TableOrigin
+    config: TableConfig? // null until the table accepts InitTable
     ledger: Ledger
     game: GameState
 }
 
-// Reads the first three references of the root cell only. A root cell with more references
-// (TestGameTable) also loads.
+// Reads the origin and the first references of the root cell only. A root cell with more
+// references (TestGameTable) also loads. The config loads only when the root holds one.
 fun TableState.fromRoot(root: cell): TableState {
     val storage = lazy TableStorage.fromCell(root, { assertEndAfterReading: false });
+    val config = storage.config;
     return {
-        config: storage.config.load(),
+        origin: storage.origin,
+        config: config == null ? null : config.load(),
         ledger: storage.ledger.load(),
         game: storage.game.load(),
     };
 }
 
 fun TableStorage.fromState(state: TableState): TableStorage {
+    val config = state.config;
     return {
-        config: state.config.toCell(),
+        origin: state.origin,
+        config: config == null ? null : config.toCell(),
         ledger: state.ledger.toCell(),
         game: state.game.toCell(),
     };
 }
 
-// The initial state of contracts/table.md, Storage layout: an empty ledger and a new game state.
-// Valid for a deck count of 1 to 15 (Shoe.full). The start check runs item 1 before item 7 builds
-// this state.
-fun TableState.initial(config: TableConfig): TableState {
+// The initial state of contracts/table.md, Storage layout: the origin, no config, an empty ledger
+// and the deploy game state with an empty shoe. It does not depend on the config.
+fun TableState.initial(origin: TableOrigin): TableState {
     return {
-        config: config,
+        origin: origin,
+        config: null,
         ledger: {
             tableWallet: null,
-            initPayer: null,
             balances: createEmptyMap<address, coins>(),
             pot: 0,
             acceptedTotal: 0,
@@ -125,7 +127,7 @@ fun TableState.initial(config: TableConfig): TableState {
             cursor: 0,
             roundId: 0,
             turn: null,
-            shoe: Shoe.full(config.deckCount),
+            shoe: { cardsLeft: 0, counts: 0 },
         },
     };
 }

@@ -40,3 +40,12 @@ test('demo#4 the chain time control "+10 s" adds 10 s to the time offset', async
 
   await expect(page.getByTestId('time-offset')).toHaveText('10');
 });
+
+test('demo#4 the chain time control "+1 d" adds 86400 s to the time offset', async ({ page }) => {
+  await openTestTable(page);
+  await expect(page.getByTestId('time-offset')).toHaveText('0');
+
+  await page.getByTestId('test-controls').getByRole('button', { name: '+1 d', exact: true }).click();
+
+  await expect(page.getByTestId('time-offset')).toHaveText('86400');
+});

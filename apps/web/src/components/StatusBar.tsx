@@ -53,6 +53,7 @@ const TIMEOUT_DUE_WIDTH = 'Timeout due at 00:00:00'.length;
 const LAST_TIMEOUT_WIDTH = 'confirmed · round 9999'.length;
 const TON_WIDTH = '9999.999'.length;
 const COUNT_WIDTH = 3;
+const EXIT_CODE_WIDTH = 5;
 
 const TimeoutStatus = ({ table }: { readonly table: TableView }): React.JSX.Element => {
   const { turn, lastTimeout } = table;
@@ -79,7 +80,8 @@ const TimeoutStatus = ({ table }: { readonly table: TableView }): React.JSX.Elem
 
 /**
  * The status bar at the bottom of each page: the chain time, the maintainer status with its
- * faucet, and on a table page the two Timeout values (demo.md *Timeout status*). The bar is one
+ * faucet, and on a table page the two Timeout values (demo.md *Timeout status*) and the state
+ * Timeout failing of the table (demo.md *Maintainer status*). The bar is one
  * line high (demo.md *Status bar*): its height is `--status-bar-height`, and no item wraps.
  */
 export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
@@ -88,6 +90,10 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
   const [faucetResult, setFaucetResult] = useState<ActionResult | null>(null);
   const tableView = table === null ? undefined : tables.find(({ address }) => address === table);
   const { address, ton, timeoutsSent, state } = maintainer;
+  // On a table page, the state Timeout failing of the table takes the place of each other state (demo.md *Maintainer status*).
+  const failing = tableView === undefined ? null : tableView.timeoutFailing;
+  // The states ok and connecting are neutral. Each other state shows the mark ⚠.
+  const warning = failing !== null || (state !== 'ok' && state !== 'connecting');
 
   return (
     <footer
@@ -111,9 +117,16 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
       <span className="shrink-0 font-mono">
         <Bounded testId="maintainer-ton" width={TON_WIDTH} text={formatTon(ton, 3)} className="text-right" /> TON
       </span>
-      <Badge className={`${CHIP} shrink-0 ${state === 'ok' ? '' : 'text-foreground'}`}>
-        {state === 'ok' ? null : <span aria-hidden="true">⚠</span>}
-        <span data-testid="maintainer-state">{state}</span>
+      <Badge className={`${CHIP} shrink-0 ${warning ? 'text-foreground' : ''}`}>
+        {warning ? <span aria-hidden="true">⚠</span> : null}
+        {failing === null ? (
+          <span data-testid="maintainer-state">{state}</span>
+        ) : (
+          <>
+            <span data-testid="maintainer-state">Timeout failing</span>
+            <Bounded testId="maintainer-exit-code" width={EXIT_CODE_WIDTH} text={String(failing.exitCode)} />
+          </>
+        )}
       </Badge>
       <span className="shrink-0 text-xs text-muted-foreground">
         <Bounded testId="maintainer-sent" width={COUNT_WIDTH} text={String(timeoutsSent)} className="text-right" /> Timeouts

@@ -31,9 +31,10 @@ This spec sets how the contracts, the backend and the web client carry a version
 
 - **Component:** the contracts, the backend or the web client. The contracts are one component.
 - **Contract interface:** the messages, the getters and the events of a production contract (GameLobby and GameTable). The ABI that the Acton build writes for a contract describes its contract interface.
-- **Backend API:** each request and each message that the backend accepts from the web client or sends to it.
+- **Backend API:** each request and each message that the backend accepts from the web client or sends to it. This includes the requests to the relay, the state messages and the console messages (`architecture.md`).
 - **Release:** one set of builds and deploys that carries one version. A git tag marks each release.
-- **Out of date:** a table whose contract MAJOR.MINOR is not equal to the MAJOR.MINOR of the backend.
+- **Not ready:** a table whose `get_version()` returns 0.0.0. The table holds no config yet (`contracts/table.md`, *Getters*). The backend and the web client never report a version mismatch for a table that is not ready.
+- **Out of date:** a table whose contract MAJOR.MINOR is not equal to the MAJOR.MINOR of the backend. A table that is not ready is never out of date.
 - **Upkeep interface:** the part of the contract interface of GameTable that the backend uses to send a Timeout and to find an out-of-date table: the Timeout message, the upkeep getter, the upkeep event and the version getter `get_version`. The upkeep getter and the upkeep event give the player on turn, the turn deadline and the round id. The version getter gives MAJOR, MINOR and PATCH. `contracts/table.md` sets their names and fields.
 
 ### Scope
@@ -68,7 +69,7 @@ Serves intents 1 and 2.
 Serves intent 3.
 
 1. The deploy of GameLobby sets the version in the data of the lobby. The deploy script reads the version from `version.json`.
-2. When GameLobby deploys a GameTable, it writes its own version into the data of the new table.
+2. When GameLobby deploys a GameTable, it writes its own version into the config of the `InitTable` of the new table (`contracts/table.md`, *Init*).
 3. GameLobby and GameTable each have a getter `get_version` that returns MAJOR, MINOR and PATCH as three integers. The getter of GameTable is part of the upkeep interface, so its layout never changes (see *Timeout across versions*).
 
 So a table always carries the version of the lobby that deployed it. A client reads the version of each table through its getter.
@@ -88,8 +89,9 @@ Serves intent 3.
 Serves intent 3.
 
 1. Before the backend serves a table, it reads the version of the table through the getter.
-2. When the contract MAJOR.MINOR equals the MAJOR.MINOR of the backend, the backend serves the table.
-3. Else the table is out of date. The backend reports the table as out of date to each browser of the table. For an out-of-date table, the backend sends each Timeout (see *Timeout across versions*) and stops each other service. It sends no table state to a browser, only the out-of-date report.
+2. When the version is 0.0.0, the table is not ready. The backend reports the table as not ready to the browser. It reports no out-of-date state and sends no table state. It keeps no table object for the table. A table with no config has no turn, so it needs no Timeout.
+3. Else, when the contract MAJOR.MINOR equals the MAJOR.MINOR of the backend, the backend serves the table.
+4. Else the table is out of date. The backend reports the table as out of date to each browser of the table. For an out-of-date table, the backend sends each Timeout (see *Timeout across versions*) and stops each other service. It sends no table state to a browser, only the out-of-date report.
 
 ### Timeout across versions
 
@@ -104,9 +106,19 @@ Serves intent 3 and principle 9.
 
 Serves intent 3.
 
-1. The web client reads the version of the backend from the first message of the WebSocket.
+1. The web client reads the version of the backend from the first message of each WebSocket: the WebSocket of each table and the console channel.
 2. The web client reads the version of the table through the getter.
-3. When a MAJOR.MINOR value is not equal to the MAJOR.MINOR of the web client, the web client reports the mismatch to the player. It sends no message for the player to that table.
+3. When the version of the table is 0.0.0, the table is not ready. The web client reports the table as not ready. It reports no mismatch and no out-of-date state, and it sends no message for the player to that table (`demo.md`, *Table not ready*).
+4. Else, when a MAJOR.MINOR value is not equal to the MAJOR.MINOR of the web client, the web client reports the mismatch to the player. It sends no message for the player to that table.
+
+### Backend API schema
+
+Serves intents 2 and 4.
+
+- The file `packages/backend-api/schema.json` holds the backend API schema. It is a JSON Schema of draft 2020-12.
+- The schema describes each request and each message of the backend API: the relay messages, the state messages and the console messages.
+- The hash of the backend API schema is the SHA-256 of the canonical JSON of the schema, in lower-case hex. The canonical JSON is the JSON text with the keys of each object in sorted order and no white space. So a change of only the white space or of the key order does not change the hash.
+- The TypeScript types of the backend API, in the backend and in the web client, follow the schema. A build step generates them from the schema, or a test checks them against the schema.
 
 ### CI check
 
@@ -117,7 +129,7 @@ Serves intents 2, 3 and 4.
 - CI computes one hash of the layout of the upkeep interface, from the ABI of GameTable. The hash covers the Timeout message, the upkeep getter, the upkeep event and the version getter.
 - `version.json` stores each hash together with the version.
 
-The file `version.json` is at the root of the repo. It has two fields. The field `version` holds MAJOR.MINOR.PATCH. The field `hashes` holds one hash for each of the keys `GameLobby`, `GameTable` and `upkeep`. The key `upkeep` is the hash of the layout of the upkeep interface.
+The file `version.json` is at the root of the repo. It has two fields. The field `version` holds MAJOR.MINOR.PATCH. The field `hashes` holds one hash for each of the keys `GameLobby`, `GameTable`, `upkeep` and `backend`. The key `upkeep` is the hash of the layout of the upkeep interface. The key `backend` is the hash of the backend API schema.
 
 The ABI of GameTable holds each part of the upkeep layout. The ABI lists the emitted events, and it gives the return type of each getter as a type index. So CI builds the layout from the ABI of GameTable alone. The layout holds these parts:
 
@@ -178,8 +190,5 @@ TestGameTable is not a production contract. CI computes no hash for it.
 - [ ] A CI test on a release tag checks that the PATCH of the new tag is 0 when its MAJOR or its MINOR is greater than in the previous tag. (intent 2)
 - [ ] A test deploys GameTable through GameLobby. The getter of the table returns the version of the lobby. (intent 3)
 - [ ] A backend test gives the table object a table whose MINOR is lower than the MINOR of the backend. The backend reports the table as out of date and sends no table state to a browser. After the turn deadline, the backend sends a Timeout to that table. (intent 3)
+- [ ] A web client test gives the web client a table whose `get_version()` returns 0.0.0. The lobby list entry and the table page of that table show the table state "not ready". The page shows no `-1 VersionMismatch` and no out-of-date report. Join, Leave, Shoot, Pass, Deposit and Withdraw of that table are disabled, and each hint shows "The table is not ready yet." The chain connection records no message. (intent 3)
 - [ ] A web client test gives the web client a backend version with a different MINOR. The web client reports the mismatch and sends no message to the table. (intent 3)
-
-## Open questions
-
-- What is the file of the backend API schema, and which format does it use?

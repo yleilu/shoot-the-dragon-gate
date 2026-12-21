@@ -1,15 +1,19 @@
-import { useAtom, useAtomValue } from 'jotai';
-import { useEffect, useState } from 'react';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { useEffect } from 'react';
+import { isReady } from '@/chain/ready';
 import type { PlayerResult, PlayerView, SeatView, TableView } from '@/chain/types';
 import { OnTurnCard } from '@/components/OnTurnCard';
-import { PlayerRow } from '@/components/PlayerRow';
+import { PlayerRow, rowPendingKey } from '@/components/PlayerRow';
 import type { RowReaction } from '@/components/PlayerRow';
+import { ReactionLines } from '@/components/ReactionLines';
 import { RoundArea } from '@/components/RoundArea';
 import { TestControls } from '@/components/TestControls';
 import { lagLine, pendingNotice, waitLabel } from '@/game/card-wait';
+import { ERROR_TEXTS, FALLBACK_TEXT, fillSlots, refusedReaction } from '@/game/error-texts';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { TableActionInput } from '@/game/reactions';
-import { ackAtom, chainAtom, snapshotAtom } from '@/state/atoms';
+import { ackAtom, actionReactionsAtom, chainAtom, pendingKey, pressAtom, pressResultAtom, snapshotAtom, trackPendingAtom } from '@/state/atoms';
+import { CLIENT_VERSION, majorMinor } from '@/version';
 
 interface SeatedPlayer {
   readonly seat: SeatView;
@@ -23,6 +27,16 @@ const seatedPlayers = (table: TableView, players: readonly PlayerView[]): readon
     return player === undefined ? [] : [{ seat, player }];
   });
 
+// WIP not final: docs/specs/demo.md Version mismatch, tracked in M5+ — the page of an out-of-date table shows the mismatch, not the table state
+const VERSION_MISMATCH_WHY = (ERROR_TEXTS.find(({ code }) => code === '-1') ?? FALLBACK_TEXT).why;
+// The why line of -1 VersionMismatch for a table version, with the MAJOR.MINOR of the table and of the console.
+const mismatchText = (tableVersion: string): string =>
+  fillSlots(VERSION_MISMATCH_WHY, { tableVersion: majorMinor(tableVersion), consoleVersion: majorMinor(CLIENT_VERSION) });
+// WIP end: docs/specs/demo.md Version mismatch
+
+// demo.md *Reactions*, **Table read failure**: the reaction of a table WebSocket that the backend closed with 4001.
+const READ_FAILED_REACTION = refusedReaction('R4', 'TableReadFailed', {});
+
 // The seq of the newest history entry, or 0 before the first entry.
 const newestSeq = ({ history }: TableView): number => history[0]?.seq ?? 0;
 
@@ -33,11 +47,16 @@ const newestSeq = ({ history }: TableView): number => history[0]?.seq ?? 0;
 export const TablePage = ({ table: address }: { readonly table: string }): React.JSX.Element => {
   const snapshot = useAtomValue(snapshotAtom);
   const chain = useAtomValue(chainAtom);
-  const [reactions, setReactions] = useState<ReadonlyMap<string, RowReaction>>(new Map());
+  const reactions = useAtomValue(actionReactionsAtom);
+  const press = useSetAtom(pressAtom);
+  const pressResult = useSetAtom(pressResultAtom);
   const [acks, setAcks] = useAtom(ackAtom);
+  const trackPending = useSetAtom(trackPendingAtom);
   const table = snapshot.tables.find((view) => view.address === address);
   const acked = acks.get(address);
-  const newest = table === undefined ? undefined : newestSeq(table);
+  // In testnet mode, the first state message of a table gives its config and its recent events
+  // together. So the first view waits for a ready table before it marks the entries as seen.
+  const newest = table === undefined || !isReady(table) ? undefined : newestSeq(table);
   const acknowledge = (seq: number): void => setAcks((previous) => new Map([...previous, [address, seq]]));
 
   // On the first view of a table, the waiting screens of the entries before it do not show.
@@ -54,35 +73,32 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   const lag = acked === undefined ? null : lagLine(table.history, acked, table.roundId);
   const seated = seatedPlayers(table, snapshot.players);
   const bench = snapshot.players.filter(({ name }) => !table.seats.some((seat) => seat.player === name));
-  const record = (reaction: RowReaction): void =>
-    setReactions((previous) => new Map([...previous, [reaction.input.player, reaction]]));
-  // The values of a reaction come from the snapshot after the result (demo.md *Reactions*).
+  const rowKey = (player: string): string => pendingKey('row', address, player);
+  const record = ({ input, reaction }: RowReaction): void => {
+    press(rowKey(input.player), input, reaction);
+  };
+  // The values of a reaction come from the snapshot after the result (demo.md *Reactions*). The
+  // control of the action is pending until the final result (**Pending actions**).
   const onAction = (input: TableActionInput, run: () => Promise<PlayerResult>): void => {
-    record({ input, reaction: sendingReaction() });
-    run().then(
-      (result) => record({ input, reaction: tableActionReaction(result, input, chain.snapshot(), address) }),
+    const pressed = press(rowKey(input.player), input, sendingReaction());
+    const result = run().then((accepted) => chain.settle(address, accepted));
+    trackPending(rowPendingKey(address, input), result);
+    result.then(
+      (settled) => pressResult(rowKey(input.player), pressed, tableActionReaction(settled, input, chain.snapshot(), address)),
       (error: unknown) => {
         console.error('The row action of %s failed: %o', input.player, error);
       },
     );
   };
-  const rowOf = (player: PlayerView, seat: SeatView | null): React.JSX.Element => (
-    <PlayerRow
-      key={player.name}
-      player={player}
-      table={table}
-      seat={seat}
-      reaction={reactions.get(player.name) ?? null}
-      onAction={onAction}
-      onRefuse={record}
-    />
-  );
-
-  return (
-    <>
-      <TestControls table={table} />
+  const ready = isReady(table) ? table : null;
+  const stateArea =
+    ready === null ? (
+      <p data-testid="table-state" className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
+        not ready
+      </p>
+    ) : (
       <div className="flex flex-wrap items-stretch gap-5">
-        <RoundArea table={table} snapshot={snapshot} waitLabel={waitLabel(notice)} />
+        <RoundArea table={ready} snapshot={snapshot} waitLabel={waitLabel(notice)} />
         <OnTurnCard
           table={table}
           snapshot={snapshot}
@@ -92,12 +108,45 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
           onSkipToNow={() => acknowledge(newestSeq(table))}
         />
       </div>
+    );
+  // WIP not final: docs/specs/demo.md Version mismatch, tracked in M5+ — the page of an out-of-date table shows the mismatch, not the table state
+  const mismatch =
+    table.outOfDateVersion === null ? null : (
+      <p data-testid="table-mismatch" className="rounded-lg border border-dashed px-4 py-3 text-sm text-foreground">
+        <span aria-hidden="true">⚠ </span>
+        {mismatchText(table.outOfDateVersion)}
+      </p>
+    );
+  const tableArea = mismatch !== null ? mismatch : stateArea;
+  // WIP end: docs/specs/demo.md Version mismatch
+  const readFailed = table.readFailed ? (
+    <ReactionLines reaction={READ_FAILED_REACTION} testId="table-read-failed" className="rounded-lg border border-dashed px-4 py-3" />
+  ) : null;
+  const rowOf = (player: PlayerView, seat: SeatView | null): React.JSX.Element => (
+    <PlayerRow
+      key={player.name}
+      player={player}
+      table={table}
+      seat={seat}
+      reaction={reactions.get(rowKey(player.name)) ?? null}
+      onAction={onAction}
+      onRefuse={record}
+    />
+  );
+
+  return (
+    <>
+      <TestControls table={table} />
+      {readFailed}
+      {tableArea}
       <section aria-labelledby="seated-heading" className="flex flex-col gap-2">
         <h2 id="seated-heading" className="text-base font-semibold">
           Seated players{' '}
-          <span className="text-[13px] font-normal text-muted-foreground">
-            {table.seats.length} of {table.config.maxSeats} seats · min {table.config.minPlayers}
-          </span>
+          {ready === null ? null : (
+            <span className="text-[13px] font-normal text-muted-foreground">
+              {ready.seats.length} of {ready.config.maxSeats} seats · min {ready.config.minPlayers}
+            </span>
+          )}
         </h2>
         {seated.map(({ seat, player }) => rowOf(player, seat))}
         <h2 className="mt-4 text-base font-semibold">Bench players</h2>

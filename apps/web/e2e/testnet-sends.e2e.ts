@@ -1,15 +1,15 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { ConsoleMessage, OpenResultMessage } from '@stdg/backend-api';
 import { skippedTurn } from '../src/chain/testnet/fake-events';
 import { TABLE_A, TABLE_B, consoleMessage, stateMessage, tableState } from '../src/chain/testnet/fake-messages';
-import { START_TIME, tick } from './support/console';
+import { START_TIME, openConsole, tick } from './support/console';
 import { clickScreensUntil } from './support/flow';
 import { CLIENT_VERSION, installFakeBackend, openTestnetConsole, seqnoOf } from './support/fake-backend';
 import type { FakeBackend, FakeBackendScript, FakeTableScript } from './support/fake-backend';
 import { openButton, openTable } from './support/lobby';
 import { formatClock } from '../src/game/format';
 import { expectHint, expectReaction } from './support/reaction';
-import { playerRow } from './support/table';
+import { openTestTable, playerRow, seatTwo } from './support/table';
 import { expect, test } from './support/test';
 
 const KEYS_ITEM = 'stdg.testKeys';
@@ -250,7 +250,7 @@ test('demo#8 a testnet Deposit above the wallet balance shows 47 BalanceError fr
   await expectReaction(popover, 'popover-result', {
     code: '47 BalanceError',
     why: 'The wallet of Alice holds 0.00 DGS. The Deposit asks for 250.00 DGS.',
-    fix: 'Deposit 0.00 DGS or less. Or press "+100 DGS" for Alice on the lobby page.',
+    fix: 'Deposit 0.00 DGS or less.',
   });
   // 10 s after the expiry time of the message, the reaction stays.
   await tick(page, MESSAGE_EXPIRY_SECONDS + EXPIRY_GRACE_SECONDS);
@@ -419,4 +419,74 @@ test('demo#8 an open with no lobby transaction: the open button waits 69 s, and 
     fix: 'Act again. When this repeats, check that the backend runs.',
   });
   await expect(openButton(page)).toBeEnabled();
+});
+
+const SHORT_TURN_HINT = '5 s is too short in testnet mode. A waiting screen on the on-turn card can leave the next player too little time to act.';
+const TIME_HINT = 'A message reaches the chain some seconds after the press. A Shoot or a Pass close to the turn deadline can get 1302 TurnExpired.';
+
+/** The holder of the hint around the control `control`. */
+const holderOf = (control: Locator): Locator => control.locator('xpath=ancestor::*[@data-hint][1]');
+
+test('demo#12 5 s turn time hint: in testnet mode the choice 5 s has the hint and the choice 15 s has none', async ({ page }) => {
+  await installFakeBackend(page, { console: (addresses) => [consoleWithSeqno7(addresses)] });
+  await openTestnetConsole(page);
+  const choice = (seconds: number): Locator => page.getByTestId('open-form').getByRole('button', { name: `${seconds} s`, exact: true });
+
+  await holderOf(choice(5)).hover();
+
+  await expect(page.getByRole('tooltip')).toHaveText(SHORT_TURN_HINT);
+  await expect(holderOf(choice(15))).toHaveAttribute('data-hint', '');
+  // The hint does not disable the choice: a press selects 5 s.
+  await choice(5).click();
+  await expect(choice(5)).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('demo#12 5 s turn time hint: in simulated mode the choice 5 s has no hint', async ({ page }) => {
+  await openConsole(page);
+  const holder = holderOf(page.getByTestId('open-form').getByRole('button', { name: '5 s', exact: true }));
+
+  await holder.hover();
+
+  await expect(holder).toHaveAttribute('data-hint', '');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+});
+
+test('demo#12 time readout hint: in testnet mode the time readout of the on-turn card has the hint', async ({ page }) => {
+  const backend = await openTableA(page);
+  const [alice = '', bob = ''] = backend.addresses();
+  backend.sendState(
+    TABLE_A,
+    stateMessage({
+      table: tableState({
+        seats: [
+          { seatKey: 1, player: alice, paid: true, pendingSkip: false, timeoutCount: 0 },
+          { seatKey: 2, player: bob, paid: true, pendingSkip: false, timeoutCount: 0 },
+        ],
+        balances: [
+          { player: alice, balance: '50000000000' },
+          { player: bob, balance: '50000000000' },
+        ],
+        pot: '2000000000',
+        roundId: '5',
+        turn: { seatKey: 1, player: alice, gate1: 2, gate2: 30, deadline: START_MS + 30_000 },
+      }),
+    }),
+  );
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+
+  await holderOf(page.getByTestId('readout-deadline')).hover();
+
+  await expect(page.getByRole('tooltip')).toHaveText(TIME_HINT);
+});
+
+test('demo#12 time readout hint: in simulated mode the time readout of the on-turn card has no hint', async ({ page }) => {
+  await openTestTable(page);
+  await seatTwo(page, { first: 'Bob', second: 'Alice', queue: [2, 8] });
+  const holder = holderOf(page.getByTestId('readout-deadline'));
+
+  await holder.hover();
+
+  await expect(page.getByTestId('readout-deadline')).toBeVisible();
+  await expect(holder).toHaveAttribute('data-hint', '');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
 });

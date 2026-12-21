@@ -39,7 +39,7 @@ const mismatchText = (tableVersion: string): string =>
 // WIP end: docs/specs/demo.md Version mismatch
 
 // demo.md *Reactions*, **Table read failure**: the reaction of a table WebSocket that the backend closed with 4001.
-const READ_FAILED_REACTION = refusedReaction('R4', 'TableReadFailed', {});
+const READ_FAILED_REACTION = refusedReaction('R4', 'TableReadFailed', {}, 'testnet');
 
 // The lines of R4 TableReadFailed, or nothing while the last read of the table did not fail.
 const readFailedLines = ({ readFailed }: TableView): React.JSX.Element | null =>

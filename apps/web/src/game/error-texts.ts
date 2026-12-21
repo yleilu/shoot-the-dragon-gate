@@ -1,3 +1,5 @@
+import type { Mode } from '../chain/types';
+
 /** The why text and the fix text of one code (demo.md *Error texts*). `<slot>` marks a value slot. */
 export interface ErrorText {
   readonly code: string;
@@ -209,8 +211,11 @@ export const TESTNET_ERROR_TEXTS: readonly ErrorText[] = [
   },
 ];
 
-/** The fix text of `C5 WalletTonLow` in testnet mode, which has no faucet (demo.md *Error texts*). */
-export const TESTNET_C5_FIX = 'Send TON to <address>';
+/** The fix text of each code in testnet mode, which has no faucet (demo.md *Error texts*). */
+export const TESTNET_FIXES: Readonly<Record<string, string>> = {
+  '47': 'Deposit <wallet> DGS or less.',
+  C5: 'Send TON to <address>',
+};
 
 /** The lines of a bounced open whose exit code the backend could not read (demo.md *Open a table form*). */
 export const BOUNCE_NO_CODE_TEXT = {
@@ -232,18 +237,19 @@ export const fillSlots = (template: string, values: SlotValues): string =>
 
 /**
  * The reaction to a refused action: the code and its name, the why line and the fix line, with the
- * current value in each slot. A code with no row gets the fallback lines. A `C5` with the slot
- * `<address>` is a refusal of testnet mode, so it gets the fix text with no faucet step.
+ * current value in each slot. A code with no row gets the fallback lines. In testnet mode, a code
+ * with a fix that names the faucet gets the fix text with no faucet step.
  *
  * @param code - The code, for example `1203` or `C5`.
  * @param name - The name of the code.
  * @param values - The value of each slot.
+ * @param mode - The mode of the console.
  */
-export const refusedReaction = (code: string, name: string, values: SlotValues): RefusedReaction => {
+export const refusedReaction = (code: string, name: string, values: SlotValues, mode: Mode): RefusedReaction => {
   // A testnet code and a code of the first table can share the code -1, so the name picks the row.
   const testnetText = TESTNET_ERROR_TEXTS.find((row) => row.code === code && row.name === name) ?? null;
   const text = testnetText ?? ERROR_TEXTS.find((row) => row.code === code) ?? FALLBACK_TEXT;
-  const fix = code === 'C5' && values.address !== undefined ? TESTNET_C5_FIX : text.fix;
+  const fix = (mode === 'testnet' ? TESTNET_FIXES[code] : undefined) ?? text.fix;
 
   return { kind: 'refused', head: `${code} ${name}`, why: `Why: ${fillSlots(text.why, values)}`, fix: `Fix: ${fillSlots(fix, values)}` };
 };

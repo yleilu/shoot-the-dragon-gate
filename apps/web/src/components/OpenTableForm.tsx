@@ -13,7 +13,7 @@ import { WalletValue } from '@/components/WalletValue';
 import { checkAmountText } from '@/game/amount-text';
 import { isOffline } from '@/game/channel';
 import { formatClock, formatTonOrDash } from '@/game/format';
-import { hintOf } from '@/game/hints';
+import { SHORT_TURN_TIME_HINT, hintOf } from '@/game/hints';
 import { amountReaction, openReaction, sendingReaction } from '@/game/reactions';
 import { cn } from '@/lib/utils';
 import { chainAtom, openResultAtom, snapshotAtom } from '@/state/atoms';
@@ -21,6 +21,7 @@ import type { OpenResult } from '@/state/atoms';
 
 // Design values of the console (demo.md *Open a table form*).
 const TURN_TIMES = [5, 15, 30, 60] as const;
+const SHORT_TURN_TIME = 5;
 
 // The stepper bounds go one step past the contract range, so that the lobby can refuse a value.
 const STEPPERS = [
@@ -104,7 +105,7 @@ const openButtonHint = (pendingOpen: PendingOpen | null): string | null =>
  */
 export const OpenTableForm = (): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
-  const { players, pendingOpen, connecting, consoleChannel } = useAtomValue(snapshotAtom);
+  const { players, pendingOpen, connecting, consoleChannel, mode } = useAtomValue(snapshotAtom);
   const [opener, setOpener] = useState(() => (players.length === 0 ? '' : players[0].name));
   const [blindText, setBlindText] = useState(DEFAULT_BLIND);
   const [turnTime, setTurnTime] = useState(DEFAULT_TURN_TIME);
@@ -121,19 +122,19 @@ export const OpenTableForm = (): React.JSX.Element => {
     }
 
     if (!('result' in sent)) {
-      return { reaction: openReaction(sent, opener), queryId: null };
+      return { reaction: openReaction(sent, opener, mode), queryId: null };
     }
     // C8 OpenNoReply has no TableOpenRefused, because the lobby sent no message (demo.md *Reaction layout*).
     const lead = 'exitCode' in sent.result && sent.result.exitCode !== null ? 'TableOpenRefused ·' : undefined;
 
-    return { reaction: openReaction(sent, opener), queryId: sent.queryId, lead };
+    return { reaction: openReaction(sent, opener, mode), queryId: sent.queryId, lead };
   };
 
   // The blind field follows the amount rules of demo.md *Reactions*, with no zero check.
   const send = (): void => {
     const blind = checkAmountText(blindText, { zeroCheck: false });
     if (!blind.ok) {
-      setOpen({ reaction: amountReaction(blind, 'open'), queryId: null });
+      setOpen({ reaction: amountReaction(blind, 'open', mode), queryId: null });
 
       return;
     }
@@ -204,19 +205,25 @@ export const OpenTableForm = (): React.JSX.Element => {
             className="grid grid-cols-4 overflow-hidden rounded-md border border-input bg-secondary"
           >
             {TURN_TIMES.map((seconds) => (
-              <Button
+              // In testnet mode, the choice 5 s has a hint (demo.md *Open a table form*).
+              <Hint
                 key={seconds}
-                variant="ghost"
-                size="sm"
-                aria-pressed={turnTime === seconds}
-                className={cn(
-                  'rounded-none border-r border-input last:border-r-0',
-                  turnTime === seconds ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground' : '',
-                )}
-                onClick={() => setTurnTime(seconds)}
+                text={mode === 'testnet' && seconds === SHORT_TURN_TIME ? SHORT_TURN_TIME_HINT : null}
+                className="border-r border-input last:border-r-0"
               >
-                {seconds} s
-              </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={turnTime === seconds}
+                  className={cn(
+                    'w-full rounded-none',
+                    turnTime === seconds ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground' : '',
+                  )}
+                  onClick={() => setTurnTime(seconds)}
+                >
+                  {seconds} s
+                </Button>
+              </Hint>
             ))}
           </div>
         </div>

@@ -14,7 +14,7 @@ import { nextCardsReaction, sendingReaction } from '@/game/reactions';
 import type { Reaction } from '@/game/reactions';
 import { pickCardValues } from '@/game/suits';
 import { cn } from '@/lib/utils';
-import { pendingAtom, pendingKey, trackPendingAtom } from '@/state/atoms';
+import { pendingAtom, pendingKey, snapshotAtom, trackPendingAtom } from '@/state/atoms';
 
 /** The rank index (A = 0) of Gate 1, Gate 2 and the hit card. */
 interface Ranks {
@@ -112,6 +112,7 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
   const [sentRanks, setSentRanks] = useState<readonly number[]>([]);
   // Send and Clear are each pending until the result of their SetNextCards. While one waits, the message result shows "sending".
   const pending = useAtomValue(pendingAtom);
+  const { mode } = useAtomValue(snapshotAtom);
   const trackPending = useSetAtom(trackPendingAtom);
   const sendKey = pendingKey('nextCards', table.address, 'Send');
   const clearKey = pendingKey('nextCards', table.address, 'Clear');
@@ -120,7 +121,7 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
       return sendingReaction();
     }
 
-    return table.nextCardsResult === null ? null : nextCardsReaction(table.nextCardsResult, sentRanks, table.shoeCopy);
+    return table.nextCardsResult === null ? null : nextCardsReaction(table.nextCardsResult, sentRanks, table.shoeCopy, mode);
   };
   const message = messageOf();
   const report = (key: string, sent: Promise<ActionResult>): void => {

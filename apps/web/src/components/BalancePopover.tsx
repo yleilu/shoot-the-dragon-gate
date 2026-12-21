@@ -1,3 +1,4 @@
+import { useAtomValue } from 'jotai';
 import { useId, useState } from 'react';
 import { Hint } from '@/components/Hint';
 import { PendingButton } from '@/components/PendingButton';
@@ -9,6 +10,7 @@ import { checkAmountText } from '@/game/amount-text';
 import { formatDgsOrDash } from '@/game/format';
 import { amountReaction } from '@/game/reactions';
 import type { Reaction } from '@/game/reactions';
+import { snapshotAtom } from '@/state/atoms';
 
 interface BalancePopoverProps {
   /** The `data-testid` of the trigger. */
@@ -42,6 +44,7 @@ const AMOUNT_SLOT = 'inline-block w-[14ch] truncate text-right tabular-nums';
  */
 export const BalancePopover = ({ testId, label, balance, action, reaction, hint, pending, onSend, onRefuse }: BalancePopoverProps): React.JSX.Element => {
   const inputId = useId();
+  const { mode } = useAtomValue(snapshotAtom);
   const amount = formatDgsOrDash(balance);
   const [text, setText] = useState('');
   const send = (): void => {
@@ -49,7 +52,7 @@ export const BalancePopover = ({ testId, label, balance, action, reaction, hint,
     if (checked.ok) {
       onSend(checked.amount);
     } else {
-      onRefuse(amountReaction(checked, action));
+      onRefuse(amountReaction(checked, action, mode));
     }
   };
 

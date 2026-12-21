@@ -19,6 +19,14 @@ export const DISABLED_HINTS = {
   pending: 'The action of this button waits for its result. The result enables the button.',
 } as const;
 
+/** The hint of the time readout of the on-turn card in testnet mode (demo.md *On-turn card*, **Readouts**). */
+export const TIME_READOUT_HINT =
+  'A message reaches the chain some seconds after the press. A Shoot or a Pass close to the turn deadline can get 1302 TurnExpired.';
+
+/** The hint of the turn time choice 5 s in testnet mode (demo.md *Open a table form*). */
+export const SHORT_TURN_TIME_HINT =
+  '5 s is too short in testnet mode. A waiting screen on the on-turn card can leave the next player too little time to act.';
+
 export type DisabledControl = keyof typeof DISABLED_HINTS;
 
 /**

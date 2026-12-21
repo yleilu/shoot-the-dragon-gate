@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { hintOf } from './hints';
+import { SHORT_TURN_TIME_HINT, TIME_READOUT_HINT, hintOf } from './hints';
 
 describe('hintOf', () => {
   test('demo#8 the hint of a quick step shows the step, its amount and the max bet', () => {
@@ -11,6 +11,15 @@ describe('hintOf', () => {
   test('demo#8 the hint of a stepper button shows the label and the value of the stepper', () => {
     expect(hintOf('stepper', { label: 'Deck count', value: '16' })).toBe(
       'Deck count stops at 16, one step outside the values that the lobby accepts. Press the other button of the stepper.',
+    );
+  });
+
+  test('demo#8 the testnet hints have the texts of demo.md', () => {
+    expect(TIME_READOUT_HINT).toBe(
+      'A message reaches the chain some seconds after the press. A Shoot or a Pass close to the turn deadline can get 1302 TurnExpired.',
+    );
+    expect(SHORT_TURN_TIME_HINT).toBe(
+      '5 s is too short in testnet mode. A waiting screen on the on-turn card can leave the next player too little time to act.',
     );
   });
 });

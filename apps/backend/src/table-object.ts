@@ -315,6 +315,10 @@ export class TableObject extends DurableObject<Env> {
       // The message reached the chain. The next alarm runs *Timeout scheduling* again. The last
       // Timeout stays sent: the table object did not find the transaction of the table.
       await this.settle(marker, false);
+      // No table transaction came for this message, so the predicted message expired.
+      if (await this.predictions.removeTimeout(marker.roundId, 'messageExpired')) {
+        await this.pushState();
+      }
     } else if (!(await this.sendTimeout(marker.roundId, copy.playerOnTurn))) {
       await this.ctx.storage.put(MARKER_KEY, later);
     }

@@ -275,6 +275,25 @@ describe('Timeout predictions of the table object', () => {
       expect((await stateWhere(socket, withRemoved)).removedPredictions.at(-1)).toMatchObject({ outcome: 'rolledBack', reason: 'roundChanged' });
     });
 
+    test('architecture#11 a Timeout whose seqno advances with no table transaction gives messageExpired after the re-check time', async () => {
+      const socket = await openTableSocket(TABLE);
+      await fixtures.fireDeadline();
+      await predictionOf(socket);
+      fake.seqnos.set(MAINTAINER, 1);
+      await advanceTo(await recheckAtOf(), stubs());
+      // The alarm after the removal sends a new Timeout, so the first state message with the removal is the one to read.
+      const states: StateMessage[] = [];
+      await until(() => {
+        collect(socket, states);
+
+        return states.some(withRemoved);
+      });
+      const state = states.find(withRemoved) as StateMessage;
+
+      expect(state.prediction).toBeNull();
+      expect(state.removedPredictions.at(-1)).toMatchObject({ kind: 'timeout', hash: 'fake-hash-1', outcome: 'rolledBack', reason: 'messageExpired', exitCode: null });
+    });
+
     test('architecture#11 a dropped Timeout signed again keeps the prediction with the hash of the new message and no removed prediction', async () => {
       const socket = await openTableSocket(TABLE);
       await fixtures.fireDeadline();

@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import type { PredictedMessageView, PredictionView, ReadyTableView, RollbackView, SeatView, TurnView } from '../chain/types';
+import type { HistoryEntry, PredictedMessageView, PredictionView, ReadyTableView, RollbackView, SeatView, TurnView } from '../chain/types';
 import {
   blockedBy,
   estimatedDeadline,
+  historyRows,
   pendingHint,
   pendingPlayers,
   potPending,
@@ -354,5 +355,37 @@ describe('rollbackText', () => {
     expect(rollbackLineText({ ...rollback('roundChanged'), kind: 'leave' }, new Map(), null)).toBe(
       '⚠ Prediction rolled back: Leave of Alice. The round on the chain changed before it arrived.',
     );
+  });
+});
+
+describe('historyRows', () => {
+  const entry = (seq: number): HistoryEntry => ({ kind: 'skip', seq, player: 'Alice' });
+  const rolledBack = (order: number, afterSeq: number): RollbackView => ({
+    hash: `h${order}`,
+    kind: 'timeout',
+    roundId: 1n,
+    player: 'Alice',
+    reason: 'roundChanged',
+    exitCode: null,
+    order,
+    afterSeq,
+    initial: false,
+  });
+  const shape = (rows: ReturnType<typeof historyRows>): string[] =>
+    rows.map((row) => (row.kind === 'event' ? `e${row.entry.seq}` : `r${row.rollback.order}`));
+
+  test('puts a rollback above the entries that the console had', () => {
+    const history = [entry(3), entry(2), entry(1)];
+
+    expect(shape(historyRows(history, [rolledBack(1, 2)]))).toEqual(['e3', 'r1', 'e2', 'e1']);
+    expect(shape(historyRows(history, [rolledBack(1, 3)]))).toEqual(['r1', 'e3', 'e2', 'e1']);
+    expect(shape(historyRows(history, [rolledBack(1, 0)]))).toEqual(['e3', 'e2', 'e1', 'r1']);
+    expect(shape(historyRows(history, []))).toEqual(['e3', 'e2', 'e1']);
+  });
+
+  test('two rollbacks with the same afterSeq keep their order, newest first', () => {
+    const history = [entry(2), entry(1)];
+
+    expect(shape(historyRows(history, [rolledBack(3, 1), rolledBack(2, 1)]))).toEqual(['e2', 'r3', 'r2', 'e1']);
   });
 });

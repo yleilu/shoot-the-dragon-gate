@@ -17,7 +17,7 @@ import { playerNames, shortAddress } from '@/game/format';
 import { pendingHint, pendingPlayers, predictedTimeoutOf, shownSeats, shownTurn } from '@/game/prediction';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { TableActionInput } from '@/game/reactions';
-import { ackAtom, ackRoundAtom, actionReactionsAtom, cardKey, chainAtom, pendingKey, predictedAckAtom, pressAtom, pressResultAtom, snapshotAtom, trackPendingAtom } from '@/state/atoms';
+import { ackAtom, ackRoundAtom, unackRoundAtom, actionReactionsAtom, cardKey, chainAtom, pendingKey, predictedAckAtom, pressAtom, pressResultAtom, snapshotAtom, trackPendingAtom } from '@/state/atoms';
 import { CLIENT_VERSION, majorMinor } from '@/version';
 
 interface SeatedPlayer {
@@ -78,6 +78,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   const [acks, setAcks] = useAtom(ackAtom);
   const predictedAcks = useAtomValue(predictedAckAtom);
   const ackRound = useSetAtom(ackRoundAtom);
+  const unackRound = useSetAtom(unackRoundAtom);
   const trackPending = useSetAtom(trackPendingAtom);
   const table = snapshot.tables.find((view) => view.address === address);
   const acked = acks.get(address);
@@ -85,6 +86,15 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   // together. So the first view waits for a ready table before it marks the entries as seen.
   const newest = table === undefined || !isReady(table) ? undefined : newestSeq(table);
   const acknowledge = (seq: number): void => setAcks((previous) => new Map([...previous, [address, seq]]));
+
+  // The rounds of the rolled-back Timeouts of the table. A rollback cancels the acknowledgment of its predicted Timeout (demo.md *Predictions*, **Predicted Timeout**).
+  const rolledBackRounds = (table === undefined ? [] : table.rollbacks)
+    .filter(({ kind, initial }) => kind === 'timeout' && !initial)
+    .map(({ roundId }) => roundId.toString())
+    .join(',');
+  useEffect(() => {
+    rolledBackRounds.split(',').filter((round) => round !== '').forEach((round) => unackRound(address, BigInt(round)));
+  }, [address, rolledBackRounds, unackRound]);
 
   // On the first view of a table, the waiting screens of the entries before it do not show.
   useEffect(() => {

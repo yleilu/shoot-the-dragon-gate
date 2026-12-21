@@ -1,5 +1,5 @@
 import { errorName } from '@stdg/contracts-ts';
-import type { PredictedKind, PredictedMessageView, ReadyTableView, RollbackView, SeatView, TableView, TurnView } from '../chain/types';
+import type { HistoryEntry, PredictedKind, PredictedMessageView, ReadyTableView, RollbackView, SeatView, TableView, TurnView } from '../chain/types';
 
 // The prediction rules of the page (demo.md *Predictions*). The console reads the prediction only from
 // the state message and computes none of its own.
@@ -214,3 +214,27 @@ export const rollbackLineText = (
   timeoutFailing: { readonly exitCode: number } | null,
 ): string =>
   `⚠ Prediction rolled back: ${KIND_NAMES[rollback.kind]} of ${names.get(rollback.player) ?? rollback.player}. ${rollbackText(rollback, timeoutFailing)}`;
+
+/** One row of the round history: a chain entry, or a rolled-back entry (demo.md *Round area*, rule 5). */
+export type HistoryRow =
+  | { readonly kind: 'event'; readonly entry: HistoryEntry }
+  | { readonly kind: 'rollback'; readonly rollback: RollbackView };
+
+/**
+ * The rows of the round history, newest first. A rollback goes above each entry with `seq <= afterSeq`,
+ * and below each entry with a larger `seq`. Rollbacks at the same place keep their `order`, newest first.
+ */
+export const historyRows = (history: readonly HistoryEntry[], rollbacks: readonly RollbackView[]): readonly HistoryRow[] => {
+  const placeOf = ({ afterSeq }: RollbackView): number => {
+    const index = history.findIndex(({ seq }) => seq <= afterSeq);
+
+    return index === -1 ? history.length : index;
+  };
+  const before = (place: number): readonly HistoryRow[] =>
+    [...rollbacks]
+      .filter((rollback) => placeOf(rollback) === place)
+      .sort((a, b) => b.order - a.order)
+      .map((rollback): HistoryRow => ({ kind: 'rollback', rollback }));
+
+  return [...history.flatMap((entry, place): HistoryRow[] => [...before(place), { kind: 'event', entry }]), ...before(history.length)];
+};

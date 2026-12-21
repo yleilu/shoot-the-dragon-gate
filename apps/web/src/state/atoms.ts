@@ -80,6 +80,12 @@ export const ackRoundAtom = roundAckAtom((rounds, roundId) => new Set([...rounds
 /** Removes the acknowledgment of a round of a table, at a rollback of its predicted Timeout. */
 export const unackRoundAtom = roundAckAtom((rounds, roundId) => new Set([...rounds].filter((round) => round !== roundId)));
 
+/**
+ * The `order` of the last rollback that the tester dismissed on the rollback line, for each table
+ * address. A rollback with a higher `order` shows the line again (demo.md *Predictions*, **Rollback line**).
+ */
+export const dismissedRollbackAtom: PrimitiveAtom<ReadonlyMap<string, number>> = atom<ReadonlyMap<string, number>>(new Map());
+
 /** The field values of the Open a table form. An empty `opener` means the first player. */
 export interface OpenFormValues {
   readonly opener: string;

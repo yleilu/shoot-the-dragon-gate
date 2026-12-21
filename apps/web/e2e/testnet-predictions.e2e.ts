@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test';
 import { startedRound, timedOutRound } from '../src/chain/testnet/fake-events';
-import { TABLE_A, predictionField, removedPrediction, tableState } from '../src/chain/testnet/fake-messages';
+import { TABLE_A, consoleMessage, predictionField, removedPrediction, stateMessage, tableState } from '../src/chain/testnet/fake-messages';
 import { tick } from './support/console';
+import { installFakeBackend, openTestnetConsole } from './support/fake-backend';
 import { START_MS, seatOf, seatThree, threeSeatedState, timeoutOfAlice } from './support/predictions';
 import type { Three } from './support/predictions';
 import { cardButton, onTurnCard, takesFocus } from './support/scenarios';
@@ -344,4 +345,248 @@ test('demo#13 a card Pass moves the card to the predicted turn at once', async (
   await expect(page.getByTestId('row-card-result-Alice')).toHaveText('ok');
   await expect(cardButton(page, 'Pass')).toBeEnabled();
   expect(await pendingIds(page)).toEqual([]);
+});
+
+// demo.md *Predictions*, **Rollbacks** and **Rollback line**: the rollback line and the rolled-back entry.
+
+const WRONG_ROUND = 'The table refused it with 1304 WrongRoundId.';
+const CHANGED = 'The round on the chain changed before it arrived.';
+const LINE = '⚠ Prediction rolled back: Timeout of Alice. ';
+
+const rollbackLine = (page: Page) => page.getByTestId('rollback-line');
+const rollbackEntries = (page: Page) => page.getByTestId('history-rollback');
+
+/** A rolled-back Timeout of Alice in round 1, with a reason. */
+const timeoutRolledBack = ({ alice }: Three, reason: 'exitCode' | 'messageExpired' | 'roundChanged' | 'timeoutFailing' | 'differs', exitCode: number | null = null) =>
+  removedPrediction({ hash: 'h1', roundId: '1', player: alice, outcome: 'rolledBack', reason, exitCode });
+
+/** Shows the predicted Timeout of Alice and clicks "Timed out, next round". Then the state message of the rollback is next. */
+const clickedTimeout = async (page: Page) => {
+  const seated = await seatThree(page);
+  await tick(page, 31);
+  seated.backend.sendState(TABLE_A, threeSeatedState(seated.three, { blockTime: SENT_AT, prediction: timeoutOfAlice(seated.three, SENT_AT) }));
+  await nextRound(page).click();
+  await expect(onTurnCard(page).getByTestId('turn-player')).toHaveText('Bob');
+  // The positive case: no rollback line shows before the rollback.
+  await expect(rollbackLine(page)).toHaveCount(0);
+
+  return seated;
+};
+
+const expectRolledBack = async (page: Page, reasonText: string) => {
+  await expect(rollbackLine(page)).toHaveText(`${LINE}${reasonText}Dismiss`);
+  await expect(rollbackLine(page)).toHaveAttribute('aria-live', 'polite');
+  const first = page.getByTestId('history').locator('tbody tr').first();
+  await expect(first).toHaveAttribute('data-testid', 'history-rollback');
+  await expect(first).toContainText('⚠ rolled back');
+  await expect(first).toContainText(reasonText);
+  expect(await pendingIds(page)).toEqual([]);
+};
+
+const dismiss = async (page: Page, backend: { readonly relayed: readonly string[] }) => {
+  await rollbackLine(page).getByRole('button', { name: 'Dismiss' }).click();
+  await expect(rollbackLine(page)).toHaveCount(0);
+  await expect(rollbackEntries(page)).toHaveCount(1);
+  expect(backend.relayed).toEqual([]);
+};
+
+test('demo#7 each rollback reason of a predicted Timeout: exitCode 1304', async ({ page }) => {
+  const { backend, three } = await clickedTimeout(page);
+
+  backend.sendState(TABLE_A, threeSeatedState(three, { blockTime: SENT_AT, removedPredictions: [timeoutRolledBack(three, 'exitCode', 1304)] }));
+
+  await expectRolledBack(page, WRONG_ROUND);
+  await expect(onTurnCard(page).getByTestId('turn-player')).toHaveText('Alice');
+  await expect(overlay(page)).toContainText("Alice's turn is expired.");
+  await dismiss(page, backend);
+});
+
+test('demo#7 each rollback reason of a predicted Timeout: messageExpired', async ({ page }) => {
+  const { backend, three } = await clickedTimeout(page);
+
+  backend.sendState(TABLE_A, threeSeatedState(three, { blockTime: SENT_AT, removedPredictions: [timeoutRolledBack(three, 'messageExpired')] }));
+
+  await expectRolledBack(page, 'It did not reach the chain before it expired: R3 MessageExpired.');
+  await expect(overlay(page)).toContainText("Alice's turn is expired.");
+  await dismiss(page, backend);
+});
+
+test('demo#7 each rollback reason of a predicted Timeout: roundChanged', async ({ page }) => {
+  const { backend, three } = await clickedTimeout(page);
+
+  // The events of the new round would sit above the rollback: the console read them in the same message. So the state has none.
+  backend.sendState(TABLE_A, { ...confirmedTimeout(three), events: [], removedPredictions: [timeoutRolledBack(three, 'roundChanged')] });
+
+  await expectRolledBack(page, CHANGED);
+  // The state of the changed round: the turn of Bob in round 2.
+  await expect(onTurnCard(page).getByTestId('turn-player')).toHaveText('Bob');
+  await expect(overlay(page)).toHaveCount(0);
+  await dismiss(page, backend);
+});
+
+test('demo#7 each rollback reason of a predicted Timeout: timeoutFailing', async ({ page }) => {
+  const { backend, three } = await clickedTimeout(page);
+
+  backend.sendState(
+    TABLE_A,
+    threeSeatedState(three, {
+      blockTime: SENT_AT,
+      maintainer: { lastTimeout: null, timeoutFailing: { exitCode: 1100 } },
+      removedPredictions: [timeoutRolledBack(three, 'timeoutFailing')],
+    }),
+  );
+
+  await expectRolledBack(page, 'The Timeouts of this round fail with exit code 1100.');
+  await expect(overlay(page)).toContainText('The Timeouts of this round fail with exit code 1100. Report it as a defect, with the code.');
+  await dismiss(page, backend);
+});
+
+test('demo#7 a later state message with the same removal shows no second line', async ({ page }) => {
+  const { backend, three } = await clickedTimeout(page);
+  const removed = [timeoutRolledBack(three, 'exitCode', 1304)];
+  const state = threeSeatedState(three, { blockTime: SENT_AT, removedPredictions: removed });
+  backend.sendState(TABLE_A, state);
+  await expect(rollbackLine(page)).toBeVisible();
+  await dismiss(page, backend);
+
+  // The pot marks that the console processed the state message.
+  const { alice, bob, carol } = three;
+  const bigPot = tableState({
+    seats: [seatOf(alice, 1), seatOf(bob, 2), seatOf(carol, 3)],
+    balances: [alice, bob, carol].map((player) => ({ player, balance: '5000000000' })),
+    pot: '4000000000',
+    turn: { seatKey: 1, player: alice, gate1: 3, gate2: 9, deadline: START_MS + 30_000 },
+  });
+  backend.sendState(TABLE_A, { ...state, table: bigPot });
+  await expect(page.getByTestId('pot-size')).toHaveText('4.00');
+
+  await expect(rollbackLine(page)).toHaveCount(0);
+  await expect(rollbackEntries(page)).toHaveCount(1);
+  // The positive case: a new rollback shows the line again.
+  backend.sendState(TABLE_A, { ...state, removedPredictions: [...removed, { ...timeoutRolledBack(three, 'messageExpired'), hash: 'h2' }] });
+  await expect(rollbackLine(page)).toContainText('R3 MessageExpired');
+  await expect(rollbackEntries(page)).toHaveCount(2);
+});
+
+test('demo#7 the reason differs', async ({ page }) => {
+  const { backend, three } = await seatThree(page);
+  const { alice, bob, carol } = three;
+  await tick(page, 31);
+  backend.sendState(TABLE_A, threeSeatedState(three, { blockTime: SENT_AT, prediction: timeoutOfAlice(three, SENT_AT) }));
+  await expect(onTurnCard(page).getByTestId('pending-card')).toHaveText('pending');
+
+  backend.sendState(
+    TABLE_A,
+    threeSeatedState(three, {
+      blockTime: SENT_AT,
+      table: tableState({
+        seats: [seatOf(alice, 1, { timeoutCount: 1 }), seatOf(bob, 2), seatOf(carol, 3)],
+        balances: [alice, bob, carol].map((player) => ({ player, balance: '5000000000' })),
+        pot: '3000000000',
+        roundId: '2',
+        turn: { seatKey: 3, player: carol, gate1: 5, gate2: 12, deadline: SENT_AT + 30_000 },
+      }),
+      removedPredictions: [timeoutRolledBack(three, 'differs')],
+    }),
+  );
+
+  await expectRolledBack(page, 'The chain applied it with a different result, for example after a Join that came first.');
+  await expect(onTurnCard(page).getByTestId('turn-player')).toHaveText('Carol');
+});
+
+test('demo#7 a removal of the first state message gives an entry and no line', async ({ page }) => {
+  const backend = await installFakeBackend(page, {
+    console: (addresses) => [consoleMessage({ tables: [TABLE_A], wallets: addresses.map((address) => ({ address, seqno: 0, ton: '10000000000', dgs: '0' })) })],
+    tables: { [TABLE_A]: { states: [stateMessage({ removedPredictions: [removedPrediction({ outcome: 'rolledBack', reason: 'roundChanged', exitCode: null })] })] } },
+  });
+  await openTestnetConsole(page);
+
+  await page.evaluate((address) => {
+    window.location.hash = `#/table/${address}`;
+  }, TABLE_A);
+
+  await expect(rollbackEntries(page)).toHaveCount(1);
+  await expect(rollbackEntries(page)).toContainText(CHANGED);
+  await expect(rollbackLine(page)).toHaveCount(0);
+  expect(backend.relayed).toEqual([]);
+});
+
+test('demo#7 a rolled-back Leave of a player not on turn', async ({ page }) => {
+  const { backend, three } = await seatThree(page);
+  const { alice, bob, carol } = three;
+  backend.sendState(
+    TABLE_A,
+    threeSeatedState(three, {
+      prediction: predictionField({
+        table: {
+          seats: [seatOf(alice, 1), seatOf(bob, 2)],
+          balances: [alice, bob, carol].map((player) => ({ player, balance: '5000000000' })),
+          pot: '3000000000',
+          roundId: '1',
+          turn: { seatKey: 1, player: alice, gate1: null, gate2: null, deadline: null },
+        },
+        messages: [{ kind: 'leave', hash: 'hl', roundId: '1', player: carol, sentAt: START_MS, endsRound: false }],
+      }),
+    }),
+  );
+  await expect(page.getByTestId('pending-row-Carol')).toHaveText('pending');
+  await expect(page.getByTestId('bench-row-Carol')).toBeVisible();
+  await expect(onTurnCard(page).getByTestId('turn-player')).toHaveText('Alice');
+  await expect(onTurnCard(page).getByTestId('pending-card')).toHaveCount(0);
+
+  backend.sendState(
+    TABLE_A,
+    threeSeatedState(three, { removedPredictions: [removedPrediction({ kind: 'leave', hash: 'hl', roundId: '1', player: carol, outcome: 'rolledBack', reason: 'exitCode', exitCode: 1201 })] }),
+  );
+
+  await expect(page.getByTestId('seated-row-Carol')).toBeVisible();
+  await expect(rollbackLine(page)).toContainText('⚠ Prediction rolled back: Leave of Carol. The table refused it with 1201');
+  await expect(rollbackEntries(page)).toContainText('Carol');
+  await expect(rollbackEntries(page)).toContainText('Leave');
+  expect(await pendingIds(page)).toEqual([]);
+});
+
+test('demo#13 a rollback while a card Pass waits', async ({ page }) => {
+  const { backend, three } = await seatThree(page);
+  const { alice, bob, carol } = three;
+  await cardButton(page, 'Pass').click();
+  await expect.poll(() => backend.hashes).toEqual(['00']);
+  backend.sendState(
+    TABLE_A,
+    threeSeatedState(three, {
+      prediction: predictionField({
+        table: {
+          seats: [seatOf(alice, 1), seatOf(bob, 2), seatOf(carol, 3)],
+          balances: [alice, bob, carol].map((player) => ({ player, balance: '5000000000' })),
+          pot: '3000000000',
+          roundId: '1',
+          turn: { seatKey: 2, player: bob, gate1: null, gate2: null, deadline: null },
+        },
+        messages: [{ kind: 'pass', hash: '00', roundId: '1', player: alice, sentAt: START_MS, endsRound: true }],
+      }),
+    }),
+  );
+  await expect(onTurnCard(page).getByTestId('turn-player')).toHaveText('Bob');
+  await expect(page.getByTestId('row-card-Alice')).toContainText('Pass (card)');
+
+  backend.sendState(
+    TABLE_A,
+    threeSeatedState(three, { removedPredictions: [removedPrediction({ kind: 'pass', hash: '00', roundId: '1', player: alice, outcome: 'rolledBack', reason: 'roundChanged', exitCode: null })] }),
+  );
+
+  await expect(rollbackLine(page)).toHaveText(`⚠ Prediction rolled back: Pass of Alice. ${CHANGED}Dismiss`);
+  await expect(onTurnCard(page).getByTestId('turn-player')).toHaveText('Alice');
+  // The card shows the turn of Alice again, so its own result line holds the reaction of the Pass, and the row keeps no copy.
+  await expect(onTurnCard(page).getByTestId('card-result')).toHaveText('sending');
+  await expect(page.getByTestId('row-card-Alice')).toHaveCount(0);
+});
+
+test('demo#14 a rollback of the Timeout cancels the acknowledgment, so a later confirmed Timeout shows its screen', async ({ page }) => {
+  const { backend, three } = await clickedTimeout(page);
+  backend.sendState(TABLE_A, threeSeatedState(three, { blockTime: SENT_AT, removedPredictions: [timeoutRolledBack(three, 'exitCode', 1304)] }));
+  await expect(rollbackLine(page)).toBeVisible();
+
+  backend.sendState(TABLE_A, confirmedTimeout(three));
+
+  await expect(overlay(page)).toContainText('Alice has timed out');
 });

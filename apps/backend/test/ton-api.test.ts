@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { TonApi, TonApiError } from '../src/ton-api';
+import { FAKE_START_MS, useFakeClock, useInstantWaits } from './fake-clock';
 import { FAKE_API_KEY, useFakeTonApi } from './fake-ton-api';
 
 const BASE_URL = 'https://toncenter.test/api/v3';
@@ -9,6 +10,11 @@ const ACCOUNT = '0:1111111111111111111111111111111111111111111111111111111111111
 const tonApiWith = (apiKey: string): TonApi => new TonApi({ baseUrl: BASE_URL, apiKey, fetch: (...args) => fetch(...args) });
 
 describe('TON HTTP API client', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
   test('architecture#4 the client reads the block time, the account state and the transactions after an lt', async () => {
     const fake = useFakeTonApi();
     fake.accounts.set(ACCOUNT, { status: 'active', balance: 5n, code: 'Y29kZQ==', data: 'ZGF0YQ==' });
@@ -217,12 +223,14 @@ describe('TON HTTP API client', () => {
     expect(create(`${BASE_URL}/`)).toBeInstanceOf(TonApi);
   });
 
-  test('architecture#4 the client sends a request again after one 429 answer and gives the result of the second answer', async () => {
+  test('architecture#4 on HTTP 429 the client sends the same request again after 1 s, 2 s and 4 s, and the read succeeds', async () => {
     const fake = useFakeTonApi();
-    fake.rateLimitNext(BLOCK_TIME_PATH, 1);
+    const waits = useInstantWaits();
+    fake.rateLimitNext(BLOCK_TIME_PATH, 3);
 
     expect(await tonApiWith(FAKE_API_KEY).getBlockTime()).toBe(fake.blockTimeMs);
-    expect(fake.requests.map(({ path }) => path)).toEqual([BLOCK_TIME_PATH, BLOCK_TIME_PATH]);
+    expect(fake.requests.map(({ path }) => path)).toEqual(Array<string>(4).fill(BLOCK_TIME_PATH));
+    expect(waits).toEqual([1_000, 2_000, 4_000]);
   });
 
   test('architecture#4 the client cancels the body of the first 429 answer before it sends the request again', async () => {
@@ -244,14 +252,47 @@ describe('TON HTTP API client', () => {
     expect(events).toEqual(['body cancelled', 'second request']);
   });
 
-  test('architecture#4 the client throws a TonApiError with status 429 after two 429 answers, and sends no third request', async () => {
+  test('architecture#4 after 5 tries with HTTP 429, with waits of 1 s, 2 s, 4 s and 8 s, the request fails with the 429 error', async () => {
     const fake = useFakeTonApi();
-    fake.rateLimitNext(BLOCK_TIME_PATH, 2);
+    const waits = useInstantWaits();
+    fake.rateLimitNext(BLOCK_TIME_PATH, 6);
     const error = await tonApiWith(FAKE_API_KEY).getBlockTime().catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(TonApiError);
     expect(error).toMatchObject({ status: 429 });
-    expect(fake.requests).toHaveLength(2);
+    expect(fake.requests).toHaveLength(5);
+    expect(waits).toEqual([1_000, 2_000, 4_000, 8_000]);
+  });
+
+  test('architecture#4 the deadline of the caller stops the 429 tries before the wait that would pass it', async () => {
+    useFakeClock(FAKE_START_MS);
+    const fake = useFakeTonApi();
+    const waits = useInstantWaits();
+    fake.rateLimitNext(BLOCK_TIME_PATH, 6);
+    const error = await tonApiWith(FAKE_API_KEY)
+      .withDeadline(FAKE_START_MS + 5_000)
+      .getBlockTime()
+      .catch((caught: unknown) => caught);
+
+    // After the waits of 1 s and 2 s, the wait of 4 s ends after the deadline.
+    expect(error).toMatchObject({ status: 429 });
+    expect(waits).toEqual([1_000, 2_000]);
+    expect(fake.requests).toHaveLength(3);
+  });
+
+  test('architecture#4 a deadline that a wait passes sends no further try', async () => {
+    useFakeClock(FAKE_START_MS);
+    const fake = useFakeTonApi();
+    // Each wait also takes 10 s, as a slow answer does.
+    useInstantWaits(10_000);
+    fake.rateLimitNext(BLOCK_TIME_PATH, 6);
+    const error = await tonApiWith(FAKE_API_KEY)
+      .withDeadline(FAKE_START_MS + 5_000)
+      .getBlockTime()
+      .catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ status: 429 });
+    expect(fake.requests).toHaveLength(1);
   });
 
   test('architecture#4 the client sends no second request after a 500 answer', async () => {

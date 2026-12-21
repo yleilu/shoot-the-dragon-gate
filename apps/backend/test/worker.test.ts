@@ -40,13 +40,6 @@ describe('backend Worker', () => {
     expect(ids.map((id) => id.toString())).toEqual([env.TABLES.idFromName(READY_TABLE.toRawString()).toString()]);
   });
 
-  test('architecture#4 when the Worker cannot read the version of a table, the browser gets the hello and a close with the code 4001 readFailed', async () => {
-    const socket = await openTableSocket(addressOf(9));
-
-    expect(await socket.next()).toEqual({ kind: 'hello', version: BACKEND_VERSION });
-    expect(await socket.closed).toEqual({ code: 4001, reason: 'readFailed' });
-  });
-
   test('architecture#4 the Worker routes the console channel to the console object', async () => {
     const response = await exports.default.fetch('https://backend.test/console', { headers: { Upgrade: 'websocket' } });
     await response.text();

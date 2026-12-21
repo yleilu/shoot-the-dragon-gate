@@ -141,6 +141,13 @@ const eventOf = (boc: string): TableEvent | null => {
 };
 
 /**
+ * True for the body of an event that changes a value of the copy: an event that the fold applies.
+ *
+ * @param boc - The body of the event as a base64 BOC.
+ */
+export const isCopyEvent = (boc: string): boolean => eventOf(boc) !== null;
+
+/**
  * Reads the events of a transaction of the table. An event that changes no value of the copy, for
  * example `TableWalletSet`, is not in the result.
  *

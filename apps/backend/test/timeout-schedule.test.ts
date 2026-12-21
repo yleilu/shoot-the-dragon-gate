@@ -253,7 +253,30 @@ describe('Timeout scheduling', () => {
     expect(recheckSeqnoRead).toBeGreaterThanOrEqual(0);
     expect(paths.slice(recheckSeqnoRead, send)).toContain(BLOCK_TIME_PATH);
     expect(sentMessages(fake).map(({ seqno }) => seqno)).toEqual([0, 1]);
-    expect(atNextSend).toEqual({ marker: undefined, lastTimeout: { roundId: 3n, sentAt: DEADLINE_ALARM_MS, state: 'confirmed' } });
+    expect(atNextSend).toEqual({ marker: undefined, lastTimeout: { roundId: 3n, sentAt: DEADLINE_ALARM_MS, state: 'sent' } });
+  });
+
+  test('architecture#2 a seqno advance keeps the last Timeout sent, and the successful table transaction in the trace makes it confirmed', async () => {
+    await start();
+    await fireDeadline();
+    // The wallet transaction and the seqno advance, with no table transaction in the trace yet.
+    applyTimeout(0);
+    await advanceBy(SEARCH_INTERVAL_MS, stubs());
+    const afterSeqno = await lastTimeoutOf();
+    addTableTimeout(3n, { nextRound: 4n }, 'fake-hash-1');
+    await advanceBy(SEARCH_INTERVAL_MS, stubs());
+
+    expect(afterSeqno).toMatchObject({ state: 'sent' });
+    expect(await lastTimeoutOf()).toMatchObject({ state: 'confirmed' });
+  });
+
+  test('architecture#2 a failed table transaction in the trace of a Timeout removes the marker and keeps the last Timeout sent', async () => {
+    await start();
+    // The third failed Timeout stops the Timeouts of the round, so no next Timeout replaces the last one.
+    await failThreeTimeouts();
+
+    expect(await markerOf()).toBeUndefined();
+    expect(await lastTimeoutOf()).toMatchObject({ state: 'sent' });
   });
 
   test('architecture#2 a round change before the re-check time removes the marker and sends no Timeout', async () => {

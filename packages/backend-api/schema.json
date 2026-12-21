@@ -301,6 +301,51 @@
       ],
       "additionalProperties": false
     },
+    "TableEventMessage": {
+      "type": "object",
+      "properties": {
+        "lt": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "hash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "lt",
+        "hash",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    "RefusedTransactionMessage": {
+      "type": "object",
+      "properties": {
+        "sender": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "hash": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "sender",
+        "exitCode",
+        "hash"
+      ],
+      "additionalProperties": false
+    },
     "StateMessage": {
       "type": "object",
       "properties": {
@@ -351,6 +396,20 @@
         "feePrices": {
           "$ref": "#/$defs/FeePricesMessage"
         },
+        "events": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/TableEventMessage"
+          }
+        },
+        "refused": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/RefusedTransactionMessage"
+          }
+        },
         "maintainer": {
           "$ref": "#/$defs/MaintainerField"
         }
@@ -363,6 +422,8 @@
         "version",
         "blockTime",
         "feePrices",
+        "events",
+        "refused",
         "maintainer"
       ],
       "additionalProperties": false
@@ -559,6 +620,14 @@
           "type": "integer",
           "minimum": 0
         },
+        "lobby": {
+          "type": "string",
+          "minLength": 1
+        },
+        "jettonMaster": {
+          "type": "string",
+          "minLength": 1
+        },
         "feePrices": {
           "$ref": "#/$defs/FeePricesMessage"
         },
@@ -588,6 +657,8 @@
       "required": [
         "kind",
         "blockTime",
+        "lobby",
+        "jettonMaster",
         "feePrices",
         "maintainer",
         "tables",

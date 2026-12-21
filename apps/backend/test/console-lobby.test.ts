@@ -133,7 +133,7 @@ describe('console object lobby', () => {
     ]);
   });
 
-  test('architecture#4 a bounce whose failed table transaction is not indexed stops the fold at its lt, and 60 s later by the block time the fold gives it a null exit code and goes on', async () => {
+  test('architecture#4 a bounce with no indexed table transaction gets no result before 60 s and 12 lookups, and then folds with a null exit code', async () => {
     setConsoleChain(fake, { nextIndex: 1, open: [0] });
     setOpenTable(fake, tableAt(2));
     setOpenTable(fake, tableAt(3));

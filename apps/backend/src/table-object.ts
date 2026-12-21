@@ -1,3 +1,4 @@
+import { Address } from '@ton/core';
 import { minTon } from '@stdg/contracts-ts/src/fees';
 import { DurableObject } from 'cloudflare:workers';
 import { RelayedSearch } from './chain-search';
@@ -10,13 +11,15 @@ import { deadlineCheckAt, nextAlarmAt, READ_INTERVAL_MS, SEARCH_INTERVAL_MS, tim
 import { tonApiOf } from './ton-api';
 import { BACKEND_VERSION } from './version';
 import { maintainerWalletOf, WALLET_OBJECT_NAME } from './wallet-object';
-import type { Address } from '@ton/core';
 import type { HelloMessage, LastTimeoutMessage } from '@stdg/backend-api';
 import type { RelayedMessage } from './chain-search';
 import type { TableCopy } from './table-fold';
 import type { DeadlineRetry, FailedTimeouts, LastTimeout, StoredMarker } from './timeout-schedule';
 import type { TonApi } from './ton-api';
 import type { WalletObject } from './wallet-object';
+
+/** The close code and reason of a table WebSocket after a failed read of the first start (architecture.md, *Backend messages*). */
+export const READ_FAILED_CLOSE = { code: 4001, reason: 'readFailed' } as const;
 
 const MARKER_KEY = 'marker';
 const SAMPLES_KEY = 'samples';
@@ -84,20 +87,28 @@ export class TableObject extends DurableObject<Env> {
         api: this.api,
         feePrices: this.feePrices,
         address: this.address,
-        maintainer: this.maintainer
+        maintainer: this.maintainer,
+        lobby: Address.parse(this.env.LOBBY_ADDRESS)
       });
     }
 
     return this.tableReader;
   }
 
-  /** Accepts the WebSocket of a browser, sends the hello message, reads the chain and sends the state. */
+  /**
+   * Accepts the WebSocket of a browser, sends the hello message, reads the chain and sends the state.
+   * When the first load of the table fails, it closes the WebSocket with 4001 (architecture.md, *TON
+   * HTTP API*, **Failed reads**).
+   */
   override async fetch(): Promise<Response> {
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
     const hello: HelloMessage = { kind: 'hello', version: BACKEND_VERSION };
     server.send(JSON.stringify(hello));
-    await this.refresh();
+    if ((await this.refresh()) === null && !(await this.reader.isLoaded())) {
+      server.close(READ_FAILED_CLOSE.code, READ_FAILED_CLOSE.reason);
+    }
+
     await this.scheduleAlarm();
 
     return new Response(null, { status: 101, webSocket: client });
@@ -128,7 +139,9 @@ export class TableObject extends DurableObject<Env> {
   override async alarm(): Promise<void> {
     const now = nowMs();
     const read = this.readOnce(now);
-    if (await this.relayed.run(now, this.address)) {
+    const searched = await this.relayed.run(now, this.address);
+    await this.reader.addRelayHashes(searched.found);
+    if (searched.read) {
       await read();
     }
 
@@ -257,7 +270,7 @@ export class TableObject extends DurableObject<Env> {
       return;
     }
 
-    await this.confirm(marker);
+    await this.settle(marker, found.exitCode === null);
     // This read folds the Timeout. A failed Timeout adds to the count of *Failed Timeouts*. When a
     // relayed search read in the same alarm, a later read folds the Timeout: the stored copy keeps
     // the past turn deadline, so the deadline check comes at once.
@@ -292,19 +305,20 @@ export class TableObject extends DurableObject<Env> {
       return;
     }
     if (seqno > marker.seqno) {
-      // The message reached the chain. The next alarm runs *Timeout scheduling* again.
-      await this.confirm(marker);
+      // The message reached the chain. The next alarm runs *Timeout scheduling* again. The last
+      // Timeout stays sent: the table object did not find the transaction of the table.
+      await this.settle(marker, false);
     } else if (!(await this.sendTimeout(marker.roundId))) {
       await this.ctx.storage.put(MARKER_KEY, later);
     }
   }
 
-  // Removes the marker and the deadline retry of a Timeout that reached the chain, and shows its last
-  // Timeout as confirmed.
-  private async confirm(marker: StoredMarker): Promise<void> {
+  // Removes the marker and the deadline retry of a Timeout that reached the chain. Only the successful
+  // transaction of the table for that Timeout makes its last Timeout confirmed (architecture.md, *State message*).
+  private async settle(marker: StoredMarker, confirmed: boolean): Promise<void> {
     const lastTimeout = await this.ctx.storage.get<LastTimeout>(LAST_TIMEOUT_KEY);
     await this.ctx.storage.delete([MARKER_KEY, RETRY_KEY]);
-    if (lastTimeout !== undefined && lastTimeout.sentAt === marker.sentAt) {
+    if (confirmed && lastTimeout !== undefined && lastTimeout.sentAt === marker.sentAt) {
       await this.ctx.storage.put<LastTimeout>(LAST_TIMEOUT_KEY, { ...lastTimeout, state: 'confirmed' });
     }
   }

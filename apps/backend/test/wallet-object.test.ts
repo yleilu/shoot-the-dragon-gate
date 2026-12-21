@@ -5,7 +5,7 @@ import { reset } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { maintainerWalletOf, WALLET_OBJECT_NAME } from '../src/wallet-object';
-import { FAKE_START_MS, useFakeClock } from './fake-clock';
+import { FAKE_START_MS, useFakeClock, useInstantWaits } from './fake-clock';
 import { useFakeTonApi } from './fake-ton-api';
 import { sentMessages } from './sent-message';
 import { addressOf } from './sockets';
@@ -38,6 +38,7 @@ describe('wallet object', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -152,19 +153,35 @@ describe('wallet object', () => {
     expect(await wallet().stats()).toMatchObject({ timeoutCount: 1 });
   });
 
-  test('architecture#2 a send that gets 429 twice counts no Timeout, and the next send signs the same seqno at once with no wait for the expiry time', async () => {
+  test('architecture#2 a send that gets 429 at each of its 5 tries counts no Timeout, and the next send signs the same seqno at once with no wait for the expiry time', async () => {
     useFakeClock(FAKE_START_MS);
-    fake.rateLimitNext(SEND_PATH, 2);
+    useInstantWaits();
+    fake.rateLimitNext(SEND_PATH, 5);
     const failed = await sendTimeout(TABLE_A, 1n).catch((error: unknown) => String(error));
 
     expect(failed).toContain('TON HTTP API answered 429');
     expect(await wallet().stats()).toEqual({ timeoutCount: 0, lastTimeout: null });
 
     const requestsBefore = fake.requests.length;
+    const sentAt = Date.now();
     const next = await sendTimeout(TABLE_B, 2n);
 
-    expect(next).toMatchObject({ seqno: 0, sentAt: FAKE_START_MS });
+    expect(next).toMatchObject({ seqno: 0, sentAt });
     expect(fake.requests.slice(requestsBefore).map(({ path }) => path)).toEqual([SEQNO_PATH, SEND_PATH]);
+  });
+
+  test('architecture#2 the wallet object stops the 429 tries of a Timeout send before the expiry time of the message', async () => {
+    useFakeClock(FAKE_START_MS);
+    // Each wait also takes 20 s, as a slow answer does. So the third wait ends after the expiry time.
+    const waits = useInstantWaits(20_000);
+    fake.rateLimitNext(SEND_PATH, 5);
+    const failed = await sendTimeout(TABLE_A, 1n).catch((error: unknown) => String(error));
+
+    expect(failed).toContain('TON HTTP API answered 429');
+    expect(waits).toEqual([1_000, 2_000, 4_000]);
+    // The third wait ends at 67 s, after the expiry time of 60 s, so no fourth try goes out.
+    expect(fake.requests.filter(({ path }) => path === SEND_PATH)).toHaveLength(3);
+    expect(Date.now()).toBeGreaterThanOrEqual(FAKE_START_MS + EXPIRY_MS);
   });
 
   test('architecture#2 a Timeout send reads the wallet status with the seqno, so it makes no account state request', async () => {

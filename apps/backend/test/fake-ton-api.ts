@@ -180,6 +180,16 @@ export class FakeTonApi {
   }
 
   /**
+   * Answers the next `count` calls of a get method with the status 429, for each address.
+   *
+   * @param method - The get method name, for example `get_config`.
+   * @param count - The number of 429 answers.
+   */
+  rateLimitMethod(method: string, count: number): void {
+    this.rateLimits.set(`method:${method}`, count);
+  }
+
+  /**
    * Holds the answer of the next request to a path until the test calls the returned function. The
    * answer holds the chain state at the time of the request.
    *
@@ -260,9 +270,10 @@ export class FakeTonApi {
     const named = address ?? searchParams.get('address') ?? searchParams.get('account');
     const all = address === null ? searchParams.getAll('address') : [address];
     this.requests.push({ path: pathname, address: named, method });
-    const limited = this.rateLimits.get(pathname) ?? 0;
+    const limitKey = method !== null && (this.rateLimits.get(`method:${method}`) ?? 0) > 0 ? `method:${method}` : pathname;
+    const limited = this.rateLimits.get(limitKey) ?? 0;
     if (limited > 0) {
-      this.rateLimits.set(pathname, limited - 1);
+      this.rateLimits.set(limitKey, limited - 1);
 
       return HttpResponse.json({ ok: false, error: 'Ratelimit exceed' }, { status: 429 });
     }

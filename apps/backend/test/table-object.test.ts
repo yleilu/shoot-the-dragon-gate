@@ -10,7 +10,7 @@ import { reset, runInDurableObject } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { maintainerWalletOf } from '../src/wallet-object';
-import { advanceBy, advanceTo, FAKE_START_MS, useFakeClock } from './fake-clock';
+import { advanceBy, advanceTo, FAKE_START_MS, useFakeClock, useInstantWaits } from './fake-clock';
 import { addTableTransaction, EMPTY_TABLE, FAKE_CONFIG, setTableGetters } from './fake-table';
 import { useFakeTonApi } from './fake-ton-api';
 import { addressOf, closeSockets, openTableSocket } from './sockets';
@@ -30,6 +30,7 @@ const FEE_PRICE_MAX_AGE_MS = 60_000;
 const BUDGET_STEP_MS = 1_000;
 const DEADLINE_S = FAKE_START_MS / 1000 + 60;
 const CONFIG_PATH = '/api/v2/getConfigParam';
+const BLOCK_TIME_PATH = '/api/v3/masterchainInfo';
 
 const MAINTAINER = maintainerWalletOf(env.MAINTAINER_SECRET_KEY).wallet.address.toRawString();
 
@@ -38,6 +39,12 @@ const tableStub = () => exports.TableObject.getByName(TABLE_RAW);
 
 const storedCopyOf = (): Promise<TableCopy | undefined> =>
   runInDurableObject(tableStub(), (_, state) => state.storage.get<TableCopy>('copy'));
+
+// The storage keys of the table object, with no key of the fee price cache or of the read times.
+const storedKeys = (): Promise<string[]> =>
+  runInDurableObject(tableStub(), async (_, state) =>
+    [...(await state.storage.list()).keys()].filter((key) => ['copy', 'status', 'version', 'config', 'failed'].includes(key))
+  );
 
 const alarmOf = (): Promise<number | null> => runInDurableObject(tableStub(), (_, state) => state.storage.getAlarm());
 
@@ -76,6 +83,7 @@ describe('table object', () => {
 
   afterEach(() => {
     closeSockets();
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -223,7 +231,7 @@ describe('table object', () => {
     expect(configReads(fake)).toBe(4);
   });
 
-  test('versioning#3 the state message of a ready table holds the config and the version, and the table object reads them one time at its first start', async () => {
+  test('architecture#4 the state message of a ready table holds the config and the version, with one get_config request, and an out-of-date table has a version and a null config', async () => {
     const { socket, first } = await connect();
     await advanceBy(READ_INTERVAL_MS, [tableStub()]);
     const second = (await socket.next()) as StateMessage;
@@ -237,15 +245,41 @@ describe('table object', () => {
     expect(tableMethods.filter((method) => method === 'get_config')).toHaveLength(1);
     // One get_version of the Worker before the table object, and one at the first start of the table object.
     expect(tableMethods.filter((method) => method === 'get_version')).toHaveLength(2);
+
+    socket.close();
+    await reset();
+    setTableGetters(fake, TABLE_RAW, turnOfAlice, [0, 0, 5]);
+    const configsBefore = fake.requests.filter(({ method }) => method === 'get_config').length;
+    const { first: outOfDate } = await connect();
+
+    expect(outOfDate).toMatchObject({ tableStatus: 'outOfDate', config: null, version: { major: 0, minor: 0, patch: 5 } });
+    expect(fake.requests.filter(({ method }) => method === 'get_config')).toHaveLength(configsBefore);
   });
 
-  test('versioning#3 the state message of an out-of-date table holds its version and no config', async () => {
-    setTableGetters(fake, TABLE_RAW, turnOfAlice, [0, 0, 5]);
+  test('architecture#4 a get_config that fails at the first start closes the table WebSocket with 4001 and stores no copy, no config and no version, and the next connect loads the table', async () => {
+    useInstantWaits();
+    fake.rateLimitMethod('get_config', 5);
+    const socket = await openTableSocket(TABLE);
+    await socket.next();
+
+    expect(await socket.closed).toEqual({ code: 4001, reason: 'readFailed' });
+    expect(await storedKeys()).toEqual([]);
 
     const { first } = await connect();
 
-    expect(first).toMatchObject({ tableStatus: 'outOfDate', config: null, version: { major: 0, minor: 0, patch: 5 } });
-    expect(fake.requests.some(({ method }) => method === 'get_config')).toBe(false);
+    expect(first.table).not.toBeNull();
+    expect(first.config).not.toBeNull();
+    expect(first.version).toEqual({ major: 0, minor: 1, patch: 0 });
+  });
+
+  test('architecture#4 a failed read after the first start keeps the table WebSocket open, and the next read sends a state message', async () => {
+    const { socket } = await connect();
+    fake.failingPaths.add(BLOCK_TIME_PATH);
+    await advanceBy(READ_INTERVAL_MS, [tableStub()]);
+    fake.failingPaths.delete(BLOCK_TIME_PATH);
+    await advanceBy(READ_INTERVAL_MS, [tableStub()]);
+
+    expect(await socket.next()).toMatchObject({ kind: 'state', tableStatus: 'ready' });
   });
 
   test('versioning#3 a table whose MINOR is lower than the MINOR of the backend is out of date and gets no table state', async () => {

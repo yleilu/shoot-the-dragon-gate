@@ -1,7 +1,8 @@
 // The first import: it sets `globalThis.window` before a TON library loads.
 import '../src/window';
+import { Address, beginCell } from '@ton/core';
 import { reset, runInDurableObject } from 'cloudflare:test';
-import { exports } from 'cloudflare:workers';
+import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { maintainerState } from '../src/maintainer-state';
 import { BACKEND_VERSION } from '../src/version';
@@ -9,7 +10,9 @@ import {
   connectConsole,
   consoleStub,
   countOf,
+  JETTON_MASTER,
   LOBBY_PATH,
+  LOBBY_RAW,
   MAINTAINER,
   MAINTAINER_TON,
   nextRead,
@@ -19,12 +22,12 @@ import {
   walletMessageOf,
   WALLETS
 } from './console-fixtures';
-import { advanceBy, advanceTo, FAKE_START_MS, useFakeClock } from './fake-clock';
+import { advanceBy, advanceTo, FAKE_START_MS, useFakeClock, useInstantWaits } from './fake-clock';
 import { EMPTY_TABLE, setTableGetters } from './fake-table';
 import { useFakeTonApi } from './fake-ton-api';
-import { addressOf, closeSockets, openSocket } from './sockets';
+import { addressOf, closeSockets, openSocket, openTableSocket } from './sockets';
 import { until } from './until';
-import type { ConsoleMessage } from '@stdg/backend-api';
+import type { ConsoleMessage, StateMessage } from '@stdg/backend-api';
 import type { FakeTableState } from './fake-table';
 import type { FakeTonApi } from './fake-ton-api';
 
@@ -36,6 +39,7 @@ const FEE_PRICES = {
   forward: { lumpPrice: '66667', bitPrice: '4369067', cellPrice: '436906667' }
 };
 const BLOCK_TIME_PATH = '/api/v3/masterchainInfo';
+const TABLE_READ_INTERVAL_MS = 2_000;
 // The default alarm margin of a table object before 20 lag samples exist.
 const DEFAULT_ALARM_MARGIN_MS = 1_500;
 const FEE_PRICE_MAX_AGE_MS = 60_000;
@@ -65,6 +69,7 @@ describe('console object', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     closeSockets();
     vi.useRealTimers();
   });
@@ -90,6 +95,8 @@ describe('console object', () => {
       kind: 'console',
       blockTime: fake.blockTimeMs,
       feePrices: FEE_PRICES,
+      lobby: LOBBY_RAW,
+      jettonMaster: JETTON_MASTER.toRawString(),
       maintainer: { address: MAINTAINER, ton: MAINTAINER_TON.toString(), timeoutsSent: 0, lastTimeout: null, state: 'ok' },
       tables: [tableAt(0).toRawString()],
       openResults: [],
@@ -101,6 +108,71 @@ describe('console object', () => {
     // The second read needs no fee prices, no getter and no jetton wallet address: they stay from the
     // first read. One request reads GameLobby and the maintainer wallet, one the 5 wallets and one their jetton wallets.
     expect(secondReadPaths.toSorted()).toEqual([LOBBY_PATH, BLOCK_TIME_PATH, '/api/v3/walletStates', '/api/v3/jetton/wallets'].toSorted());
+  });
+
+  test('architecture#4 each console message holds the lobby address and the jetton master address of the environment', async () => {
+    setConsoleChain(fake, { nextIndex: 1, open: [0] });
+    const { socket, first } = await connectConsole();
+    const second = await nextRead(socket);
+
+    [first, second].forEach((message) => {
+      expect(message.lobby).toBe(Address.parse(env.LOBBY_ADDRESS).toRawString());
+      expect(message.jettonMaster).toBe(Address.parse(env.JETTON_MASTER_ADDRESS).toRawString());
+    });
+  });
+
+  test('architecture#4 each address of a state message and a console message has the raw form', async () => {
+    setConsoleChain(fake, { nextIndex: 1, open: [0] });
+    const table = tableAt(0);
+    const [alice, bob] = WALLETS;
+    if (alice === undefined || bob === undefined) {
+      throw new Error('The test needs two wallets');
+    }
+    setTableGetters(fake, table.toRawString(), {
+      seats: [
+        { seatKey: 1, player: alice, timeoutCount: 0 },
+        { seatKey: 2, player: bob, timeoutCount: 0 }
+      ],
+      balances: [[alice, 5n]],
+      pot: 1n,
+      roundId: 1n,
+      turn: { player: alice, gate1: 2, gate2: 9, deadlineS: FAKE_START_MS / 1000 + 60 }
+    });
+    const { first: consoleMessage } = await connectConsole();
+    const tableSocket = await openTableSocket(table);
+    await tableSocket.next();
+    await tableSocket.next();
+    // A refused transaction from a player, with the sender in the user-friendly form as a toncenter answer can give it.
+    fake.transactions.push({
+      account: table.toRawString(),
+      hash: 'refused',
+      lt: 20n,
+      nowMs: 0,
+      inMessageHash: 'refused-message',
+      inMessage: { source: bob.toString(), body: beginCell().storeUint(0, 32).endCell().toBoc().toString('base64') },
+      exitCode: 1203
+    });
+    await advanceBy(TABLE_READ_INTERVAL_MS, [exports.TableObject.getByName(table.toRawString())]);
+    const state = (await tableSocket.next()) as StateMessage;
+    const { table: copy } = state;
+    if (copy === null || copy.turn === null) {
+      throw new Error('The state message has no table state');
+    }
+    const addresses = [
+      consoleMessage.lobby,
+      consoleMessage.jettonMaster,
+      consoleMessage.maintainer.address,
+      ...consoleMessage.tables,
+      ...consoleMessage.wallets.map(({ address }) => address),
+      ...copy.seats.map(({ player }) => player),
+      ...copy.balances.map(({ player }) => player),
+      copy.turn.player,
+      ...state.refused.map(({ sender }) => sender)
+    ];
+
+    expect(state.refused).toHaveLength(1);
+    expect(addresses.length).toBeGreaterThan(10);
+    addresses.forEach((address) => expect(address).toMatch(/^0:[0-9a-f]{64}$/));
   });
 
   test('architecture#4 the console read at the 60 s age of the fee prices reads no fee price, and the next 1 s step reads them with no console read', async () => {
@@ -214,6 +286,26 @@ describe('console object', () => {
     expect(fake.requests.length).toBe(before);
   });
 
+  test('architecture#4 a failed first read closes the console channel, and a failed later read keeps it open', async () => {
+    setConsoleChain(fake, { nextIndex: 1, open: [0] });
+    fake.failingPaths.add(BLOCK_TIME_PATH);
+    const refused = await openSocket('/console');
+    await refused.next();
+    refused.send({ kind: 'wallets', addresses: [] });
+
+    expect(await refused.closed).toEqual({ code: 4001, reason: 'readFailed' });
+
+    fake.failingPaths.delete(BLOCK_TIME_PATH);
+    await advanceBy(READ_INTERVAL_MS, [consoleStub()]);
+    const { socket } = await connectConsole();
+    fake.failingPaths.add(BLOCK_TIME_PATH);
+    await advanceBy(READ_INTERVAL_MS, [consoleStub()]);
+    fake.failingPaths.delete(BLOCK_TIME_PATH);
+    const later = await nextRead(socket);
+
+    expect(later.kind).toBe('console');
+  });
+
   test('architecture#4 each failed read of the maintainer wallet gives the state lost contact', async () => {
     setConsoleChain(fake, { nextIndex: 1, open: [0] });
     const { socket, first } = await connectConsole();
@@ -229,16 +321,17 @@ describe('console object', () => {
     expect(back.maintainer.state).toBe('ok');
   });
 
-  test('architecture#4 one 429 answer to the read of the maintainer wallet gives no lost contact, and two 429 answers give lost contact', async () => {
+  test('architecture#4 four 429 answers to the read of the maintainer wallet give no lost contact, and five 429 answers give lost contact', async () => {
     setConsoleChain(fake, { nextIndex: 1, open: [0] });
     const { socket } = await connectConsole();
-    fake.rateLimitNext(LOBBY_PATH, 1);
-    const once = await nextRead(socket);
-    fake.rateLimitNext(LOBBY_PATH, 2);
-    const twice = await nextRead(socket);
+    useInstantWaits();
+    fake.rateLimitNext(LOBBY_PATH, 4);
+    const fourTimes = await nextRead(socket);
+    fake.rateLimitNext(LOBBY_PATH, 5);
+    const fiveTimes = await nextRead(socket);
 
-    expect(once.maintainer.state).toBe('ok');
-    expect(twice.maintainer.state).toBe('lost contact');
+    expect(fourTimes.maintainer.state).toBe('ok');
+    expect(fiveTimes.maintainer.state).toBe('lost contact');
   });
 
   test('demo#6 the maintainer state is ok from 10 times the Timeout reserve, low from the reserve, too low below it, and lost contact after a failed read', () => {

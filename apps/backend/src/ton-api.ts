@@ -1,4 +1,5 @@
 import { Address } from '@ton/core';
+import { nowMs } from './clock';
 import type { RequestBudget } from './request-budget';
 
 // The client of the TON HTTP API (architecture.md, *TON HTTP API*). It uses toncenter API v3, and
@@ -65,13 +66,15 @@ export interface GetMethodResult {
 /** The status of a toncenter answer above the rate limit of the API key. */
 export const RATE_LIMITED = 429;
 
-// The wait before the second try after a 429 answer: the toncenter limit is a count for each 1 s
-// (architecture.md, *Request rate*).
+// The wait before the second try after a 429 answer: the toncenter limit is a count for each 1 s.
+// Each next wait is two times the wait before it (architecture.md, *TON HTTP API*, **Rate limit answer**).
 const RATE_LIMIT_WAIT_MS = 1_000;
+// The most tries after the first 429 answer: the waits are 1 s, 2 s, 4 s and 8 s.
+const RATE_LIMIT_RETRIES = 4;
 
 /**
  * A request to the TON HTTP API that failed: a network error or a status that is not 2xx. A 429 answer
- * gives this error only after the second try.
+ * gives this error after the last try, or when the deadline of the caller stops the tries.
  */
 export class TonApiError extends Error {
   readonly status: number | null;
@@ -90,6 +93,8 @@ interface TonApiOptions {
   readonly fetch: typeof fetch;
   /** The request budget of the object that owns the client. A client with no budget is not paced. */
   readonly budget?: RequestBudget;
+  /** The deadline of the caller in Unix milliseconds. It stops the tries after a 429 answer. */
+  readonly deadlineMs?: number;
 }
 
 interface RawTransaction {
@@ -159,6 +164,7 @@ export class TonApi {
   private readonly fetch: typeof fetch;
   private readonly budget: RequestBudget | null;
   private readonly paced: boolean;
+  private readonly deadlineMs: number | null;
 
   /**
    * @param options - `baseUrl`: the base URL of API v3. It must end in `/v3`, else the constructor
@@ -169,6 +175,7 @@ export class TonApi {
    */
   constructor(options: TonApiOptions, paced = true) {
     this.options = options;
+    this.deadlineMs = options.deadlineMs ?? null;
     this.budget = options.budget ?? null;
     this.paced = paced;
     this.v3 = options.baseUrl.replace(/\/+$/, '');
@@ -190,6 +197,17 @@ export class TonApi {
     return new TonApi(this.options, false);
   }
 
+  /**
+   * A view of this client whose requests stop their 429 tries at a deadline of the caller, for example
+   * the expiry time of a message. The view keeps the budget and the pacing of this client.
+   *
+   * @param deadlineMs - The deadline in Unix milliseconds.
+   * @returns The view.
+   */
+  withDeadline(deadlineMs: number): TonApi {
+    return new TonApi({ ...this.options, deadlineMs }, this.paced);
+  }
+
   /** True when the budget lets this client send one more request in the current step. */
   hasRoom(): boolean {
     return this.budget === null || !this.paced || this.budget.hasRoom();
@@ -206,12 +224,20 @@ export class TonApi {
         throw new TonApiError(`TON HTTP API request failed: ${String(error)}`, null);
       });
     let response = await send();
-    if (response.status === RATE_LIMITED) {
-      // toncenter counts its limit in 1 s windows. The second try waits for the next window. A second
-      // POST /message with the same BOC is safe: the chain accepts one message for each seqno.
-      // The first body is never read, so the client cancels it to free the connection.
+    for (let retry = 0; response.status === RATE_LIMITED; retry += 1) {
+      // A second POST /message with the same BOC is safe: the chain accepts one message for each seqno.
+      // The body of a 429 answer is never read, so the client cancels it to free the connection.
       await response.body?.cancel();
-      await scheduler.wait(RATE_LIMIT_WAIT_MS);
+      const waitMs = RATE_LIMIT_WAIT_MS * 2 ** retry;
+      const rateLimited = new TonApiError(`TON HTTP API answered ${RATE_LIMITED} after ${retry + 1} tries`, RATE_LIMITED);
+      if (retry === RATE_LIMIT_RETRIES || this.passes(nowMs() + waitMs)) {
+        throw rateLimited;
+      }
+
+      await scheduler.wait(waitMs);
+      if (this.passes(nowMs())) {
+        throw rateLimited;
+      }
       if (this.budget !== null) {
         this.budget.take(false);
       }
@@ -223,6 +249,11 @@ export class TonApi {
     }
 
     return (await response.json()) as T;
+  }
+
+  // True when the time is at or after the deadline of the caller.
+  private passes(time: number): boolean {
+    return this.deadlineMs !== null && time >= this.deadlineMs;
   }
 
   // The params are pairs, so a list parameter such as `address` can repeat.

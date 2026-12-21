@@ -44,7 +44,12 @@ const READ_AT_KEY = 'readAt';
 /** The test player wallets of one console channel, from its hello: raw addresses. */
 interface ChannelAttachment {
   readonly wallets: readonly string[];
+  /** True after the channel got its first console message. */
+  readonly sent?: boolean;
 }
+
+// The close code and reason of a channel whose first read failed (architecture.md, *TON HTTP API*, **Failed reads**).
+const READ_FAILED_CLOSE = { code: 4001, reason: 'readFailed' } as const;
 
 const rawOrNull = (text: unknown): string | null => {
   if (typeof text !== 'string') {
@@ -66,6 +71,13 @@ const walletsOf = (socket: WebSocket): readonly string[] => {
   }
 
   return attachment.wallets.filter((wallet): wallet is string => typeof wallet === 'string');
+};
+
+// True after the channel got its first console message.
+const hasSent = (socket: WebSocket): boolean => {
+  const attachment: unknown = socket.deserializeAttachment();
+
+  return typeof attachment === 'object' && attachment !== null && 'sent' in attachment && attachment.sent === true;
 };
 
 // The addresses of a console hello (`ConsoleHello`), or null for another message.
@@ -160,7 +172,7 @@ export class ConsoleObject extends DurableObject<Env> {
     }
 
     const wallets = addresses.map(rawOrNull).filter((wallet) => wallet !== null);
-    socket.serializeAttachment({ wallets } satisfies ChannelAttachment);
+    socket.serializeAttachment({ wallets, sent: hasSent(socket) } satisfies ChannelAttachment);
     const readAt = await this.ctx.storage.get<number>(READ_AT_KEY);
     if (readAt === undefined || nowMs() - readAt >= READ_INTERVAL_MS) {
       await this.readAndSend();
@@ -196,12 +208,14 @@ export class ConsoleObject extends DurableObject<Env> {
 
   // One read, then one console message to each channel. One request reads the accounts of the
   // maintainer wallet and of GameLobby. Its failure gives the state lost contact and keeps the stored
-  // list and results. Each other failed read sends nothing.
+  // list and results. Each other failed read sends nothing, and closes each channel with no console
+  // message yet.
   private async readAndSend(): Promise<void> {
     await this.ctx.storage.put(READ_AT_KEY, nowMs());
     const sockets = this.ctx.getWebSockets();
     const maintainer = maintainerWalletOf(this.env.MAINTAINER_SECRET_KEY).wallet.address.toRawString();
     const lobby = Address.parse(this.env.LOBBY_ADDRESS).toRawString();
+    const jettonMaster = Address.parse(this.env.JETTON_MASTER_ADDRESS).toRawString();
     try {
       const wallets = [...new Set(sockets.flatMap(walletsOf))];
       const [accounts, blockTime, feePrices, walletData, timeouts] = await Promise.all([
@@ -231,6 +245,8 @@ export class ConsoleObject extends DurableObject<Env> {
         const message: ConsoleMessage = {
           kind: 'console',
           blockTime,
+          lobby,
+          jettonMaster,
           feePrices,
           maintainer: status,
           tables,
@@ -240,12 +256,16 @@ export class ConsoleObject extends DurableObject<Env> {
         // A channel can close during the read. Its failed send does not stop the other channels.
         try {
           socket.send(JSON.stringify(message));
+          socket.serializeAttachment({ wallets: walletsOf(socket), sent: true } satisfies ChannelAttachment);
         } catch (error) {
           console.error('The send of a console message failed: %o', error);
         }
       });
     } catch (error) {
+      // A channel whose first read failed closes. A channel that got a console message stays open, and
+      // the next read time tries again.
       console.error('The read of the console object failed: %o', error);
+      sockets.filter((socket) => !hasSent(socket)).forEach((socket) => socket.close(READ_FAILED_CLOSE.code, READ_FAILED_CLOSE.reason));
     }
   }
 

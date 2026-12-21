@@ -57,7 +57,6 @@ export interface TableStateMessage {
   readonly turn: TurnMessage | null;
 }
 
-// WIP not final: docs/specs/architecture.md State message, tracked in M4 — the state message also carries the table config and version
 /** The config of a table from `get_config()`, with no version and no addresses. */
 export interface TableConfigMessage {
   readonly blind: string;
@@ -73,7 +72,26 @@ export interface TableVersionMessage {
   readonly minor: number;
   readonly patch: number;
 }
-// WIP end: docs/specs/architecture.md State message
+
+/**
+ * One recent event of a table. `hash` is the hash of the message of its transaction. For a message
+ * that the relay sent, it is the hash that the relay returned.
+ */
+export interface TableEventMessage {
+  /** The lt of the transaction of the event. */
+  readonly lt: string;
+  readonly hash: string;
+  /** The body of the event as a base64 BOC (`contracts/table.md`, *Events*). */
+  readonly body: string;
+}
+
+/** A transaction of a table that failed with an exit code, whose incoming message came from a player. */
+export interface RefusedTransactionMessage {
+  readonly sender: string;
+  readonly exitCode: number;
+  /** The hash of the message, as for `TableEventMessage`. */
+  readonly hash: string;
+}
 
 /** A message of the table object to each browser of the table. */
 export interface StateMessage {
@@ -81,14 +99,16 @@ export interface StateMessage {
   /** `null` while the table is not ready or out of date. */
   readonly table: TableStateMessage | null;
   readonly tableStatus: 'ready' | 'notReady' | 'outOfDate';
-  // WIP not final: docs/specs/architecture.md State message, tracked in M4 — the state message also carries the table config and version
   /** The config of a ready table. `null` while the table is not ready or out of date. */
   readonly config: TableConfigMessage | null;
   /** The version of the table. `null` while the table is not ready. */
   readonly version: TableVersionMessage | null;
-  // WIP end: docs/specs/architecture.md State message
   readonly blockTime: number;
   readonly feePrices: FeePricesMessage;
+  /** The last 50 events of the table, in `lt` order. */
+  readonly events: readonly TableEventMessage[];
+  /** The last 10 refused transactions of the table, in `lt` order. */
+  readonly refused: readonly RefusedTransactionMessage[];
   readonly maintainer: MaintainerField;
 }
 
@@ -104,9 +124,8 @@ export interface MaintainerStatusMessage {
 /** One open result of a test player wallet of the console channel. */
 export type OpenResultMessage =
   | { readonly kind: 'refused'; readonly queryId: string; readonly exitCode: number }
-  // WIP not final: docs/specs/architecture.md Console object, tracked in M4 — a bounce whose failed table transaction is not indexed gets a null exit code
+  /** `exitCode` is null when the backend could not read the failed table transaction of the bounce. */
   | { readonly kind: 'bounced'; readonly queryId: string; readonly exitCode: number | null }
-  // WIP end: docs/specs/architecture.md Console object
   | { readonly kind: 'opened'; readonly queryId: string; readonly table: string }
   | { readonly kind: 'accepted'; readonly queryId: string; readonly openedAt: number };
 
@@ -122,6 +141,10 @@ export interface WalletMessage {
 export interface ConsoleMessage {
   readonly kind: 'console';
   readonly blockTime: number;
+  /** The address of GameLobby, from the environment of the backend. */
+  readonly lobby: string;
+  /** The address of the jetton master of DGS, from the environment of the backend. */
+  readonly jettonMaster: string;
   readonly feePrices: FeePricesMessage;
   readonly maintainer: MaintainerStatusMessage;
   readonly tables: readonly string[];

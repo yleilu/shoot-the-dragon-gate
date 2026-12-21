@@ -17,7 +17,7 @@ describe('table that is not ready', () => {
     closeSockets();
   });
 
-  test('versioning#3 a table WebSocket to a table with version 0.0.0 gets the hello and a notReady state, and no table object exists', async () => {
+  test('architecture#4 a table WebSocket to a table that is not ready closes with 4000 after a state with a null version, and with 4001 when the version read fails', async () => {
     const fake = useFakeTonApi();
     fake.setTableVersion(NOT_READY_TABLE.toRawString(), [0, 0, 0]);
     fake.setTableVersion(READY_TABLE.toRawString(), [0, 1, 0]);
@@ -36,6 +36,8 @@ describe('table that is not ready', () => {
         gas: { flatGasLimit: '100', flatGasPrice: '6667', gasPrice: '4369067' },
         forward: { lumpPrice: '66667', bitPrice: '4369067', cellPrice: '436906667' }
       },
+      events: [],
+      refused: [],
       maintainer: { lastTimeout: null, timeoutFailing: null }
     });
     expect(await socket.closed).toEqual({ code: 4000, reason: 'notReady' });
@@ -45,5 +47,11 @@ describe('table that is not ready', () => {
     await (await openTableSocket(READY_TABLE)).next();
 
     expect(await tableObjectIds()).toEqual([env.TABLES.idFromName(READY_TABLE.toRawString()).toString()]);
+
+    // A table with no get_version result: the version read fails.
+    const unreadable = await openTableSocket(addressOf(9));
+
+    expect(await unreadable.next()).toEqual({ kind: 'hello', version: BACKEND_VERSION });
+    expect(await unreadable.closed).toEqual({ code: 4001, reason: 'readFailed' });
   });
 });

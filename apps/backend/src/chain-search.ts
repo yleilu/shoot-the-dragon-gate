@@ -1,6 +1,7 @@
 import { BudgetSpentError, nextStepAt } from './request-budget';
 import { SEARCH_INTERVAL_MS } from './timeout-schedule';
-import type { TonApi } from './ton-api';
+import type { RelayHash } from './recent-events';
+import type { TonApi, TonTransaction } from './ton-api';
 
 // The search for a relayed message (architecture.md, *Chain reads*, time 2). Each time is in Unix
 // milliseconds.
@@ -65,17 +66,21 @@ export class RelayedSearch {
    *
    * @param now - The current time.
    * @param table - The raw address of the table.
-   * @returns True when a message stopped waiting, so the table object reads the chain one time.
+   * @returns `read`: true when a message stopped waiting, so the table object reads the chain one
+   *   time. `found`: the hash of the incoming message of each table transaction that the search found,
+   *   with the hash that the relay returned. A failed table transaction is in it too, so the refused
+   *   transaction holds the relay hash.
    */
-  async run(now: number, table: string): Promise<boolean> {
+  async run(now: number, table: string): Promise<{ readonly read: boolean; readonly found: readonly RelayHash[] }> {
     const due = (await this.stored()).filter(({ searchAt }) => searchAt <= now);
+    const found: RelayHash[] = [];
     const outcomes = await Promise.all(
       due.map(async ({ hash, expiresAt }): Promise<'done' | 'waiting' | 'refused'> => {
         if (now >= expiresAt) {
           return 'done';
         }
 
-        const found = await this.api.findTraceTransaction(hash, table).catch((error: unknown) => {
+        const transaction: TonTransaction | 'refused' | null = await this.api.findTraceTransaction(hash, table).catch((error: unknown) => {
           if (error instanceof BudgetSpentError) {
             return 'refused' as const;
           }
@@ -84,8 +89,13 @@ export class RelayedSearch {
 
           return null;
         });
+        if (transaction === 'refused' || transaction === null) {
+          return transaction === null ? 'waiting' : transaction;
+        }
 
-        return found === 'refused' ? found : found === null ? 'waiting' : 'done';
+        found.push({ messageHash: transaction.inMessageHash ?? transaction.hash, relayHash: hash });
+
+        return 'done';
       })
     );
     const hashesWith = (outcome: string): Set<string> => new Set(due.filter((_, index) => outcomes[index] === outcome).map(({ hash }) => hash));
@@ -105,6 +115,6 @@ export class RelayedSearch {
       .map((relayed) => ({ ...relayed, searchAt: searchAtOf(relayed) }));
     await (next.length === 0 ? this.storage.delete(RELAYED_KEY) : this.storage.put<StoredRelayed[]>(RELAYED_KEY, next));
 
-    return doneHashes.size > 0;
+    return { read: doneHashes.size > 0, found };
   }
 }

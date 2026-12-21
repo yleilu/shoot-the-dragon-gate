@@ -118,7 +118,8 @@ export class WalletObject extends DurableObject<Env> {
       .endCell()
       .toBoc()
       .toString('base64');
-    const hash = await api.sendBoc(boc).catch((error: unknown) => {
+    // The tries after a 429 answer stop at the expiry time: after it, the wallet rejects the message.
+    const hash = await api.withDeadline(expiresAt).sendBoc(boc).catch((error: unknown) => {
       // toncenter refused the message above its rate limit, so the chain never got it. The next send
       // can sign this seqno at once and need not wait for the expiry time.
       if (error instanceof TonApiError && error.status === RATE_LIMITED) {

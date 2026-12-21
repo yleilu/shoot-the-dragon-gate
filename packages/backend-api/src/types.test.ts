@@ -11,11 +11,13 @@ import type {
   MaintainerField,
   MaintainerStatusMessage,
   OpenResultMessage,
+  RefusedTransactionMessage,
   RelayRequest,
   RelayResponse,
   SeatMessage,
   StateMessage,
   TableConfigMessage,
+  TableEventMessage,
   TableStateMessage,
   TableVersionMessage,
   TurnMessage,
@@ -53,6 +55,10 @@ const config = { blind: '1000000000', turnTime: 30, deckCount: 1, minPlayers: 2,
 
 const version = { major: 0, minor: 1, patch: 0 } satisfies TableVersionMessage;
 
+const event = { lt: '120', hash: 'aGFzaA==', body: 'te6cckEBAQEAAgAAAEysuc0=' } satisfies TableEventMessage;
+
+const refused = { sender: PLAYER, exitCode: 1203, hash: 'aGFzaA==' } satisfies RefusedTransactionMessage;
+
 const state = {
   kind: 'state',
   table,
@@ -61,6 +67,8 @@ const state = {
   version,
   blockTime: 1_766_300_000_000,
   feePrices,
+  events: [event],
+  refused: [refused],
   maintainer
 } satisfies StateMessage;
 
@@ -79,6 +87,8 @@ const wallet = { address: PLAYER, seqno: 4, ton: '900000000', dgs: '5000000000' 
 const consoleMessage = {
   kind: 'console',
   blockTime: 1_766_300_000_000,
+  lobby: TABLE,
+  jettonMaster: TABLE,
   feePrices,
   maintainer: maintainerStatus,
   tables: [TABLE],
@@ -104,6 +114,8 @@ const fixtures: Readonly<Record<string, Record<string, unknown>>> = {
   TableStateMessage: table,
   TableConfigMessage: config,
   TableVersionMessage: version,
+  TableEventMessage: event,
+  RefusedTransactionMessage: refused,
   StateMessage: state,
   MaintainerStatusMessage: maintainerStatus,
   OpenResultMessage: openResult,

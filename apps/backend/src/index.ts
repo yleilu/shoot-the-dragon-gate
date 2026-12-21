@@ -6,6 +6,7 @@ import { CONSOLE_OBJECT_NAME } from './console-object';
 import { LobbyTableCache } from './lobby-tables';
 import { isNotReady, readFeePrices, readTableVersion } from './reads';
 import { relayBoc } from './relay';
+import { READ_FAILED_CLOSE } from './table-object';
 import { TonApiError, tonApiOf } from './ton-api';
 import type { ConsoleObject } from './console-object';
 import type { RelayDeps } from './relay';
@@ -19,8 +20,6 @@ export { WalletObject } from './wallet-object';
 
 /** The close code and reason of a table WebSocket to a table that is not ready. */
 const NOT_READY_CLOSE = { code: 4000, reason: 'notReady' } as const;
-/** The close code and reason of a table WebSocket when the Worker cannot read the table, for example after a 429. */
-const READ_FAILED_CLOSE = { code: 4001, reason: 'readFailed' } as const;
 const HELLO: HelloMessage = { kind: 'hello', version: BACKEND_VERSION };
 const TABLE_PATH = /^\/tables\/([^/]+)$/;
 const RELAY_PATH = '/relay';
@@ -56,12 +55,12 @@ const notReadySocket = async (api: TonApi): Promise<Response> => {
     kind: 'state',
     table: null,
     tableStatus: 'notReady',
-    // WIP not final: docs/specs/architecture.md State message, tracked in M4 — the state message also carries the table config and version
     config: null,
     version: null,
-    // WIP end: docs/specs/architecture.md State message
     blockTime,
     feePrices,
+    events: [],
+    refused: [],
     maintainer: { lastTimeout: null, timeoutFailing: null }
   };
 

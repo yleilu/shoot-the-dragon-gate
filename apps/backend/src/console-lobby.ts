@@ -181,7 +181,6 @@ export class ConsoleLobby {
           return { opener: event.opener, result: { kind: 'bounced', queryId, exitCode: failed.exitCode } };
         }
 
-        // WIP not final: docs/specs/architecture.md Console object, tracked in M4 — a bounce whose failed table transaction is not indexed gets a null exit code
         const { bounce_lt: bounceLt, bounce_tries: tries } = this.state();
         const tried = bounceLt === transaction.lt.toString() ? tries + 1 : 1;
         if (failed === null && blockTime - transaction.nowMs <= BOUNCE_WAIT_MS && tried < BOUNCE_TRIES) {
@@ -189,7 +188,6 @@ export class ConsoleLobby {
         }
 
         return { opener: event.opener, result: { kind: 'bounced', queryId, exitCode: null } };
-        // WIP end: docs/specs/architecture.md Console object
       }
     }
   }

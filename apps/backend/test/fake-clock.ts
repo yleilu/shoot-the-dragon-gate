@@ -69,3 +69,20 @@ export const advanceTo = async (ms: number, stubs: readonly DurableObjectStub[])
  */
 export const advanceBy = (deltaMs: number, stubs: readonly DurableObjectStub[]): Promise<number> =>
   advanceTo(Date.now() + deltaMs, stubs);
+
+/**
+ * Makes `scheduler.wait` return at once and move the fake clock by the wait plus `extraMs`. So a test
+ * of a wait after a 429 answer runs with no real wait. Call `vi.restoreAllMocks()` at the test end.
+ *
+ * @param extraMs - A time that each wait adds, for example a slow answer after the wait.
+ * @returns The length of each wait, in the order of the waits.
+ */
+export const useInstantWaits = (extraMs = 0): number[] => {
+  const waits: number[] = [];
+  vi.spyOn(scheduler, 'wait').mockImplementation(async (ms: number) => {
+    waits.push(ms);
+    vi.setSystemTime(Date.now() + ms + extraMs);
+  });
+
+  return waits;
+};

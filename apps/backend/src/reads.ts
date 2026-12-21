@@ -27,7 +27,6 @@ export const readTableVersion = async (api: TonApi, address: string): Promise<Ve
   return [major, minor, patch];
 };
 
-// WIP not final: docs/specs/architecture.md State message, tracked in M4 — the state message also carries the table config and version
 /**
  * Reads `get_config()` of a ready table for its state messages. The config never changes after the
  * table is ready, so the table object reads it one time.
@@ -50,7 +49,6 @@ export const readTableConfig = async (api: TonApi, address: string): Promise<Tab
     maxSeats: Number(config.maxSeats)
   };
 };
-// WIP end: docs/specs/architecture.md State message
 
 /** True for the version 0.0.0 of a table with no config (versioning.md, *Terms*). */
 export const isNotReady = ([major, minor, patch]: Version): boolean => major === 0 && minor === 0 && patch === 0;

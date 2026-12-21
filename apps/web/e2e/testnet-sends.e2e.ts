@@ -403,6 +403,12 @@ test('demo#10 a Timeout between two card actions: the row of Alice keeps "Shoot 
   await expect(page.getByTestId('turn-player')).toHaveText('Bob');
   await expect(page.getByTestId('card-result')).toHaveText('');
   await expect(aliceRow.getByTestId('row-card-result-Alice')).toHaveText('sending');
+  // The Shoot of Alice is still pending, but the card shows another screen: Pass and Shoot of the
+  // card of Bob are enabled with no spinner (demo.md *Reactions*, **Card actions and a new screen**).
+  const bobShoot = page.getByTestId('on-turn-card').getByRole('button', { name: 'Shoot', exact: true });
+  await expect(bobShoot).toBeEnabled();
+  await expect(bobShoot.locator('[data-slot="spinner"]')).toHaveCount(0);
+  await expect(page.getByTestId('on-turn-card').getByRole('button', { name: 'Pass', exact: true })).toBeEnabled();
   await page.getByTestId('on-turn-card').getByRole('button', { name: 'Pass', exact: true }).click();
   await expect.poll(() => backend.hashes.length).toBe(2);
 

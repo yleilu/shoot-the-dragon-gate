@@ -80,6 +80,32 @@ const pressShootThenPass = (page: Page): Promise<void> =>
     button('Pass').click();
   });
 
+/**
+ * Records, after each change of the page, the spinner and the disabled state of the Pass and Shoot
+ * buttons of the card while the card shows the turn screen of `player`.
+ *
+ * @returns A function that gives the records so far.
+ */
+const watchScreenButtons = async (page: Page, player: string): Promise<() => Promise<readonly { spinner: boolean; disabled: boolean }[]>> => {
+  await page.evaluate((shownPlayer) => {
+    const records: { spinner: boolean; disabled: boolean }[] = [];
+    (window as unknown as { __screenButtons: typeof records }).__screenButtons = records;
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="turn-player"]')?.textContent !== shownPlayer) {
+        return;
+      }
+      const buttons = [...(document.querySelector('[data-testid="on-turn-card"]')?.querySelectorAll('button') ?? [])].filter((element) =>
+        ['Pass', 'Shoot'].includes(element.textContent?.trim() ?? ''),
+      );
+      for (const button of buttons) {
+        records.push({ spinner: button.querySelector('[data-slot="spinner"]') !== null, disabled: button.getAttribute('aria-disabled') === 'true' });
+      }
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  }, player);
+
+  return () => page.evaluate(() => (window as unknown as { __screenButtons: { spinner: boolean; disabled: boolean }[] }).__screenButtons);
+};
+
 test('demo#8 cases 8 to 10: a bet below one blind, a 25% step below one blind and a bet above the pot are refused', async ({
   page,
 }) => {
@@ -292,6 +318,9 @@ test('demo#8 case 44: a Shoot whose turn moves to the next player before the res
   await seatBobOnTurn(page, { bob: '50', alice: '50', cards: 'Inside' });
   // The next round deals Inside again, so that the card shows a turn after the Shoot.
   await sendPreset(page, 'Inside');
+  // In simulated mode the Shoot of Bob is pending only a short time after the turn moves. The
+  // observer records each state of the buttons of the card while the card shows the screen of Alice.
+  const aliceScreen = await watchScreenButtons(page, 'Alice');
 
   await cardButton(page, 'Shoot').click();
 
@@ -299,6 +328,10 @@ test('demo#8 case 44: a Shoot whose turn moves to the next player before the res
   await expect(page.getByTestId('card-result')).toHaveText('');
   await expect(cardButton(page, 'Pass')).toBeEnabled();
   await expect(cardButton(page, 'Shoot')).toBeEnabled();
+  // The pending Shoot of Bob belongs to his screen: no state of the screen of Alice has a spinner or a disabled button.
+  const shown = await aliceScreen();
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown.filter(({ spinner, disabled }) => spinner || disabled)).toEqual([]);
   await expect(playerRow(page, 'Bob').getByTestId('row-card-Bob')).toContainText('Shoot (card)');
   await settledReaction(playerRow(page, 'Bob'), 'row-card-result-Bob');
   await expect(playerRow(page, 'Alice').getByTestId('row-card-Alice')).toHaveCount(0);

@@ -25,8 +25,12 @@ import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { actionReactionsAtom, cardKey, chainAtom, pendingAtom, pendingKey, pressAtom, pressResultAtom, trackPendingAtom, turnInputAtom } from '@/state/atoms';
 
-/** The key of Pass or Shoot of the on-turn card of a table in `pendingAtom`. */
-const cardPendingKey = (table: string, action: TableActionInput['action']): string => pendingKey('card', table, action);
+/**
+ * The key of Pass or Shoot of one screen of the on-turn card in `pendingAtom`: the table, the round
+ * and the player of the screen, with the action (demo.md *Reactions*, **Card actions and a new screen**).
+ */
+const cardPendingKey = (table: string, roundId: bigint, player: string, action: TableActionInput['action']): string =>
+  pendingKey(cardKey(table, roundId, player), action);
 
 // The deadline lock starts when the chain time is this many seconds or less before the turn
 // deadline (demo.md *On-turn card*, *Deadline lock*).
@@ -160,7 +164,7 @@ const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, 
               hintClassName="flex flex-[2_1_0]"
               hint={unknownHint}
               className="flex-auto"
-              pending={pending.has(cardPendingKey(tableAddress, 'Pass'))}
+              pending={pending.has(cardPendingKey(tableAddress, roundId, turn.player, 'Pass'))}
               onClick={() => onAct({ player: turn.player, action: 'Pass' }, () => chain.pass(turn.player, tableAddress, roundId))}
             >
               Pass
@@ -170,7 +174,7 @@ const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, 
               hintClassName="flex flex-[3_1_0]"
               hint={unknownHint}
               className="flex-auto font-semibold"
-              pending={pending.has(cardPendingKey(tableAddress, 'Shoot'))}
+              pending={pending.has(cardPendingKey(tableAddress, roundId, turn.player, 'Shoot'))}
               onClick={() =>
                 onAct({ player: turn.player, action: 'Shoot', bet }, () =>
                   chain.shoot(turn.player, tableAddress, bet, equalGates ? choice : null, roundId),
@@ -235,7 +239,7 @@ export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStal
     const key = cardKey(table.address, roundId, input.player);
     const pressed = press(key, input, sendingReaction());
     const result = run().then((accepted) => chain.settle(table.address, accepted));
-    trackPending(cardPendingKey(table.address, input.action), result);
+    trackPending(cardPendingKey(table.address, roundId, input.player, input.action), result);
     result.then(
       (settled) => pressResult(key, pressed, tableActionReaction(settled, input, chain.snapshot(), table.address)),
       (error: unknown) => {

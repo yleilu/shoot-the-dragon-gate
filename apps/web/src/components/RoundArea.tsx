@@ -1,4 +1,4 @@
-import type { ChainSnapshot, ReadyTableView, TableView } from '@/chain/types';
+import type { ChainSnapshot, ChannelState, ReadyTableView, TableView } from '@/chain/types';
 import type { Countdown } from '@/game/countdown';
 import { CardFace } from '@/components/CardFace';
 import { NextStepLine, nextStepText } from '@/components/NextStepLine';
@@ -29,6 +29,8 @@ interface RoundAreaProps {
   readonly snapshot: ChainSnapshot;
   /** The turn countdown of the page, or `null` when no turn waits. */
   readonly countdown: Countdown | null;
+  /** The table channel of the page in testnet mode, or `null`. The countdown of the page reads the same channel. */
+  readonly tableChannel: ChannelState | null;
   /** The label of the button that the on-turn card waits for, or `null`. */
   readonly waitLabel: string | null;
   /** The number of waiting screens after the shown screen (`<K>` of the lag line). */
@@ -39,9 +41,9 @@ interface RoundAreaProps {
  * The round area of a table page (demo.md *Round area*): the next step line, the cards, the pot,
  * the seat ring and the round history.
  */
-export const RoundArea = ({ table, snapshot, countdown, waitLabel, screensAfter }: RoundAreaProps): React.JSX.Element => {
+export const RoundArea = ({ table, snapshot, countdown, tableChannel, waitLabel, screensAfter }: RoundAreaProps): React.JSX.Element => {
   const { gate1, gate2, hitCard } = roundCards(table);
-  // WIP not final: docs/specs/demo.md Round area, tracked in P3 — the table channel and the names of the players of other browsers come in later tasks
+  // WIP not final: docs/specs/demo.md Round area, tracked in P3 — the names of the players of other browsers come in a later task
   const step = nextStepText({
     table,
     countdown,
@@ -49,7 +51,7 @@ export const RoundArea = ({ table, snapshot, countdown, waitLabel, screensAfter 
     maintainer: snapshot.maintainer,
     shownLabel: waitLabel,
     screensAfter,
-    tableChannel: null,
+    tableChannel,
     names: new Map(snapshot.players.map(({ address, name }) => [address, name])),
   });
   // WIP end: docs/specs/demo.md Round area

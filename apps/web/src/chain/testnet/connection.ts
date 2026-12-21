@@ -2,7 +2,7 @@ import { Address } from '@ton/core';
 import type { ConsoleMessage, StateMessage } from '@stdg/backend-api';
 import { CLIENT_VERSION, majorMinor } from '../../version';
 import type { Clock, Timer } from '../clock';
-import type { ChainConnection, ChainSnapshot, PlayerResult, TestKeysControl } from '../types';
+import type { ChainConnection, ChainSnapshot, ChannelState, PlayerResult, TestKeysControl } from '../types';
 import { browserConnect } from './channel';
 import type { Connect } from './channel';
 import { openConsoleChannel } from './console-channel';
@@ -15,7 +15,7 @@ import type { Fetch } from './relay-client';
 import { createPendingCards, createWalletSender, depositMessage, openMessage, tableMessages } from './sends';
 import type { BuildOutgoing } from './sends';
 import { withNewEvents, withRefusals } from './recent';
-import { mismatchedBackend, NEW_TABLE_CHANNEL, outOfDateVersion, tableViewOf, testnetSnapshot } from './snapshot';
+import { mismatchedBackend, NEW_TABLE_CHANNEL, outOfDateVersion, secondsOf, tableViewOf, testnetSnapshot } from './snapshot';
 import type { TableChannelState, TestnetState } from './snapshot';
 import { openTableChannel } from './table-channel';
 
@@ -81,6 +81,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     wallets: testWallets.map(({ name, address }) => ({ name, address: address.toRawString() })),
     consoleVersion: null,
     console: null,
+    consoleChannel: null,
     noConsoleMessage: false,
     tables: new Map(),
   };
@@ -148,12 +149,14 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
           events: withNewEvents(events, message.events),
           refusals: withRefusals(refusals, message.refused),
           readFailed: false,
+          channel: { live: true, lastUpdate: secondsOf(message.blockTime) },
         }));
       },
       onClose: (code) => {
-        if (code === READ_FAILED_CODE) {
-          updateTable(table, () => ({ readFailed: true }));
-        }
+        updateTable(table, ({ readFailed, channel }) => ({
+          readFailed: readFailed || code === READ_FAILED_CODE,
+          channel: { live: false, lastUpdate: channel === null ? null : channel.lastUpdate },
+        }));
       },
     });
   };
@@ -167,7 +170,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
       tables.map((table): [string, TableChannelState] => [table, state.tables.get(table) ?? NEW_TABLE_CHANNEL]),
     );
     opens.read(message.openResults);
-    update({ ...state, console: message, noConsoleMessage: false, tables: channels });
+    update({ ...state, console: message, consoleChannel: { live: true, lastUpdate: secondsOf(message.blockTime) }, noConsoleMessage: false, tables: channels });
     added.forEach(openTable);
   };
 
@@ -188,9 +191,8 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     // object*). A close before the first console message also gives lost contact at once. After a
     // console message, each other close leaves the state to the 10 s rule.
     onClose: (code) => {
-      if (code === READ_FAILED_CODE || state.console === null) {
-        update({ ...state, noConsoleMessage: true });
-      }
+      const consoleChannel: ChannelState = { live: false, lastUpdate: state.consoleChannel === null ? null : state.consoleChannel.lastUpdate };
+      update({ ...state, consoleChannel, noConsoleMessage: state.noConsoleMessage || code === READ_FAILED_CODE || state.console === null });
     },
   });
 

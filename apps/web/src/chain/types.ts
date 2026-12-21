@@ -275,6 +275,16 @@ export interface ChainSnapshot {
   readonly pendingOpen: PendingOpen | null;
   /** Testnet mode: true until the first console message, which gives the seqnos and the fee prices of the sends. */
   readonly connecting: boolean;
+  /**
+   * Testnet mode: the state of the console channel, or `null` before its first console message and
+   * its first close. Simulated mode: `null`.
+   */
+  readonly consoleChannel: ChannelState | null;
+  /**
+   * Testnet mode: the state of the channel of each table, by raw table address. A table has an entry
+   * after its first state message or its first close. Simulated mode: an empty map.
+   */
+  readonly tableChannels: ReadonlyMap<string, ChannelState>;
 }
 
 export interface TestControls {

@@ -72,10 +72,10 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   }
   const notice = acked === undefined ? null : pendingNotice(table.history, acked);
   const lag = acked === undefined ? null : lagLine(table.history, acked, table.roundId);
+  // The table channel of this render. The countdown and the Next step line both read it, so they agree on an offline table.
+  const tableChannel = snapshot.tableChannels.get(address) ?? null;
   // The one countdown of this render: the row, the Next step line and the turn screen read it (demo.md **Turn countdown**).
-  // WIP not final: docs/specs/demo.md Turn countdown, tracked in P3 — the table channel comes in a later task, so the value is never stale
-  const countdown = turnCountdown(table.turn, snapshot.chainTime, false);
-  // WIP end: docs/specs/demo.md Turn countdown
+  const countdown = turnCountdown(table.turn, snapshot.chainTime, tableChannel !== null && !tableChannel.live);
   const seated = seatedPlayers(table, snapshot.players);
   const bench = snapshot.players.filter(({ name }) => !table.seats.some((seat) => seat.player === name));
   const rowKey = (player: string): string => pendingKey('row', address, player);
@@ -105,7 +105,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       </p>
     ) : (
       <div className="flex flex-wrap items-stretch gap-5">
-        <RoundArea table={ready} snapshot={snapshot} countdown={countdown} waitLabel={waitLabel(notice)} screensAfter={lag?.left ?? 0} />
+        <RoundArea table={ready} snapshot={snapshot} countdown={countdown} tableChannel={tableChannel} waitLabel={waitLabel(notice)} screensAfter={lag?.left ?? 0} />
         <OnTurnCard
           table={table}
           snapshot={snapshot}

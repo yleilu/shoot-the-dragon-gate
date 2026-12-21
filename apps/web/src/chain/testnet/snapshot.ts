@@ -1,7 +1,7 @@
 import { Address } from '@ton/core';
 import type { ConsoleMessage, MaintainerStatusMessage, StateMessage, TableEventMessage, TableVersionMessage, TurnMessage } from '@stdg/backend-api';
 import { CLIENT_VERSION, majorMinor } from '../../version';
-import type { ChainSnapshot, OpenLogEntry, PendingOpen, MaintainerState, MaintainerStatus, PlayerView, RefusedResult, TableConfigView, TableView, TurnView } from '../types';
+import type { ChainSnapshot, ChannelState, OpenLogEntry, PendingOpen, MaintainerState, MaintainerStatus, PlayerView, RefusedResult, TableConfigView, TableView, TurnView } from '../types';
 import { historyOf } from './recent';
 
 /** One test player wallet: its player name and its raw address. */
@@ -22,10 +22,19 @@ export interface TableChannelState {
   readonly refusals: ReadonlyMap<string, RefusedResult>;
   /** True after a close with 4001, until the next state message (`demo.md` *Reactions*, **Table read failure**). */
   readonly readFailed: boolean;
+  /** The WebSocket state, or `null` before the first state message and the first close. */
+  readonly channel: ChannelState | null;
 }
 
 /** The channel state of a table before its first message. */
-export const NEW_TABLE_CHANNEL: TableChannelState = { backendVersion: null, state: null, events: [], refusals: new Map(), readFailed: false };
+export const NEW_TABLE_CHANNEL: TableChannelState = {
+  backendVersion: null,
+  state: null,
+  events: [],
+  refusals: new Map(),
+  readFailed: false,
+  channel: null,
+};
 
 /** The state of the testnet chain connection, from the messages of its channels. */
 export interface TestnetState {
@@ -34,6 +43,8 @@ export interface TestnetState {
   readonly consoleVersion: string | null;
   /** The last console message, or `null` before the first one. */
   readonly console: ConsoleMessage | null;
+  /** The WebSocket state of the console channel, or `null` before the first console message and the first close. */
+  readonly consoleChannel: ChannelState | null;
   /** True when the console got no console message for 10 s (`demo.md` *Maintainer status*). */
   readonly noConsoleMessage: boolean;
   /** The lobby tables of the last console message, by raw address, in the order of the list. */
@@ -42,7 +53,7 @@ export interface TestnetState {
 
 const MS_PER_SECOND = 1e3;
 
-const secondsOf = (ms: number): number => Math.floor(ms / MS_PER_SECOND);
+export const secondsOf = (ms: number): number => Math.floor(ms / MS_PER_SECOND);
 
 /**
  * The backend version that differs from the console in MAJOR.MINOR: of the console channel first,
@@ -206,4 +217,6 @@ export const testnetSnapshot = (
   openLog: opens.openLog(),
   pendingOpen: opens.pendingOpen(),
   connecting: state.console === null,
+  consoleChannel: state.consoleChannel,
+  tableChannels: new Map([...state.tables].flatMap(([address, { channel }]): [string, ChannelState][] => (channel === null ? [] : [[address, channel]]))),
 });

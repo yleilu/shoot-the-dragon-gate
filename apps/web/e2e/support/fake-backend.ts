@@ -55,6 +55,10 @@ export interface FakeBackend {
   readonly sendState: (table: string, message: StateMessage) => void;
   /** Sends a console message on the open console channel. */
   readonly sendConsole: (message: ConsoleMessage) => void;
+  /** Closes the open WebSocket of a table with `code`, as a dropped connection. */
+  readonly closeTable: (table: string, code: number) => Promise<void>;
+  /** Closes the open console channel with `code`, as a dropped connection. */
+  readonly closeConsole: (code: number) => Promise<void>;
   /** Changes the answer of the relay for the next requests. */
   readonly setRelay: (mode: RelayMode) => void;
 }
@@ -147,6 +151,19 @@ export const installFakeBackend = async (page: Page, script: FakeBackendScript):
         throw new Error('The console opened no console channel');
       }
       consoleSocket.send(JSON.stringify(message));
+    },
+    closeTable: async (table, code) => {
+      const socket = tableSockets.get(table);
+      if (socket === undefined) {
+        throw new Error(`The console opened no WebSocket of the table ${table}`);
+      }
+      await socket.close({ code, reason: 'dropped' });
+    },
+    closeConsole: async (code) => {
+      if (consoleSocket === null) {
+        throw new Error('The console opened no console channel');
+      }
+      await consoleSocket.close({ code, reason: 'dropped' });
     },
     setRelay: (mode) => {
       relay = mode;

@@ -353,3 +353,90 @@ test('versioning#3 a table WebSocket that sends a notReady state and closes with
   await expect.poll(() => backend.tableOpens(TABLE_A)).toBe(2);
   expect(backend.tableOpens(TABLE_B)).toBe(1);
 });
+
+/** A state message of TABLE_A with Alice on turn: the first hello address, a turn deadline 30 s after the start. */
+const aliceOnTurn = (addresses: readonly string[], blockTime: number): ReturnType<typeof stateMessage> => {
+  const [alice = '', bob = ''] = addresses;
+
+  return stateMessage({
+    blockTime,
+    table: tableState({
+      seats: [
+        { seatKey: 1, player: alice, paid: true, pendingSkip: false, timeoutCount: 0 },
+        { seatKey: 2, player: bob, paid: true, pendingSkip: false, timeoutCount: 0 },
+      ],
+      balances: [
+        { player: alice, balance: '50000000000' },
+        { player: bob, balance: '50000000000' },
+      ],
+      pot: '2000000000',
+      turn: { seatKey: 1, player: alice, gate1: 2, gate2: 30, deadline: START_MS + 30_000 },
+    }),
+  });
+};
+
+test('demo#6 table channel drop and reconnect: the item, rule 0 and the countdown show the drop, Pass and Shoot stay enabled, and the next state message shows table live', async ({
+  page,
+}) => {
+  const backend = await installFakeBackend(page, {
+    console: (addresses) => [consoleWithWallets(addresses)],
+    tables: { [TABLE_A]: { states: [stateMessage()], reopen: { states: [] } }, [TABLE_B]: { states: [stateMessage()] } },
+  });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+  backend.sendState(TABLE_A, aliceOnTurn(backend.addresses(), START_MS));
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+  await expect(statusBar(page).getByTestId('table-channel')).toHaveText('table live');
+
+  await backend.closeTable(TABLE_A, 1006);
+
+  await expect(statusBar(page).getByTestId('table-channel')).toHaveText('⚠ table offline · last update 12:00:00');
+  await expect(page.getByTestId('next-step')).toContainText('⚠ The table connection dropped at 12:00:00.');
+  await expect(page.getByTestId('readout-deadline')).toHaveText('≤ 30 s left');
+  const card = page.getByTestId('on-turn-card');
+  await expect(card.getByRole('button', { name: 'Pass', exact: true })).toBeEnabled();
+  await expect(card.getByRole('button', { name: 'Shoot', exact: true })).toBeEnabled();
+
+  await tick(page, 10);
+  await expect.poll(() => backend.tableOpens(TABLE_A)).toBe(2);
+  await expect(statusBar(page).getByTestId('table-channel')).toContainText('table offline');
+  backend.sendState(TABLE_A, aliceOnTurn(backend.addresses(), START_MS + 10_000));
+
+  await expect(statusBar(page).getByTestId('table-channel')).toHaveText('table live');
+  await expect(page.getByTestId('next-step')).not.toContainText('The table connection dropped');
+  await expect(page.getByTestId('readout-deadline')).toHaveText('20 s left');
+});
+
+test('demo#6 table channel drop before the first update shows "no update yet" in the status bar', async ({ page }) => {
+  await installFakeBackend(page, {
+    console: (addresses) => [consoleWithWallets(addresses)],
+    tables: { [TABLE_A]: { states: [], close: { code: 1006, reason: 'dropped' } }, [TABLE_B]: { states: [stateMessage()] } },
+  });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+
+  await expect(statusBar(page).getByTestId('table-channel')).toHaveText('⚠ table offline · no update yet');
+});
+
+test('demo#6 console channel drop and reconnect: the item shows the drop on the lobby page and the table page, then backend live', async ({
+  page,
+}) => {
+  const backend = await installFakeBackend(page, {
+    console: (addresses) => [consoleWithWallets(addresses)],
+    tables: READY_TABLES,
+  });
+  await openTestnetConsole(page);
+  await expect(statusBar(page).getByTestId('console-channel')).toHaveText('backend live');
+
+  await backend.closeConsole(1006);
+
+  await expect(statusBar(page).getByTestId('console-channel')).toHaveText('⚠ backend offline · last update 12:00:00');
+  await gotoTable(page, TABLE_A);
+  await expect(statusBar(page).getByTestId('console-channel')).toHaveText('⚠ backend offline · last update 12:00:00');
+  await gotoLobby(page);
+  await expect(statusBar(page).getByTestId('console-channel')).toHaveText('⚠ backend offline · last update 12:00:00');
+
+  await tick(page, 10);
+
+  await expect(statusBar(page).getByTestId('console-channel')).toHaveText('backend live');
+});

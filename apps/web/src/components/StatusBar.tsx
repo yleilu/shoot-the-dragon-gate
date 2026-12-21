@@ -1,6 +1,6 @@
 import { useAtomValue } from 'jotai';
 import { useState } from 'react';
-import type { ActionResult, TableView } from '@/chain/types';
+import type { ActionResult, ChannelState, TableView } from '@/chain/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -30,18 +30,23 @@ interface BoundedProps {
   readonly text: string;
   readonly className?: string;
   readonly roundId?: string;
+  /**
+   * False lets the box follow its text up to the bound, so a short text leaves room to the channel
+   * items (rule 1). The default keeps the full bound as the box width.
+   */
+  readonly reserve?: boolean;
 }
 
 /**
  * A value of the bar with room for its bound (demo.md *Status bar*, rule 2). A value above the
  * bound shortens to fit, and its hint shows the full value (rule 4).
  */
-const Bounded = ({ testId, width, text, className = '', roundId }: BoundedProps): React.JSX.Element => (
+const Bounded = ({ testId, width, text, className = '', roundId, reserve = true }: BoundedProps): React.JSX.Element => (
   <span
     data-testid={testId}
     data-round-id={roundId}
     title={text}
-    style={{ width: `${width}ch` }}
+    style={reserve ? { width: `${width}ch` } : { maxWidth: `${width}ch` }}
     className={`inline-block shrink-0 truncate align-bottom font-mono ${className}`}
   >
     {text}
@@ -55,6 +60,32 @@ const TON_WIDTH = '9999.999'.length;
 const COUNT_WIDTH = 3;
 const EXIT_CODE_WIDTH = 5;
 
+const TABLE_CHANNEL_WIDTH = '⚠ table offline · last update 00:00:00'.length;
+const CONSOLE_CHANNEL_WIDTH = '⚠ backend offline · last update 00:00:00'.length;
+
+/** The text of a channel item (demo.md *Status bar*, **Table channel item** and **Console channel item**). */
+const channelText = (name: string, live: string, { live: open, lastUpdate }: ChannelState): string =>
+  open ? live : `⚠ ${name} offline · ${lastUpdate === null ? 'no update yet' : `last update ${formatClock(lastUpdate)}`}`;
+
+interface ChannelItemProps {
+  readonly testId: string;
+  /** The bound of the text, in `ch` of the mono font (rule 2). */
+  readonly width: number;
+  readonly text: string;
+  readonly offline: boolean;
+}
+
+const ChannelItem = ({ testId, width, text, offline }: ChannelItemProps): React.JSX.Element => (
+  <span
+    data-testid={testId}
+    title={text}
+    style={{ maxWidth: `${width}ch` }}
+    className={`min-w-0 truncate font-mono text-xs ${offline ? 'text-foreground' : 'text-muted-foreground'}`}
+  >
+    {text}
+  </span>
+);
+
 const TimeoutStatus = ({ table }: { readonly table: TableView }): React.JSX.Element => {
   const { turn, lastTimeout } = table;
 
@@ -63,13 +94,14 @@ const TimeoutStatus = ({ table }: { readonly table: TableView }): React.JSX.Elem
       <Divider />
       <Label>Timeout</Label>
       <Badge className={`${CHIP} shrink-0`}>
-        <Bounded testId="timeout-state" width={TIMEOUT_DUE_WIDTH} text={timeoutStateText(turn)} />
+        <Bounded testId="timeout-state" width={TIMEOUT_DUE_WIDTH} text={timeoutStateText(turn)} reserve={false} />
       </Badge>
       <Label>last</Label>
       <Badge className={`${CHIP} shrink-0`}>
         <Bounded
           testId="last-timeout"
           width={LAST_TIMEOUT_WIDTH}
+          reserve={false}
           text={lastTimeoutText(lastTimeout)}
           roundId={lastTimeout === null ? '' : lastTimeout.roundId.toString()}
         />
@@ -86,10 +118,11 @@ const TimeoutStatus = ({ table }: { readonly table: TableView }): React.JSX.Elem
  */
 export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
   const { testControls } = useAtomValue(chainAtom);
-  const { chainTime, timeOffset, maintainer, tables } = useAtomValue(snapshotAtom);
+  const { chainTime, timeOffset, maintainer, tables, consoleChannel, tableChannels } = useAtomValue(snapshotAtom);
   const [faucetResult, setFaucetResult] = useState<ActionResult | null>(null);
   const tableView = table === null ? undefined : tables.find(({ address }) => address === table);
   const { address, ton, timeoutsSent, state } = maintainer;
+  const tableChannel = table === null ? undefined : tableChannels.get(table);
   // On a table page, the state Timeout failing of the table takes the place of each other state (demo.md *Maintainer status*).
   const failing = tableView === undefined ? null : tableView.timeoutFailing;
   // The states ok and connecting are neutral. Each other state shows the mark ⚠.
@@ -108,6 +141,22 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
         offset +<span data-testid="time-offset">{timeOffset}</span> s
       </span>
       {tableView === undefined ? null : <TimeoutStatus table={tableView} />}
+      {consoleChannel === null ? null : (
+        <ChannelItem
+          testId="console-channel"
+          width={CONSOLE_CHANNEL_WIDTH}
+          text={channelText('backend', 'backend live', consoleChannel)}
+          offline={!consoleChannel.live}
+        />
+      )}
+      {tableView === undefined || tableChannel === undefined ? null : (
+        <ChannelItem
+          testId="table-channel"
+          width={TABLE_CHANNEL_WIDTH}
+          text={channelText('table', 'table live', tableChannel)}
+          offline={!tableChannel.live}
+        />
+      )}
       {/* The margin moves the maintainer status to the end of the bar, with no gap for a spacer. */}
       <Divider className="ml-auto" />
       <Label>Maintainer</Label>

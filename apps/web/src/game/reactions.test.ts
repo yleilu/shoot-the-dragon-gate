@@ -54,6 +54,8 @@ const createSnapshot = (table: TableView = createTable()): ChainSnapshot => ({
   openLog: [],
   pendingOpen: null,
   connecting: false,
+  consoleChannel: null,
+  tableChannels: new Map(),
 });
 
 const refusal = (exitCode: number, name: string) => ({ ok: false, exitCode, name }) as const;

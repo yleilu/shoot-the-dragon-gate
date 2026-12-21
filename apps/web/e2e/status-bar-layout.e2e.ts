@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test';
+import { consoleMessage, stateMessage, TABLE_A } from '../src/chain/testnet/fake-messages';
 import { openConsole } from './support/console';
+import { installFakeBackend, openTestnetConsole } from './support/fake-backend';
 import { clippedItems, expectOneRow } from './support/status-bar';
 import { deposit, openTestTable, rowAction } from './support/table';
 import { expect, test } from './support/test';
@@ -106,4 +108,29 @@ test('demo#1 the page has an end space and a scroll padding of at least the bar 
 
   expect(padding).toBeGreaterThanOrEqual(barHeight - 1);
   expect(endSpace).toBeGreaterThanOrEqual(barHeight);
+});
+
+test('demo#1 at 1280 x 720 the table status bar keeps one row with the table and the console channel both offline', async ({ page }) => {
+  const backend = await installFakeBackend(page, {
+    console: (addresses) => [
+      consoleMessage({ tables: [TABLE_A], wallets: addresses.map((address) => ({ address, seqno: 0, ton: '1000000000', dgs: '1000000000' })) }),
+    ],
+    tables: { [TABLE_A]: { states: [stateMessage()] } },
+  });
+  await openTestnetConsole(page);
+  await page.evaluate((address) => {
+    window.location.hash = `#/table/${address}`;
+  }, TABLE_A);
+  await expect(page.getByTestId('table-channel')).toHaveText('table live');
+  await expect(page.getByTestId('console-channel')).toHaveText('backend live');
+
+  await backend.closeTable(TABLE_A, 1006);
+  await backend.closeConsole(1006);
+
+  await expect(page.getByTestId('table-channel')).toHaveText('⚠ table offline · last update 12:00:00');
+  await expect(page.getByTestId('console-channel')).toHaveText('⚠ backend offline · last update 12:00:00');
+  await expectOneRow(page);
+  // The channel items shorten to fit (rule 4), and their hints show the full text.
+  await expect(page.getByTestId('table-channel')).toHaveAttribute('title', '⚠ table offline · last update 12:00:00');
+  await expect(page.getByTestId('console-channel')).toHaveAttribute('title', '⚠ backend offline · last update 12:00:00');
 });

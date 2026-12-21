@@ -7,6 +7,7 @@ import type { ChainConnection } from '../types';
 import type { Connect, SocketLike } from './channel';
 import type { Fetch } from './relay-client';
 import { createTestnetChain } from './connection';
+import type { LocalDemo } from './connection';
 import { START_MS, TABLE_A, consoleMessage } from './fake-messages';
 
 export { FEE_PRICES, JETTON_MASTER, LOBBY, START_MS, TABLE_A, TABLE_B, consoleMessage, stateMessage, tableState } from './fake-messages';
@@ -147,11 +148,13 @@ export interface TestnetTestOptions {
   readonly storage?: Storage;
   /** The answer of the fake relay to each BOC, or `'unreachable'` for a failed request. The default accepts it. */
   readonly relayAnswer?: (boc: Cell) => RelayResponse | 'unreachable';
+  /** The local demo values of the console build. The default is no local demo. */
+  readonly localDemo?: LocalDemo;
 }
 
 /** Starts the testnet chain connection on fake sockets, a fake relay, a fake clock and a fake timer. */
 export const startTestnetChain = async (options: TestnetTestOptions = {}): Promise<TestnetTestChain> => {
-  const { storage = memoryStorage(), relayAnswer = () => ({ ok: true, hash: '00' }) } = options;
+  const { storage = memoryStorage(), relayAnswer = () => ({ ok: true, hash: '00' }), localDemo } = options;
   const time = createFakeTime();
   const sockets: FakeSocket[] = [];
   const relayed: Cell[] = [];
@@ -181,6 +184,7 @@ export const startTestnetChain = async (options: TestnetTestOptions = {}): Promi
     clock: time,
     timer: time,
     storage,
+    localDemo,
     connect,
     fetch: relayFetch,
     reload: () => {

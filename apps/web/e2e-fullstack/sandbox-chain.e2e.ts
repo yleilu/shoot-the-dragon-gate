@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { Address } from '@ton/core';
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
 import type { TestKeyExport } from '../../../packages/sandbox-toncenter/src/keys';
+import { backendUrl, consoleUrl, FULLSTACK_PORTS } from '../../../packages/sandbox-toncenter/src/local-stack';
 import { tableRows, openTablePage } from '../e2e/support/lobby';
 import { CENTS, tableBalance } from '../e2e/support/money';
 import { cardButton, onTurnCard } from '../e2e/support/scenarios';
@@ -20,7 +21,7 @@ const DEPOSIT = '50';
 const ROUNDS = 2;
 
 // The servers of the test. Each other request of the page fails the test.
-const LOCAL_ORIGINS = new Set(['http://localhost:4175', 'http://127.0.0.1:8791']);
+const LOCAL_ORIGINS = new Set([consoleUrl(FULLSTACK_PORTS), backendUrl(FULLSTACK_PORTS)]);
 
 const test = base.extend<{ networkGuard: readonly string[] }>({
   networkGuard: [

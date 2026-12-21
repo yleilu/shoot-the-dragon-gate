@@ -1,10 +1,11 @@
 // The first import: it sets `globalThis.window` before a TON library loads.
 import '../src/window';
 import { minTon } from '@stdg/contracts-ts/src/fees';
-import { Timeout, UpkeepState } from '@stdg/contracts-ts/src/gen/GameTable.gen';
+import { Pass, Timeout, UpkeepState } from '@stdg/contracts-ts/src/gen/GameTable.gen';
 import { reset, runInDurableObject } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { maintainerTimeoutOf } from '../src/timeout-schedule';
 import { maintainerWalletOf } from '../src/wallet-object';
 import { advanceBy, advanceTo, FAKE_START_MS, useFakeClock } from './fake-clock';
 import { addTableTransaction, setTableGetters } from './fake-table';
@@ -13,6 +14,7 @@ import { sentMessageOf, sentMessages } from './sent-message';
 import { addressOf, closeSockets, openTableSocket } from './sockets';
 import { until } from './until';
 import type { Cell } from '@ton/core';
+import type { TonTransaction } from '../src/ton-api';
 import type { StateMessage } from '@stdg/backend-api';
 import type { DeadlineRetry, FailedTimeouts, InFlightMarker, LastTimeout } from '../src/timeout-schedule';
 import type { FakeTableState } from './fake-table';
@@ -490,5 +492,37 @@ describe('Timeout scheduling', () => {
       { lastTimeout: { roundId: '3', sentAt: DEADLINE_ALARM_MS, state: 'sent' }, timeoutFailing: null },
       { lastTimeout: { roundId: '3', sentAt: DEADLINE_ALARM_MS, state: 'confirmed' }, timeoutFailing: null }
     ]);
+  });
+});
+
+describe('maintainerTimeoutOf', () => {
+  const maintainer = maintainerWalletOf(env.MAINTAINER_SECRET_KEY).wallet.address;
+  const transactionOf = (source: string | null, body: Cell | null): TonTransaction => ({
+    hash: 'h',
+    lt: 1n,
+    nowMs: 0,
+    inMessageHash: null,
+    inMessageSource: source,
+    inMessageBody: body === null ? null : body.toBoc().toString('base64'),
+    exitCode: null,
+    events: [],
+    outMessages: []
+  });
+  const timeoutBody = Timeout.toCell(Timeout.create({ roundId: 9n }));
+
+  test('architecture#11 a Timeout body from the maintainer gives its round id', () => {
+    expect(maintainerTimeoutOf(transactionOf(maintainer.toRawString(), timeoutBody), maintainer)).toBe(9n);
+  });
+
+  test('architecture#11 a Timeout body from a different sender gives null', () => {
+    expect(maintainerTimeoutOf(transactionOf(ALICE.toRawString(), timeoutBody), maintainer)).toBeNull();
+  });
+
+  test('architecture#11 a body that is no Timeout, an external message and a missing body give null', () => {
+    const pass = Pass.toCell(Pass.create());
+
+    expect(maintainerTimeoutOf(transactionOf(maintainer.toRawString(), pass), maintainer)).toBeNull();
+    expect(maintainerTimeoutOf(transactionOf(null, timeoutBody), maintainer)).toBeNull();
+    expect(maintainerTimeoutOf(transactionOf(maintainer.toRawString(), null), maintainer)).toBeNull();
   });
 });

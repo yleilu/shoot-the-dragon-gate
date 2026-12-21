@@ -3,9 +3,9 @@ import type { SlotValues } from './error-texts';
 
 /**
  * The hint of each row of demo.md *Disabled controls*, in the order of the spec. `pending` is the seat
- * and card buttons. `movePending` is the controls of the Move DGS popover.
+ * and card buttons. `movePending` is the controls of the Move DGS popover. `predictionWait` is a control that waits for a predicted change.
  * `<step>` is the label of the quick step. `<label>` and `<value>` are the label and the value of
- * the stepper. The other slots are the slots of *Error texts*.
+ * the stepper. `<kind>` and `<player>` of `predictionWait` are the kind and the player of the predicted message. The other slots are the slots of *Error texts*.
  */
 export const DISABLED_HINTS = {
   quickStep: '<step> is <amount> DGS, above the max bet of <maxBet> DGS. A larger pot or a larger balance raises the max bet.',
@@ -22,6 +22,7 @@ export const DISABLED_HINTS = {
   maxUnread: 'The console did not read this balance yet. The first read enables Max.',
   unknownPlayer: 'This browser has no key for <onTurn>. The browser that holds the key can act for this player.',
   unreadableKeys: 'The test keys in this browser are unreadable. Press "Clear keys" in the Test keys panel.',
+  predictionWait: 'The chain did not confirm the <kind> of <player> yet. The confirmation enables this control.',
 } as const;
 
 /**

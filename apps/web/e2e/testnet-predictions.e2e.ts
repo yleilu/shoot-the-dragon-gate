@@ -5,6 +5,7 @@ import { tick } from './support/console';
 import { installFakeBackend, openTestnetConsole } from './support/fake-backend';
 import { START_MS, seatOf, seatThree, threeSeatedState, timeoutOfAlice } from './support/predictions';
 import type { Three } from './support/predictions';
+import { expectHint } from './support/reaction';
 import { cardButton, onTurnCard, takesFocus } from './support/scenarios';
 import { expect, test } from './support/test';
 
@@ -589,4 +590,104 @@ test('demo#14 a rollback of the Timeout cancels the acknowledgment, so a later c
   backend.sendState(TABLE_A, confirmedTimeout(three));
 
   await expect(overlay(page)).toContainText('Alice has timed out');
+});
+
+// demo.md *Predictions*, **Blocked actions**: each action that depends on a predicted change waits for the confirmation.
+
+const WAIT = 'The chain did not confirm the Timeout of Alice yet. The confirmation enables this control.';
+
+/** The table of Alice with 1 Timeout, the turn of Alice and max seats 3: the confirmed copy before her second Timeout. */
+const aliceOnTimeoutOne = ({ alice, bob, carol }: Three) =>
+  tableState({
+    seats: [seatOf(alice, 1, { timeoutCount: 1 }), seatOf(bob, 2), seatOf(carol, 3)],
+    balances: [alice, bob, carol].map((player) => ({ player, balance: '5000000000' })),
+    pot: '3000000000',
+    roundId: '1',
+    turn: { seatKey: 1, player: alice, gate1: 3, gate2: 9, deadline: START_MS + 30_000 },
+  });
+
+/** The table after the second Timeout of Alice: her seat is gone and the turn is of Bob. */
+const aliceRemoved = <Gates extends object>({ alice, bob, carol }: Three, roundId: string, turn: Gates) => ({
+  seats: [seatOf(bob, 2), seatOf(carol, 3)],
+  balances: [alice, bob, carol].map((player) => ({ player, balance: '5000000000' })),
+  pot: '3000000000',
+  roundId,
+  turn: { seatKey: 2, player: bob, ...turn },
+});
+
+const removalPrediction = (three: Three) =>
+  predictionField({
+    table: aliceRemoved(three, '1', { gate1: null, gate2: null, deadline: null }),
+    messages: [{ kind: 'timeout', hash: 'h1', roundId: '1', player: three.alice, sentAt: SENT_AT, endsRound: true }],
+  });
+
+/** Shows the confirmed copy with Alice on 1 Timeout, then the prediction that removes her seat. */
+const predictedRemoval = async (page: Page) => {
+  const seated = await seatThree(page);
+  const { backend, three } = seated;
+  backend.sendState(TABLE_A, threeSeatedState(three, { table: aliceOnTimeoutOne(three) }));
+  await tick(page, 31);
+  // The positive case: with no prediction, the seat button of Bob is enabled.
+  await expect(page.getByTestId('seat-button-Bob')).not.toHaveAttribute('aria-disabled', 'true');
+  backend.sendState(TABLE_A, threeSeatedState(three, { table: aliceOnTimeoutOne(three), blockTime: SENT_AT, prediction: removalPrediction(three) }));
+  await expect(page.getByTestId('bench-row-Alice')).toBeVisible();
+
+  return seated;
+};
+
+test('demo#15 misuse cases 46 to 49: each action that the predicted removal blocks sends nothing and shows its hint', async ({ page }) => {
+  const { backend } = await predictedRemoval(page);
+
+  const join = page.getByTestId('seat-button-Alice');
+  await expect(join).toHaveText('Join');
+  await expectHint(page, join, WAIT);
+  await expectHint(page, page.getByTestId('move-withdraw-Alice'), WAIT);
+  await page.getByTestId('move-deposit-Alice').click();
+  await expectHint(page, page.getByRole('dialog').getByRole('radio', { name: 'Withdraw', exact: true }), WAIT);
+  await page.keyboard.press('Escape');
+  await expectHint(page, page.getByTestId('seat-button-Bob'), WAIT);
+  await expectHint(page, page.getByTestId('seat-button-Dave'), WAIT);
+  expect(backend.relayed).toEqual([]);
+  // The positive case: the Deposit button of Alice stays enabled, so the block covers only the actions that depend on the change.
+  await expect(page.getByTestId('move-deposit-Alice')).not.toHaveAttribute('aria-disabled', 'true');
+});
+
+test('demo#15 misuse cases 46 to 49: after the rollback Alice is seated and the buttons follow the confirmed copy', async ({ page }) => {
+  const { backend, three } = await predictedRemoval(page);
+
+  backend.sendState(
+    TABLE_A,
+    threeSeatedState(three, {
+      table: aliceOnTimeoutOne(three),
+      blockTime: SENT_AT,
+      removedPredictions: [removedPrediction({ hash: 'h1', roundId: '1', player: three.alice, outcome: 'rolledBack', reason: 'exitCode', exitCode: 1304 })],
+    }),
+  );
+
+  const leave = page.getByTestId('seat-button-Alice');
+  await expect(leave).toHaveText('Leave');
+  await expect(leave).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('seat-button-Bob')).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('seat-button-Dave')).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('seat-button-Dave')).toHaveText('Join');
+});
+
+test('demo#15 misuse cases 46 to 49: after the confirmed Timeout the seat button of Alice shows Join and is enabled', async ({ page }) => {
+  const { backend, three } = await predictedRemoval(page);
+
+  backend.sendState(
+    TABLE_A,
+    threeSeatedState(three, {
+      table: tableState(aliceRemoved(three, '2', { gate1: 2, gate2: 11, deadline: SENT_AT + 31_000 })),
+      blockTime: SENT_AT,
+      events: [startedRound({ lt: 10, roundId: 1, player: three.alice, gate1: 3, gate2: 9 }), timedOutRound(11, 1, three.alice), startedRound({ lt: 12, roundId: 2, player: three.bob, gate1: 2, gate2: 11 })],
+      removedPredictions: [removedPrediction({ hash: 'h1', roundId: '1', player: three.alice, outcome: 'confirmed', reason: null, exitCode: null })],
+    }),
+  );
+
+  const join = page.getByTestId('seat-button-Alice');
+  await expect(join).toHaveText('Join');
+  await expect(join).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('move-withdraw-Alice')).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('seat-button-Bob')).not.toHaveAttribute('aria-disabled', 'true');
 });

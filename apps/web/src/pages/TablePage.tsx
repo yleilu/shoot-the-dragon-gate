@@ -14,7 +14,7 @@ import { isOffline } from '@/game/channel';
 import { estimatedCountdown, turnCountdown } from '@/game/countdown';
 import { ERROR_TEXTS, FALLBACK_TEXT, fillSlots, refusedReaction } from '@/game/error-texts';
 import { playerNames, shortAddress } from '@/game/format';
-import { pendingHint, pendingPlayers, predictedTimeoutOf, shownSeats, shownTurn } from '@/game/prediction';
+import { blockedBy, pendingHint, pendingPlayers, predictedTimeoutOf, shownSeats, shownTurn } from '@/game/prediction';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { TableActionInput } from '@/game/reactions';
 import { ackAtom, ackRoundAtom, unackRoundAtom, actionReactionsAtom, cardKey, chainAtom, pendingKey, predictedAckAtom, pressAtom, pressResultAtom, snapshotAtom, trackPendingAtom } from '@/state/atoms';
@@ -206,6 +206,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       shownCardKey={shownCardKey}
       unknown={unknown}
       pendingHint={pending.has(player.name) ? hintOfPending : null}
+      blocked={{ seat: blockedBy(table, player.name, seat === null ? 'join' : 'leave'), withdraw: blockedBy(table, player.name, 'withdraw') }}
     />
   );
 

@@ -1,6 +1,6 @@
 import { useAtomValue } from 'jotai';
 import { useState } from 'react';
-import type { PlayerResult, PlayerView, SeatView, TableView } from '@/chain/types';
+import type { PlayerResult, PlayerView, PredictedMessageView, SeatView, TableView } from '@/chain/types';
 import { BalanceReadout } from '@/components/BalanceReadout';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { MoveDgsPopover } from '@/components/MoveDgsPopover';
@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import type { Countdown } from '@/game/countdown';
 import { formatDgs, shortAddress } from '@/game/format';
 import { hintOf } from '@/game/hints';
-import { shownBalance, shownSeats, shownSkips, shownTurnPlayer } from '@/game/prediction';
+import { KIND_NAMES, shownBalance, shownSeats, shownSkips, shownTurnPlayer } from '@/game/prediction';
 import { joinShortAmount } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { cn } from '@/lib/utils';
@@ -48,7 +48,13 @@ interface PlayerRowProps {
   readonly unknown?: boolean;
   /** The hint of the pending mark of the row, or `null` when no value of the row comes from the predicted copy only. */
   readonly pendingHint: string | null;
+  /** The predicted message that blocks the seat button, and the one that blocks the Withdraw controls, or `null` (demo.md *Predictions*, **Blocked actions**). */
+  readonly blocked: { readonly seat: PredictedMessageView | null; readonly withdraw: PredictedMessageView | null };
 }
+
+// The hint of a control that waits for the confirmation of a predicted message, or `null` when nothing blocks it.
+const waitHint = (message: PredictedMessageView | null): string | null =>
+  message === null ? null : hintOf('predictionWait', { kind: KIND_NAMES[message.kind], player: message.player });
 
 // demo.md *Reaction layout*: the result area has the same place and the same width in each row, so
 // a reaction of any length moves no other part of the row. The parts align at the top of the row, so
@@ -89,7 +95,7 @@ const SkipMark = ({ needed }: { readonly needed: bigint }): React.JSX.Element =>
  * The row of one player on a table page: the balance readout, the Move DGS buttons and one seat button: Join
  * for a bench player, Leave for a seated player. Shoot and Pass are on the on-turn card only. Each action goes to the table, and the table checks it (principle 1).
  */
-export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, countdown, tableStale, consoleStale, shownCardKey, unknown = false, pendingHint }: PlayerRowProps): React.JSX.Element => {
+export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, countdown, tableStale, consoleStale, shownCardKey, unknown = false, pendingHint, blocked }: PlayerRowProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const pending = useAtomValue(pendingAtom);
   // The result area also shows the reaction of an action of the on-turn card of this player (demo.md *Reactions*).
@@ -173,6 +179,7 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
               consoleStale={consoleStale}
               tableStale={tableStale}
               hint={hint}
+              withdrawBlocked={waitHint(blocked.withdraw)}
               pending={{ Deposit: isPending('Deposit'), Withdraw: isPending('Withdraw') }}
               reaction={popoverReaction()}
               open={moveOpen}
@@ -193,7 +200,7 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
               data-testid={`seat-button-${name}`}
               className="w-20"
               pending={isPending(seatAction)}
-              hint={hint}
+              hint={hint ?? waitHint(blocked.seat)}
               onClick={() => run({ action: seatAction }, () => (seatAction === 'Join' ? chain.join(name, table.address) : chain.leave(name, table.address)))}
             >
               {seatAction}

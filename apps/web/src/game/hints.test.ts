@@ -31,6 +31,14 @@ describe('hintOf', () => {
   });
 });
 
+describe('the prediction wait hint', () => {
+  test('demo#15 the prediction wait hint names the kind and the player of the predicted message', () => {
+    expect(hintOf('predictionWait', { kind: 'Timeout', player: 'Alice' })).toBe(
+      'The chain did not confirm the Timeout of Alice yet. The confirmation enables this control.',
+    );
+  });
+});
+
 describe('the estimated time hint', () => {
   test('demo#14 the estimated time hint names the kind of the last predicted message that ends a round', () => {
     expect(fillSlots(ESTIMATED_TIME_HINT, { kind: 'Timeout' })).toBe(

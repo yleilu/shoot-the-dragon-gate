@@ -40,6 +40,8 @@ interface MoveDgsPopoverProps {
   readonly tableStale: boolean;
   /** The hint of the two disabled row buttons (the table is not ready, the keys are unreadable), or `null`. */
   readonly hint: string | null;
+  /** The hint of the Withdraw row button and the Withdraw option while a predicted change blocks the Withdraw, or `null` (demo.md *Predictions*, **Blocked actions**). */
+  readonly withdrawBlocked: string | null;
   readonly pending: { readonly Deposit: boolean; readonly Withdraw: boolean };
   /** The reaction to the last Deposit or Withdraw of the row, or `null`. */
   readonly reaction: Reaction | null;
@@ -63,7 +65,7 @@ const submitText = (direction: Direction, text: string): string => {
 };
 
 /** The content of the popover. It mounts at each open, so each open starts with the direction of the opener and an empty field. */
-const MoveForm = ({ dgs, balance, blind, seated, consoleStale, tableStale, pending, reaction, preset, start, onSend, onRefuse }: FormProps): React.JSX.Element => {
+const MoveForm = ({ dgs, balance, blind, seated, withdrawBlocked, consoleStale, tableStale, pending, reaction, preset, start, onSend, onRefuse }: FormProps): React.JSX.Element => {
   const inputId = useId();
   const { mode } = useAtomValue(snapshotAtom);
   const [direction, setDirection] = useState<Direction>(preset === null ? start : preset.direction);
@@ -121,8 +123,9 @@ const MoveForm = ({ dgs, balance, blind, seated, consoleStale, tableStale, pendi
             value: 'Withdraw',
             label: 'Withdraw',
             detail: 'table → wallet',
-            hint: pendingHint ?? (seated ? SEATED_WITHDRAW_HINT : null),
+            hint: pendingHint ?? withdrawBlocked ?? (seated ? SEATED_WITHDRAW_HINT : null),
             muted: seated,
+            disabled: withdrawBlocked !== null,
           },
         ]}
       />
@@ -182,6 +185,7 @@ export const MoveDgsPopover = ({ name, hint, open, onOpenChange, ...form }: Move
   const content = useRef<HTMLDivElement>(null);
   // The row button that opened the popover. `open` is `null` while the close runs, so the ref keeps it.
   const opener = useRef<Direction>('Deposit');
+  const { withdrawBlocked } = form;
   // True after a press outside the popover and its row buttons: the clicked element keeps the focus (as Radix does for a non-modal popover).
   const outside = useRef(false);
   if (open !== null) {
@@ -193,23 +197,36 @@ export const MoveDgsPopover = ({ name, hint, open, onOpenChange, ...form }: Move
       <PopoverAnchor ref={anchor} className="inline-flex">
         <Hint text={hint}>
           <ButtonGroup aria-label="Move DGS">
-            {DIRECTIONS.map((direction) => (
-              <Button
-                key={direction}
-                type="button"
-                variant="outline"
-                size="sm"
-                data-testid={`move-${direction.toLowerCase()}-${name}`}
-                data-state={open === direction ? 'open' : 'closed'}
-                aria-haspopup="dialog"
-                aria-expanded={open === direction}
-                aria-disabled={hint === null ? undefined : true}
-                className="px-2.5 data-[state=open]:bg-input/50"
-                onClick={() => onOpenChange(open === direction ? null : direction)}
-              >
-                {direction}
-              </Button>
-            ))}
+            {DIRECTIONS.map((direction) => {
+              // A Withdraw that waits for a predicted change is disabled with its own hint. The row hint wins.
+              const waits = direction === 'Withdraw' && hint === null && withdrawBlocked !== null;
+              const button = (
+                <Button
+                  key={direction}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid={`move-${direction.toLowerCase()}-${name}`}
+                  data-state={open === direction ? 'open' : 'closed'}
+                  aria-haspopup="dialog"
+                  aria-expanded={open === direction}
+                  aria-disabled={hint === null && !waits ? undefined : true}
+                  className="px-2.5 data-[state=open]:bg-input/50"
+                  onClick={() => onOpenChange(open === direction ? null : direction)}
+                >
+                  {direction}
+                </Button>
+              );
+
+              // The holder is the child of the group, so it takes the joined edge of the group.
+              return waits ? (
+                <Hint key={direction} text={withdrawBlocked} className="[&>button]:rounded-l-none [&>button]:border-l-0">
+                  {button}
+                </Hint>
+              ) : (
+                button
+              );
+            })}
           </ButtonGroup>
         </Hint>
       </PopoverAnchor>

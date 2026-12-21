@@ -48,7 +48,7 @@ This spec sets how the system splits the work between the contracts, the backend
 - **In-flight marker:** a record in the storage of a table object for a Timeout that the backend sent and did not see on-chain yet.
 - **TON HTTP API:** the toncenter API (v2 or v3) for TON testnet. The backend reads the chain and sends each message through it.
 - **Expiry time:** the `valid_until` time of a message of the maintainer wallet. After this time, the maintainer wallet rejects the message.
-- **Re-check time:** 10 s after the expiry time of a Timeout in flight. After it, the table object decides whether to send the Timeout again (see *In-flight marker*).
+- **Re-check time:** 7 s after the expiry time of a Timeout in flight. After it, the table object decides whether to send the Timeout again (see *In-flight marker*).
 - **Block lag:** the clock of the table object minus the block time that it reads when its alarm fires.
 - **Relay:** the part of the backend that sends a signed message of a test player wallet of the console to the chain (see *Player message relay*).
 - **State message:** a message that a table object sends to each browser of the table through a WebSocket (see *State message*).
@@ -229,7 +229,7 @@ A read of the chain has two steps:
 The table object reads the chain at these times only:
 
 1. **Connected browser:** while at least one browser of the table is connected, about every 2 s. After each read, it sends a state message to each browser of the table.
-2. **Relay:** each time the relay sends a message for an open table that the backend knows (see *Player message relay*, step 5), the relay wakes the table object with the hash and the expiry time of the message. Every 3 s, the table object then looks for the transaction of the table in the trace of that message. It finds the trace by the hash of the message. It also checks each other transaction on that trace. When a transaction on the trace failed, the table object adds a refused transaction to its list (see *State message*). That refused transaction holds the exit code of the failed transaction and the hash of the message. The end time of the search is 10 s after the expiry time. The table object stops at the first of these: the transaction of the table, a failed transaction on the trace, or the end time. At the end time, it does one last lookup. So it finds a message that reached the chain just before its expiry time (`demo.md`, *Reactions*). Then it reads the chain one time.
+2. **Relay:** each time the relay sends a message for an open table that the backend knows (see *Player message relay*, step 5), the relay wakes the table object with the hash and the expiry time of the message. Every 3 s, the table object then looks for the transaction of the table in the trace of that message. It finds the trace by the hash of the message. It also checks each other transaction on that trace. When a transaction on the trace failed, the table object adds a refused transaction to its list (see *State message*). That refused transaction holds the exit code of the failed transaction and the hash of the message. The end time of the search is 7 s after the expiry time. So the last lookup and its state message come before the console shows `R3 MessageExpired`, 10 s after the expiry time (`demo.md`, *Reactions*). The table object stops at the first of these: the transaction of the table, a failed transaction on the trace, or the end time. At the end time, it does one last lookup. So it finds a message that reached the chain just before its expiry time (`demo.md`, *Reactions*). Then it reads the chain one time.
 3. **Turn deadline:** when the alarm of a pending turn deadline fires (see *Timeout scheduling*).
 4. **Timeout in flight:** every 3 s while an in-flight marker exists (see *In-flight marker*). After the Timeout, the table object reads the new turn deadline.
 
@@ -271,7 +271,7 @@ The table object writes one in-flight marker for each Timeout that it sends. The
 - The round id.
 - The seqno of the message.
 - The send time.
-- The re-check time: 10 s after the expiry time of the message.
+- The re-check time: 7 s after the expiry time of the message.
 
 The table object uses the marker as follows:
 
@@ -315,7 +315,7 @@ The table object measures one value: the block lag (see *Terms*). Each time the 
 - Until 20 samples exist, the alarm margin is the default margin of 1.5 s.
 - After 20 samples exist, the alarm margin is the 95th percentile of the block lag of the samples plus 0.5 s.
 
-The re-check time does not follow the samples. It is always 10 s after the expiry time of the message: 70 s after the signing. So each computed time is a finite number, also before the first sample exists.
+The re-check time does not follow the samples. It is always 7 s after the expiry time of the message: 67 s after the signing. So each computed time is a finite number, also before the first sample exists.
 
 Reasons for the values:
 
@@ -491,7 +491,7 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test connects one browser to a table object. The table object reads the fake TON HTTP API about every 2 s and sends a state message after each read. After the browser disconnects, with no pending turn deadline, the table object sets no alarm and makes no read. (intent 4)
 - [ ] A backend test with no connected browser and a pending turn deadline makes no read until the alarm of the turn deadline fires. (intent 4)
 - [ ] A backend test with a fake clock relays a message for an open table whose `TableOpened` event the backend knows, with no connected browser. The fake TON HTTP API applies the message 7 s after the relay. Every 3 s, the table object looks for the transaction of the table in the trace of the message. After the fake API applies the message, the table object reads the chain one time. When the read finds a pending turn deadline, the table object sets its alarm to that turn deadline plus the alarm margin. (intent 4)
-- [ ] A backend test with a fake clock relays a message that the fake TON HTTP API never applies. The table object looks every 3 s until 10 s after the expiry time of the message. At that time, it does one last lookup and stops its search. Then it reads the chain one time, and with no pending turn deadline and no connected browser, it sets no alarm. (intent 4)
+- [ ] A backend test with a fake clock relays a message that the fake TON HTTP API never applies. The table object looks every 3 s until 7 s after the expiry time of the message. At that time, it does one last lookup and stops its search. Then it reads the chain one time, and with no pending turn deadline and no connected browser, it sets no alarm. (intent 4)
 - [ ] A backend test makes the fake TON HTTP API apply each Timeout of one round id as a failed Timeout with exit code 1100. After the third failed Timeout, the table object sends no fourth Timeout for that round id, also after the turn deadline. The maintainer field of the state message shows the state Timeout failing with exit code 1100. After the round id changes, the table object sends a Timeout again at the next turn deadline. (intent 2)
 - [ ] A backend test in workerd with a fake TON HTTP API and a fake clock opens one console channel and sends 5 player wallet addresses. The console object reads the fake API about every 5 s and sends one console message after each read. The message holds the block time, the fee prices, the maintainer status, the lobby table list, the open results, and the seqno, the TON balance and the DGS balance of each of the 5 wallets. The test uses no network. (intent 4, `demo.md` intent 6)
 - [ ] A backend test in workerd with a fake TON HTTP API starts the console object with a lobby whose `get_next_table_index()` is 3. Index 1 has no table wallet, the other two have one. The first console message lists the tables of index 0 and 2. Then the fake API adds a lobby transaction with a `TableOpened` event for index 3. The next console message lists three tables, and its open results hold that `TableOpened` when its opener is a test player wallet of the channel. The test uses no network. (intent 4)

@@ -9,14 +9,13 @@ import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
 import { StaleValue } from '@/components/StaleValue';
 import { Button } from '@/components/ui/button';
-import { rankOf } from '@/game/cards';
 import type { Countdown } from '@/game/countdown';
 import { formatDgs, shortAddress } from '@/game/format';
 import { hintOf } from '@/game/hints';
 import { joinShortAmount } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { cn } from '@/lib/utils';
-import { actionReactionsAtom, cardReactionsOf, chainAtom, pendingAtom, pendingKey, turnInputAtom } from '@/state/atoms';
+import { actionReactionsAtom, cardReactionsOf, chainAtom, pendingAtom, pendingKey } from '@/state/atoms';
 
 /** The reaction to the last action of a row, with the action that caused it. */
 export interface RowReaction {
@@ -83,19 +82,17 @@ const SkipMark = ({ needed }: { readonly needed: bigint }): React.JSX.Element =>
 );
 
 /**
- * The row of one player on a table page: the balance readout, the Move DGS buttons and the actions Join, Leave,
- * Shoot and Pass. Each action goes to the table, and the table checks it (principle 1).
+ * The row of one player on a table page: the balance readout, the Move DGS buttons and one seat button: Join
+ * for a bench player, Leave for a seated player. Shoot and Pass are on the on-turn card only. Each action goes to the table, and the table checks it (principle 1).
  */
 export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, countdown, tableStale, consoleStale, shownCardKey, unknown = false }: PlayerRowProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const pending = useAtomValue(pendingAtom);
   // The result area also shows the reaction of an action of the on-turn card of this player (demo.md *Reactions*).
   const cardReactions = cardReactionsOf(useAtomValue(actionReactionsAtom), table.address, player.name, shownCardKey);
-  const { bet, choice } = useAtomValue(turnInputAtom(table.address));
   const { name, address, dgs } = player;
   const { turn } = table;
   const onTurn = turn !== null && turn.player === name;
-  const equalGates = turn !== null && rankOf(turn.gate1) === rankOf(turn.gate2);
   const run = (input: Omit<TableActionInput, 'player'>, action: () => Promise<PlayerResult>): void =>
     onAction({ player: name, ...input }, action);
   const popoverReaction = (): Reaction | null =>
@@ -111,6 +108,8 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
   const short = reaction === null ? null : joinShortAmount(reaction.reaction);
   const [fixPreset, setFixPreset] = useState<{ readonly direction: Direction; readonly amount: string } | null>(null);
   const isPending = (action: TableActionInput['action']): boolean => pending.has(rowPendingKey(table.address, { player: name, action }));
+  // One seat button: Join while a Join is pending, Leave while a Leave is pending, else Join without a seat and Leave with one.
+  const seatAction: 'Join' | 'Leave' = isPending('Join') ? 'Join' : isPending('Leave') ? 'Leave' : seat === null ? 'Join' : 'Leave';
 
   return (
     <div
@@ -131,7 +130,7 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
         </div>
         <div className="flex min-w-[120px] flex-col">
           <span className="text-sm font-semibold">{label}</span>
-          <span className="max-w-28 truncate font-mono text-xs text-muted-foreground" title={address}>
+          <span className="max-w-40 truncate font-mono text-xs text-muted-foreground" title={address}>
             {address}
           </span>
         </div>
@@ -181,44 +180,17 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
               }
               onRefuse={(direction, refused) => onRefuse({ input: { player: name, action: direction }, reaction: refused })}
             />
-            <div className="flex gap-1.5">
-              <PendingButton
-                variant="outline"
-                size="sm"
-                pending={isPending('Join')}
-                hint={hint}
-                onClick={() => run({ action: 'Join' }, () => chain.join(name, table.address))}
-              >
-                Join
-              </PendingButton>
-              <PendingButton
-                variant="outline"
-                size="sm"
-                pending={isPending('Leave')}
-                hint={hint}
-                onClick={() => run({ action: 'Leave' }, () => chain.leave(name, table.address))}
-              >
-                Leave
-              </PendingButton>
-              <PendingButton
-                variant="outline"
-                size="sm"
-                pending={isPending('Shoot')}
-                hint={hint}
-                onClick={() => run({ action: 'Shoot', bet }, () => chain.shoot(name, table.address, bet, equalGates ? choice : null))}
-              >
-                Shoot
-              </PendingButton>
-              <PendingButton
-                variant="outline"
-                size="sm"
-                pending={isPending('Pass')}
-                hint={hint}
-                onClick={() => run({ action: 'Pass' }, () => chain.pass(name, table.address))}
-              >
-                Pass
-              </PendingButton>
-            </div>
+            <PendingButton
+              variant="outline"
+              size="sm"
+              data-testid={`seat-button-${name}`}
+              className="w-20"
+              pending={isPending(seatAction)}
+              hint={hint}
+              onClick={() => run({ action: seatAction }, () => (seatAction === 'Join' ? chain.join(name, table.address) : chain.leave(name, table.address)))}
+            >
+              {seatAction}
+            </PendingButton>
           </div>
         )}
         <div className={cn('flex flex-col gap-1', RESULT_AREA)}>

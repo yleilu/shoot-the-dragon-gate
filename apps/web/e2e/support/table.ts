@@ -6,7 +6,7 @@ import type { BalanceAction } from './reaction';
 
 const TABLE_HASH = /^#\/table\/(.+)$/;
 
-export type RowAction = 'Join' | 'Leave' | 'Shoot' | 'Pass';
+export type RowAction = 'Join' | 'Leave';
 
 export interface SeatTwoOptions {
   readonly first: string;

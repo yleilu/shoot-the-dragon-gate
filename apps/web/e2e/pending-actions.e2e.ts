@@ -51,6 +51,13 @@ const sendEventWithHash = (backend: FakeBackend, hash: string, table = tableStat
   backend.sendState(TABLE_A, stateMessage({ table, events: [{ ...skippedTurn(10 + backend.hashes.length, alice), hash }] }));
 };
 
+/** The table state of table A with Alice seated. */
+const aliceSeated = (backend: FakeBackend): ReturnType<typeof tableState> => {
+  const [alice = ''] = backend.addresses();
+
+  return tableState({ seats: [{ seatKey: 1, player: alice, paid: true, pendingSkip: false, timeoutCount: 0 }] });
+};
+
 /** Each state while the reaction was "sending" shows the spinner, the disabled `button` and the hint `pending`. */
 const expectPendingStates = (states: readonly ControlState[], button: string, hint: string | null): void => {
   const sending = states.filter(({ result }) => result === 'sending');
@@ -68,14 +75,15 @@ test('demo#8 in simulated mode Join shows a spinner and is disabled with its hin
 }) => {
   await openTestTable(page);
   await deposit(page, 'Alice', '5');
-  const joinStates = await recordStates(page, { area: '[data-testid$="-row-Alice"]', buttons: ['Join'], result: 'row-result-Alice' });
+  const joinStates = await recordStates(page, { area: '[data-testid$="-row-Alice"]', buttons: ['Join', 'Leave'], result: 'row-result-Alice' });
 
   await rowButton(page, 'Alice', 'Join').click();
   await waitForResult(joinStates);
 
   expectPendingStates(joinStates(), 'Join', PENDING_HINT);
-  expect(joinStates().at(-1)).toMatchObject({ result: 'ok', buttons: { Join: { spinner: false, disabled: false } } });
-  await expectSettled(rowButton(page, 'Alice', 'Join'));
+  // The seat button of the seated player shows Leave after the result of the Join.
+  expect(joinStates().at(-1)).toMatchObject({ result: 'ok', buttons: { Leave: { spinner: false, disabled: false } } });
+  await expectSettled(rowButton(page, 'Alice', 'Leave'));
 
   await page.evaluate(() => {
     window.location.hash = '#/';
@@ -138,13 +146,13 @@ test('demo#8 in testnet mode a Join ends with ok when a state message holds an e
   const backend = await openTestnetTableA(page);
   await rowButton(page, 'Alice', 'Join').click();
   await expect.poll(() => backend.hashes.length).toBe(1);
-  sendEventWithHash(backend, backend.hashes[0] ?? '');
+  sendEventWithHash(backend, backend.hashes[0] ?? '', aliceSeated(backend));
   await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
 
   await rowButton(page, 'Alice', 'Leave').click();
   await expect.poll(() => backend.hashes.length).toBe(2);
   // An event with the hash of the Join, not of the Leave, leaves the Leave pending.
-  sendEventWithHash(backend, backend.hashes[0] ?? '');
+  sendEventWithHash(backend, backend.hashes[0] ?? '', aliceSeated(backend));
   await tick(page, EXPIRY_SECONDS + GRACE_SECONDS - 1);
   await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
   await expectPending(page, rowButton(page, 'Alice', 'Leave'), PENDING_HINT);
@@ -170,11 +178,13 @@ test('demo#8 a late result of a Join does not replace the reaction of a later Le
   const backend = await openTestnetTableA(page);
   await rowButton(page, 'Alice', 'Join').click();
   await expect.poll(() => backend.hashes.length).toBe(1);
+  // The seat button stays Join while the Join is pending, so the Leave comes after the result of the Join.
+  sendEventWithHash(backend, backend.hashes[0] ?? '', aliceSeated(backend));
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
   await rowButton(page, 'Alice', 'Leave').click();
   await expect.poll(() => backend.hashes.length).toBe(2);
 
-  sendEventWithHash(backend, backend.hashes[0] ?? '');
-  await expectSettled(rowButton(page, 'Alice', 'Join'));
+  sendEventWithHash(backend, backend.hashes[0] ?? '', aliceSeated(backend));
   await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
 
   sendEventWithHash(backend, backend.hashes[1] ?? '');

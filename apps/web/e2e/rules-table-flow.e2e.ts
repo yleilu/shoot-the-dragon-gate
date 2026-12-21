@@ -58,11 +58,9 @@ test('table-flow#1 the contract keeps the seats through Join and Leave', async (
   await expect(page.getByTestId('seated-row-Alice')).toBeVisible();
   await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
 
-  await rowAction(page, 'Alice', 'Join');
-  await rowAction(page, 'Carol', 'Leave');
-
-  await expect(page.getByTestId('row-result-Alice')).toHaveText('1200 AlreadySeated');
-  await expect(page.getByTestId('row-result-Carol')).toHaveText('1201 NotSeated');
+  // The seat button shows Leave for Alice and Join for Carol, so no press can ask the table for a second seat or a seat that does not exist.
+  await expect(page.getByTestId('seat-button-Alice')).toHaveText('Leave');
+  await expect(page.getByTestId('seat-button-Carol')).toHaveText('Join');
   await expect(page.locator('[data-testid^="seated-row-"]')).toHaveCount(1);
   await expect(page.getByTestId('bench-row-Carol')).toBeVisible();
   // One seated player is fewer than the minimum players, so no turn starts.

@@ -10,8 +10,6 @@ import { expect, test } from './support/test';
 // its row or its form. The check runs at a page width of 1280 px.
 const VIEWPORT = { width: 1280, height: 720 };
 
-const ROW_ACTIONS = ['Join', 'Leave', 'Shoot', 'Pass'] as const;
-
 interface Box {
   readonly x: number;
   readonly y: number;
@@ -34,7 +32,7 @@ const partsOf = async (page: Page, name: string): Promise<Readonly<Record<string
   const parts: readonly (readonly [string, Locator])[] = [
     ['readout', page.getByTestId(`balance-readout-${name}`)],
     ['move', row.getByRole('group', { name: 'Move DGS' })],
-    ...ROW_ACTIONS.map((action) => [action, row.getByRole('button', { name: action, exact: true })] as const),
+    ['seat', page.getByTestId(`seat-button-${name}`)],
   ];
   const boxes = await Promise.all(parts.map(async ([part, locator]) => [part, await boxOf(locator)] as const));
 
@@ -88,8 +86,8 @@ test('demo#8 a long refusal and balances of different lengths move no part of th
   // In a row with no reaction, the avatar and the buttons share one centre line.
   const centre = ({ y, height }: Box): number => y + height / 2;
   const bob = await rowPartsOf(page, 'Bob');
-  expect(centre(bob.avatar)).toBe(centre(bob.Join));
-  expect(centre(bob.move)).toBe(centre(bob.Join));
+  expect(centre(bob.avatar)).toBe(centre(bob.seat));
+  expect(centre(bob.move)).toBe(centre(bob.seat));
 
   const row = await boxOf(playerRow(page, 'Dave'));
   const lines = await Promise.all(['row-result-Dave', 'row-result-Dave-why', 'row-result-Dave-fix'].map((id) => boxOf(page.getByTestId(id))));

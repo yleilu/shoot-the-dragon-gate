@@ -53,7 +53,12 @@ describe('refusedReaction', () => {
     expect(refusedReaction('1201', 'NotSeated', {}, 'simulated').why).toBe('Why: <player> has no seat at this table.');
   });
 
-  test('demo#8 the table holds 28 codes: -1, 19 contract codes and C1 to C8', () => {
+  test('demo#8 1200 has no row: its reaction shows the fallback why line', () => {
+    expect(ERROR_TEXTS.some(({ code }) => code === '1200')).toBe(false);
+    expect(refusedReaction('1200', 'AlreadySeated', {}, 'simulated').why).toBe('Why: No action of the console causes this code.');
+  });
+
+  test('demo#8 the table holds 27 codes: -1, 18 contract codes and C1 to C8', () => {
     expect(ERROR_TEXTS.map(({ code }) => code)).toEqual([
       '-1',
       '47',
@@ -62,7 +67,6 @@ describe('refusedReaction', () => {
       '1002',
       '1003',
       '1005',
-      '1200',
       '1201',
       '1202',
       '1203',

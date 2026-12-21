@@ -64,12 +64,6 @@ export const ERROR_TEXTS: readonly ErrorText[] = [
     why: 'The blind is 0. A bet of 0 is never legal, so the blind must be more than 0.',
     fix: 'Set a blind above 0.',
   },
-  {
-    code: '1200',
-    name: 'AlreadySeated',
-    why: '<player> already has seat <place>.',
-    fix: 'Press Join on the row of a bench player. To leave the seat, press Leave.',
-  },
   { code: '1201', name: 'NotSeated', why: '<player> has no seat at this table.', fix: 'Press Join first.' },
   {
     code: '1202',

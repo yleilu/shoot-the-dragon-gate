@@ -65,6 +65,16 @@ test('demo#3 a console message with seqno 7 and a Join then a Leave give 2 signe
 
   await pressRow(page, 'Alice', 'Join');
   await expect.poll(() => backend.relayed.length).toBe(1);
+  // The seat button of Alice stays Join while her Join is pending. The event of the Join with its relay hash ends it, and the seat button shows Leave.
+  const [alice = ''] = backend.addresses();
+  backend.sendState(
+    TABLE_A,
+    stateMessage({
+      table: tableState({ seats: [{ seatKey: 1, player: alice, paid: true, pendingSkip: false, timeoutCount: 0 }] }),
+      events: [{ ...skippedTurn(10, alice), hash: backend.hashes[0] ?? '' }],
+    }),
+  );
+  await expect(page.getByTestId('seat-button-Alice')).toHaveText('Leave');
   await pressRow(page, 'Alice', 'Leave');
   await expect.poll(() => backend.relayed.length).toBe(2);
 
@@ -282,6 +292,100 @@ test('demo#8 a refused transaction with the relay hash of a Join ends the pendin
 
   await expect(page.getByTestId('row-result-Alice')).toHaveText('1203 JoinBelowBlind');
   await expect(page.getByTestId('row-result-Alice-why')).toContainText('Alice');
+});
+
+/** The seat and the balance of a player, with 50 DGS on the table. */
+const seatOf = (player: string, seatKey: number): NonNullable<ReturnType<typeof tableState>['seats']>[number] => ({
+  seatKey,
+  player,
+  paid: true,
+  pendingSkip: false,
+  timeoutCount: 0,
+});
+const balanceOfPlayer = (player: string): { readonly player: string; readonly balance: string } => ({ player, balance: '50000000000' });
+
+test('demo#8 case 4: a Leave that reaches the table after a seat removal shows 1201 NotSeated', async ({ page }) => {
+  const backend = await openTableA(page);
+  const [alice = ''] = backend.addresses();
+  backend.sendState(TABLE_A, stateMessage({ table: tableState({ seats: [seatOf(alice, 1)], balances: [balanceOfPlayer(alice)] }) }));
+  await expect(page.getByTestId('seat-button-Alice')).toHaveText('Leave');
+
+  await pressRow(page, 'Alice', 'Leave');
+  await expect.poll(() => backend.hashes.length).toBe(1);
+  backend.sendState(
+    TABLE_A,
+    stateMessage({ table: tableState({ balances: [balanceOfPlayer(alice)] }), refused: [{ sender: alice, exitCode: 1201, hash: backend.hashes[0] ?? '' }] }),
+  );
+
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('1201 NotSeated');
+  await expect(page.getByTestId('seat-button-Alice')).toHaveText('Join');
+});
+
+test('demo#8 case 6: a card Shoot that reaches the table after a Timeout shows 1301 NotOnTurn', async ({ page }) => {
+  const backend = await openTableA(page);
+  const [alice = '', bob = ''] = backend.addresses();
+  const seats = [seatOf(alice, 1), seatOf(bob, 2)];
+  const balances = [balanceOfPlayer(alice), balanceOfPlayer(bob)];
+  const turnOf = (player: string, seatKey: number): NonNullable<ReturnType<typeof tableState>['turn']> => ({
+    seatKey,
+    player,
+    gate1: 2,
+    gate2: 30,
+    deadline: START_MS + 30_000,
+  });
+  backend.sendState(TABLE_A, stateMessage({ table: tableState({ seats, balances, pot: '2000000000', roundId: '1', turn: turnOf(alice, 1) }) }));
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+
+  await page.getByTestId('on-turn-card').getByRole('button', { name: 'Shoot', exact: true }).click();
+  await expect.poll(() => backend.hashes.length).toBe(1);
+  backend.sendState(
+    TABLE_A,
+    stateMessage({
+      table: tableState({ seats, balances, pot: '2000000000', roundId: '2', turn: turnOf(bob, 2) }),
+      events: [skippedTurn(10, alice)],
+      refused: [{ sender: alice, exitCode: 1301, hash: backend.hashes[0] ?? '' }],
+    }),
+  );
+
+  const aliceRow = playerRow(page, 'Alice');
+  await expect(aliceRow.getByTestId('row-card-Alice')).toContainText('Shoot (card)');
+  await expect(aliceRow.getByTestId('row-card-result-Alice')).toHaveText('1301 NotOnTurn');
+  await expect(aliceRow.getByTestId('row-card-result-Alice-why')).toContainText('The turn is with Bob, not with Alice.');
+});
+
+test('demo#8 case 7: a card Shoot that reaches the table after a seat removal ends the turns shows 1300 NoTurn', async ({ page }) => {
+  const backend = await openTableA(page);
+  const [alice = '', bob = ''] = backend.addresses();
+  const seats = [seatOf(alice, 1), seatOf(bob, 2)];
+  const balances = [balanceOfPlayer(alice), balanceOfPlayer(bob)];
+  backend.sendState(
+    TABLE_A,
+    stateMessage({
+      table: tableState({
+        seats,
+        balances,
+        pot: '2000000000',
+        roundId: '1',
+        turn: { seatKey: 1, player: alice, gate1: 2, gate2: 30, deadline: START_MS + 30_000 },
+      }),
+    }),
+  );
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+
+  await page.getByTestId('on-turn-card').getByRole('button', { name: 'Shoot', exact: true }).click();
+  await expect.poll(() => backend.hashes.length).toBe(1);
+  backend.sendState(
+    TABLE_A,
+    stateMessage({
+      table: tableState({ seats: [seatOf(alice, 1)], balances, roundId: '2' }),
+      events: [skippedTurn(10, alice)],
+      refused: [{ sender: alice, exitCode: 1300, hash: backend.hashes[0] ?? '' }],
+    }),
+  );
+
+  const aliceRow = playerRow(page, 'Alice');
+  await expect(aliceRow.getByTestId('row-card-result-Alice')).toHaveText('1300 NoTurn');
+  await expect(aliceRow.getByTestId('row-card-result-Alice-why')).toContainText('The table has 1 seated players and needs 2.');
 });
 
 test('demo#8 a refused transaction with a different hash leaves the Join pending, and an event with its relay hash ends it with ok', async ({ page }) => {

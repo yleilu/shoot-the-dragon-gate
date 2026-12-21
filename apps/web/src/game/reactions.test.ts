@@ -138,11 +138,11 @@ describe('tableActionReaction', () => {
     });
   });
 
-  test('demo#8 1200 and 1500 show the place of the seat', () => {
+  test('demo#8 1500 shows the place of the seat, and 1200 shows the fallback why line', () => {
     const snapshot = createSnapshot();
 
     expect(tableActionReaction(refusal(1200, 'AlreadySeated'), { player: 'Alice', action: 'Join' }, snapshot, TABLE)).toMatchObject({
-      why: 'Why: Alice already has seat 2.',
+      why: 'Why: No action of the console causes this code.',
     });
     expect(tableActionReaction(refusal(1500, 'SeatedWithdraw'), { player: 'Alice', action: 'Withdraw', amount: UNIT }, snapshot, TABLE)).toMatchObject({
       why: 'Why: Alice has seat 2. A seated player cannot withdraw.',

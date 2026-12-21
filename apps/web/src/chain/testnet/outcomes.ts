@@ -57,6 +57,8 @@ export const createOutcomes = (): Outcomes => {
       if (outcome === null) {
         return true;
       }
+      // The wait of a message ends one time, so the connection keeps no expiry of it after the end.
+      expiries.delete(entry.hash);
       entry.resolve(outcome);
 
       return false;

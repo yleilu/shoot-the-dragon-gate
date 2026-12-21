@@ -77,6 +77,17 @@ describe('testnet chain connection, results of an accepted message', () => {
     expect(await sent).toEqual({ ok: false, code: 'R3', name: 'MessageExpired', expiry: START_MS / 1_000 + EXPIRY_MS / 1_000 });
   });
 
+  test('demo#8 an accepted message settles one time: the connection keeps no expiry of it after its wait ends', async () => {
+    const { testnet } = await startWithTable();
+    const accepted = await testnet.chain.join('Alice', TABLE_A);
+    const first = testnet.chain.settle(TABLE_A, accepted);
+    testnet.time.advance(EXPIRY_MS);
+    expect(await first).toMatchObject({ code: 'R3' });
+
+    // With no expiry kept, a second settle knows no wait of the message and gives the result as it is.
+    expect(await testnet.chain.settle(TABLE_A, accepted)).toBe(accepted);
+  });
+
   test('demo#8 a result that is not an accepted message settles as it is', async () => {
     const { testnet } = await startWithTable();
     const refusal: PlayerResult = { ok: false, code: 'R2', name: 'BackendUnreachable' };

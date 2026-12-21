@@ -1,5 +1,4 @@
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { useState } from 'react';
 import { isReady } from '@/chain/ready';
 import type { ChainSnapshot, PlayerResult, ReadyTableView, TableView, TurnView } from '@/chain/types';
 import { AdjacentNotice, NoticeRound } from '@/components/AdjacentNotice';
@@ -18,7 +17,7 @@ import { rankOf } from '@/game/cards';
 import { formatDgs } from '@/game/format';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
-import { chainAtom, pendingAtom, pendingKey, trackPendingAtom, turnInputAtom } from '@/state/atoms';
+import { actionReactionsAtom, chainAtom, pendingAtom, pendingKey, pressAtom, pressResultAtom, trackPendingAtom, turnInputAtom } from '@/state/atoms';
 
 /** The key of Pass or Shoot of the on-turn card of a table in `pendingAtom`. */
 const cardPendingKey = (table: string, action: TableActionInput['action']): string => pendingKey('card', table, action);
@@ -175,17 +174,21 @@ const LagBar = ({ lag, onSkipToNow }: { readonly lag: LagLine; readonly onSkipTo
 export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkipToNow }: OnTurnCardWaitProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const trackPending = useSetAtom(trackPendingAtom);
-  const [sent, setSent] = useState<{ readonly input: TableActionInput; readonly reaction: Reaction } | null>(null);
+  const press = useSetAtom(pressAtom);
+  const pressResult = useSetAtom(pressResultAtom);
+  // The reaction of the card lives in the store, so that it stays over a page change (demo.md *Reactions*).
+  const cardKey = pendingKey('card', table.address);
+  const sent = useAtomValue(actionReactionsAtom).get(cardKey);
   const { turn, roundId } = table;
-  const reaction = sent === null ? null : sent.reaction;
+  const reaction = sent === undefined ? null : sent.reaction;
   // The values of a reaction come from the snapshot after the result (demo.md *Reactions*). The
   // button of the action is pending until the final result (**Pending actions**).
   const act: CardAct = (input, run) => {
-    setSent({ input, reaction: sendingReaction() });
+    const pressed = press(cardKey, input, sendingReaction());
     const result = run().then((accepted) => chain.settle(table.address, accepted));
     trackPending(cardPendingKey(table.address, input.action), result);
     result.then(
-      (settled) => setSent({ input, reaction: tableActionReaction(settled, input, chain.snapshot(), table.address) }),
+      (settled) => pressResult(cardKey, pressed, tableActionReaction(settled, input, chain.snapshot(), table.address)),
       (error: unknown) => {
         console.error('The card action of %s failed: %o', input.player, error);
       },

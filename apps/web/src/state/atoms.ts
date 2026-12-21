@@ -3,7 +3,7 @@ import type { Atom, PrimitiveAtom, Store, WritableAtom } from 'jotai';
 import type { ChainConnection, ChainSnapshot, Choice, TableParamsInput, TableView } from '@/chain/types';
 import { defaultSide } from '@/game/bet';
 import { rankOf } from '@/game/cards';
-import type { Reaction } from '@/game/reactions';
+import type { Reaction, TableActionInput } from '@/game/reactions';
 import { parseRoute, routeHash } from './route';
 import type { Route } from './route';
 
@@ -102,6 +102,48 @@ export const trackPendingAtom: WritableAtom<null, [key: string, result: Promise<
     set(pendingKeysAtom, (keys) => new Set([...keys, key]));
     const done = (): void => set(pendingKeysAtom, (keys) => new Set([...keys].filter((pending) => pending !== key)));
     result.then(done, done);
+  },
+);
+
+/** The reaction to the last press of a player row or an on-turn card, with the action and the number of that press. */
+export interface PressedReaction {
+  readonly input: TableActionInput;
+  readonly reaction: Reaction;
+  readonly press: number;
+}
+
+const pressCountAtom = atom(0);
+const reactionsAtom = atom<ReadonlyMap<string, PressedReaction>>(new Map<string, PressedReaction>());
+
+/**
+ * The reaction of each player row and each on-turn card, by the key of `pendingKey`. It lives in the
+ * store, so that it stays when the tester visits another page, and a later result still shows.
+ */
+export const actionReactionsAtom: Atom<ReadonlyMap<string, PressedReaction>> = atom((get) => get(reactionsAtom));
+
+/** Records a press of the control group `key` with its first reaction. Gives the number of the press. */
+export const pressAtom: WritableAtom<null, [key: string, input: TableActionInput, reaction: Reaction], number> = atom(
+  null,
+  (get, set, key: string, input: TableActionInput, reaction: Reaction) => {
+    const press = get(pressCountAtom) + 1;
+    set(pressCountAtom, press);
+    set(reactionsAtom, (reactions) => new Map([...reactions, [key, { input, reaction, press }]]));
+
+    return press;
+  },
+);
+
+/**
+ * Records the result of the press `press` of the control group `key`. The reaction stays until the
+ * next action of the same row or card (demo.md *Reactions*), so a result of an older press writes nothing.
+ */
+export const pressResultAtom: WritableAtom<null, [key: string, press: number, reaction: Reaction], void> = atom(
+  null,
+  (get, set, key: string, press: number, reaction: Reaction) => {
+    const current = get(reactionsAtom).get(key);
+    if (current !== undefined && current.press === press) {
+      set(reactionsAtom, (reactions) => new Map([...reactions, [key, { ...current, reaction }]]));
+    }
   },
 );
 

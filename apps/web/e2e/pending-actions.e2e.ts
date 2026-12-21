@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { ConsoleMessage, OpenResultMessage } from '@stdg/backend-api';
-import { TABLE_A, TABLE_B, consoleMessage, stateMessage } from '../src/chain/testnet/fake-messages';
+import { TABLE_A, TABLE_B, consoleMessage, stateMessage, tableState } from '../src/chain/testnet/fake-messages';
 import { skippedTurn } from '../src/chain/testnet/fake-events';
 import { formatClock } from '../src/game/format';
 import { START_TIME, tick } from './support/console';
@@ -10,6 +10,7 @@ import { openButton, openTable } from './support/lobby';
 import { expectReaction } from './support/reaction';
 import { PENDING_HINT, expectPending, expectSettled, recordStates, spinnerOf, waitForResult } from './support/pending';
 import type { ControlState } from './support/pending';
+import { cardButton } from './support/scenarios';
 import { deposit, openTestTable, playerRow } from './support/table';
 import { expect, test } from './support/test';
 
@@ -43,18 +44,18 @@ const openTestnetTableA = async (page: Page): Promise<FakeBackend> => {
   return backend;
 };
 
-/** Sends a state message of table A with one event of Alice, with the relay hash `hash`. */
-const sendEventWithHash = (backend: FakeBackend, hash: string): void => {
+/** Sends a state message of table A with one event of Alice, with the relay hash `hash`, and the table state `table`. */
+const sendEventWithHash = (backend: FakeBackend, hash: string, table = tableState()): void => {
   const [alice = ''] = backend.addresses();
-  backend.sendState(TABLE_A, stateMessage({ events: [{ ...skippedTurn(10 + backend.hashes.length, alice), hash }] }));
+  backend.sendState(TABLE_A, stateMessage({ table, events: [{ ...skippedTurn(10 + backend.hashes.length, alice), hash }] }));
 };
 
-/** Each state while the reaction was "sending" shows the spinner, the disabled control and the hint `pending`. */
-const expectPendingStates = (states: readonly ControlState[], hint: string | null): void => {
+/** Each state while the reaction was "sending" shows the spinner, the disabled `button` and the hint `pending`. */
+const expectPendingStates = (states: readonly ControlState[], button: string, hint: string | null): void => {
   const sending = states.filter(({ result }) => result === 'sending');
   expect(sending.length).toBeGreaterThan(0);
   sending.forEach((state) => {
-    expect(state).toMatchObject({ spinner: true, disabled: true });
+    expect(state.buttons[button]).toEqual({ spinner: true, disabled: true });
   });
   if (hint !== null) {
     expect(sending.some(({ tooltip }) => tooltip === hint)).toBe(true);
@@ -66,26 +67,26 @@ test('demo#8 in simulated mode Join shows a spinner and is disabled with its hin
 }) => {
   await openTestTable(page);
   await deposit(page, 'Alice', '5');
-  const joinStates = await recordStates(page, { area: '[data-testid$="-row-Alice"]', button: 'Join', result: 'row-result-Alice' });
+  const joinStates = await recordStates(page, { area: '[data-testid$="-row-Alice"]', buttons: ['Join'], result: 'row-result-Alice' });
 
   await rowButton(page, 'Alice', 'Join').click();
   await waitForResult(joinStates);
 
-  expectPendingStates(joinStates(), PENDING_HINT);
-  expect(joinStates().at(-1)).toMatchObject({ result: 'ok', spinner: false, disabled: false });
+  expectPendingStates(joinStates(), 'Join', PENDING_HINT);
+  expect(joinStates().at(-1)).toMatchObject({ result: 'ok', buttons: { Join: { spinner: false, disabled: false } } });
   await expectSettled(rowButton(page, 'Alice', 'Join'));
 
   await page.evaluate(() => {
     window.location.hash = '#/';
   });
   await expect(openButton(page)).toBeEnabled();
-  const openStates = await recordStates(page, { area: '[data-testid="open-form"]', button: 'Open table', result: 'open-result' });
+  const openStates = await recordStates(page, { area: '[data-testid="open-form"]', buttons: ['Open table'], result: 'open-result' });
   await openTable(page);
   await waitForResult(openStates);
 
-  expectPendingStates(openStates(), null);
+  expectPendingStates(openStates(), 'Open table', null);
   expect(openStates().filter(({ result }) => result === 'sending').every(({ openLogSpinner }) => openLogSpinner)).toBe(true);
-  expect(openStates().at(-1)).toMatchObject({ spinner: false, disabled: false, openLogSpinner: false });
+  expect(openStates().at(-1)).toMatchObject({ buttons: { 'Open table': { spinner: false, disabled: false } }, openLogSpinner: false });
 });
 
 test('demo#8 in testnet mode with a fake backend Join shows a spinner and is disabled until its result, and the open button and the open log show a spinner until the reply of the lobby', async ({
@@ -148,4 +149,59 @@ test('demo#8 in testnet mode a Join ends with ok when a state message holds an e
     fix: 'Act again. When this repeats, check that the backend runs.',
   });
   await expectSettled(rowButton(page, 'Alice', 'Leave'));
+});
+
+/** Changes the page through the hash, as a link does, and waits for the page. */
+const gotoPage = async (page: Page, hash: string, shown: ReturnType<Page['getByTestId']>): Promise<void> => {
+  await page.evaluate((next) => {
+    window.location.hash = next;
+  }, hash);
+  await expect(shown).toBeVisible();
+};
+
+test('demo#8 a late result of a Join does not replace the reaction of a later Leave of the same row', async ({ page }) => {
+  const backend = await openTestnetTableA(page);
+  await rowButton(page, 'Alice', 'Join').click();
+  await expect.poll(() => backend.hashes.length).toBe(1);
+  await rowButton(page, 'Alice', 'Leave').click();
+  await expect.poll(() => backend.hashes.length).toBe(2);
+
+  sendEventWithHash(backend, backend.hashes[0] ?? '');
+  await expectSettled(rowButton(page, 'Alice', 'Join'));
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
+
+  sendEventWithHash(backend, backend.hashes[1] ?? '');
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
+});
+
+test('demo#8 a row action that is pending at a page change shows its result after the return to the table page', async ({ page }) => {
+  const backend = await openTestnetTableA(page);
+  await rowButton(page, 'Alice', 'Join').click();
+  await expect.poll(() => backend.hashes.length).toBe(1);
+
+  await gotoPage(page, '#/', openButton(page));
+  await gotoPage(page, `#/table/${TABLE_A}`, playerRow(page, 'Alice'));
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
+  sendEventWithHash(backend, backend.hashes[0] ?? '');
+
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
+});
+
+test('demo#8 a Shoot of the on-turn card that is pending at a page change shows its result after the return to the table page', async ({ page }) => {
+  const backend = await openTestnetTableA(page);
+  const [alice = ''] = backend.addresses();
+  const seat = { seatKey: 1, player: alice, paid: true, pendingSkip: false, timeoutCount: 0 };
+  // The turn stays in the state message of the event, so that the card still shows its reaction.
+  const onTurn = tableState({ seats: [seat], turn: { seatKey: 1, player: alice, gate1: 2, gate2: 30, deadline: START_MS + 30_000 } });
+  backend.sendState(TABLE_A, stateMessage({ table: onTurn }));
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+  await cardButton(page, 'Shoot').click();
+  await expect.poll(() => backend.hashes.length).toBe(1);
+
+  await gotoPage(page, '#/', openButton(page));
+  await gotoPage(page, `#/table/${TABLE_A}`, cardButton(page, 'Shoot'));
+  await expect(page.getByTestId('card-result')).toHaveText('sending');
+  sendEventWithHash(backend, backend.hashes[0] ?? '', onTurn);
+
+  await expect(page.getByTestId('card-result')).toHaveText('ok');
 });

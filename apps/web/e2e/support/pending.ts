@@ -8,22 +8,28 @@ export const spinnerOf = (scope: Locator): Locator => scope.locator('[data-slot=
 
 let recorders = 0;
 
-/** One state of a control while a recorder watches the page. */
-export interface ControlState {
-  /** The text of the reaction of the control. */
-  readonly result: string;
+/** The state of one button: its spinner and its disabled state. */
+export interface ButtonState {
   readonly spinner: boolean;
   readonly disabled: boolean;
+}
+
+/** One state of the controls of an area while a recorder watches the page. */
+export interface ControlState {
+  /** The text of the reaction of the controls. */
+  readonly result: string;
+  /** The state of each watched button, by its label. A button that the area does not show has no entry. */
+  readonly buttons: Readonly<Record<string, ButtonState>>;
   /** The text of the hint that shows, or `null`. */
   readonly tooltip: string | null;
   /** True when the open log has a row with a spinner. */
   readonly openLogSpinner: boolean;
 }
 
-/** The control that a recorder watches: the selector of its area, the name of its button and the test id of its reaction. */
+/** The controls that a recorder watches: the selector of their area, the labels of their buttons and the test id of their reaction. */
 export interface WatchedControl {
   readonly area: string;
-  readonly button: string;
+  readonly buttons: readonly string[];
   readonly result: string;
 }
 
@@ -45,19 +51,23 @@ export const recordStates = async (page: Page, control: WatchedControl): Promise
   await page.exposeFunction(name, (state: ControlState) => {
     states.push(state);
   });
-  await page.evaluate(({ area, button, result, name: recorder }) => {
+  await page.evaluate(({ area, buttons, result, name: recorder }) => {
     const record = (window as unknown as Record<string, (state: unknown) => void>)[recorder];
     if (record === undefined) {
       throw new Error(`The page has no function ${recorder}`);
     }
     const read = (): void => {
       const scope = document.querySelector(area);
-      const target = scope === null ? undefined : [...scope.querySelectorAll('button')].find((element) => element.textContent?.trim() === button);
+      const found = scope === null ? [] : [...scope.querySelectorAll('button')];
+      const states = buttons.flatMap((label) => {
+        const target = found.find((element) => element.textContent?.trim() === label);
+
+        return target === undefined ? [] : [[label, { spinner: target.querySelector('[data-slot="spinner"]') !== null, disabled: target.disabled }]];
+      });
       const tooltip = document.querySelector('[role="tooltip"]');
       record({
         result: document.querySelector(`[data-testid="${result}"]`)?.textContent ?? '',
-        spinner: target !== undefined && target.querySelector('[data-slot="spinner"]') !== null,
-        disabled: target !== undefined && target.disabled,
+        buttons: Object.fromEntries(states),
         tooltip: tooltip === null ? null : tooltip.textContent,
         openLogSpinner: document.querySelector('[data-testid="open-log"] [data-slot="spinner"]') !== null,
       });

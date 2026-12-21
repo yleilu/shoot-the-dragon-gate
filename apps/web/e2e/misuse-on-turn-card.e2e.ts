@@ -6,6 +6,7 @@ import type { RankNames } from './support/flow';
 import type { Preset } from './support/next-cards';
 import { expectHint, expectReaction, logLength, stateOf } from './support/reaction';
 import type { ExpectedReaction } from './support/reaction';
+import { recordStates } from './support/pending';
 import { cardButton, lowerBetTo, onTurnCard, quickStep, raiseBetTo } from './support/scenarios';
 import { deposit, openTestTable, rowAction } from './support/table';
 import type { OpenConsoleOptions } from './support/console';
@@ -52,18 +53,31 @@ const expectCardRefusal = async (page: Page, button: 'Shoot' | 'Pass', expected:
   expect(await stateOf(page, table)).toEqual(before);
 };
 
-/** A press of Shoot and then of Pass of the card in one task of the page, so that the Shoot cannot end before the press of Pass. */
+/**
+ * A press of Shoot, then a press of Pass of the card while the Shoot is pending: the press of Pass
+ * comes when the card shows the disabled Shoot, before the Shoot can end.
+ */
 const pressShootThenPass = (page: Page): Promise<void> =>
-  onTurnCard(page).evaluate((card: HTMLElement) => {
-    const press = (label: string): void => {
-      const button = [...card.querySelectorAll('button')].find((element) => element.textContent?.trim() === label);
-      if (button === undefined) {
+  onTurnCard(page).evaluate(async (card: HTMLElement) => {
+    const button = (label: string): HTMLButtonElement => {
+      const found = [...card.querySelectorAll('button')].find((element) => element.textContent?.trim() === label);
+      if (found === undefined) {
         throw new Error(`The card has no button ${label}`);
       }
-      button.click();
+
+      return found;
     };
-    press('Shoot');
-    press('Pass');
+    button('Shoot').click();
+    await new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (button('Shoot').disabled) {
+          observer.disconnect();
+          resolve();
+        }
+      });
+      observer.observe(card, { subtree: true, childList: true, attributes: true });
+    });
+    button('Pass').click();
   });
 
 test('demo#8 cases 8 to 10: a bet below one blind, a 25% step below one blind and a bet above the pot are refused', async ({
@@ -244,6 +258,7 @@ test('demo#8 case 16: a press of Pass while the Shoot of the same screen is pend
   await sendPreset(page, 'Inside');
   const shown = (await tableState(page, table)).roundId;
   const start = await logLength(page);
+  const states = await recordStates(page, { area: '[data-testid="on-turn-card"]', buttons: ['Shoot', 'Pass'], result: 'card-result' });
 
   await pressShootThenPass(page);
 
@@ -256,6 +271,11 @@ test('demo#8 case 16: a press of Pass while the Shoot of the same screen is pend
   });
   const sent = (await messageLog(page)).slice(start).filter(({ op }) => op === 'Shoot' || op === 'Pass');
   expect(sent.map(({ from, op, ok }) => ({ from, op, ok }))).toEqual([{ from: 'Bob', op: 'Shoot', ok: true }]);
+  // While the Shoot is pending, its button is disabled with a spinner, and Pass stays enabled. The
+  // Shoot ends with ok on the chain (the log above). The card keeps the reaction of its last press, the Pass.
+  const shootPending = { spinner: true, disabled: true };
+  const passEnabled = { spinner: false, disabled: false };
+  expect(states()).toContainEqual(expect.objectContaining({ result: 'sending', buttons: { Shoot: shootPending, Pass: passEnabled } }));
 });
 
 test('demo#8 case 17: the button of an adjacent-gates card after the chain moved on sends no message and shows the next screen', async ({

@@ -2,22 +2,37 @@ import { Address } from '@ton/core';
 import type { ConsoleMessage, StateMessage } from '@stdg/backend-api';
 import { CLIENT_VERSION, majorMinor } from '../../version';
 import type { Clock, Timer } from '../clock';
-import { PLAYER_NAMES } from '../players';
-import type { ChainConnection, ChainSnapshot, PlayerResult } from '../types';
+import type { ChainConnection, ChainSnapshot, PlayerResult, TestKeysControl } from '../types';
 import { browserConnect } from './channel';
 import type { Connect } from './channel';
 import { openConsoleChannel } from './console-channel';
-import { mismatchedBackend, outOfDateVersion, testnetSnapshot } from './snapshot';
-import type { TableChannelState, TestnetState, TestnetWallet } from './snapshot';
+import { clearTestKeys, createTestKeys, exportTestKeys, loadTestKeys } from './keys';
+import type { TestKeys } from './keys';
+import { createOpenTracker } from './opens';
+import { createRelay } from './relay-client';
+import type { Fetch } from './relay-client';
+import { createWalletSender, depositMessage, openMessage, tableMessages } from './sends';
+import type { BuildOutgoing } from './sends';
+import { mismatchedBackend, outOfDateVersion, tableViewOf, testnetSnapshot } from './snapshot';
+import type { TableChannelState, TestnetState } from './snapshot';
 import { openTableChannel } from './table-channel';
 
 export interface TestnetOptions {
   readonly backendUrl: string;
+  /** The address of GameLobby, for the open. `null` when the build has none: the open then fails. */
+  readonly lobby: string | null;
+  /** The address of the jetton master of DGS, for the Deposit. `null` when the build has none: the Deposit then fails. */
+  readonly jettonMaster: string | null;
   readonly clock: Clock;
   readonly timer: Timer;
+  /** The storage of the keys of the test player wallets (`demo.md` *Wallets*). */
   readonly storage: Storage;
   /** The WebSocket source. A test passes fake sockets. The default is the WebSocket of the browser. */
   readonly connect?: Connect;
+  /** The HTTP source of the relay. A test passes a fake. The default is the `fetch` of the browser. */
+  readonly fetch?: Fetch;
+  /** Loads the page again after a clear of the keys. The default reloads the browser page. */
+  readonly reload?: () => void;
 }
 
 /**
@@ -28,15 +43,28 @@ const CONTACT_MS = 10_000;
 /** The interval at which the chain time of the snapshot moves with the browser clock (`architecture.md` *Browser countdown*). */
 const CHAIN_TIME_STEP_MS = 1_000;
 
-const ADDRESS_BYTES = 32;
+const MS_PER_SECOND = 1_000;
 
-// WIP not final: docs/specs/demo.md Wallets, tracked in M4 — random addresses in memory with no key, not v5r1 wallets with keys in localStorage
-const placeholderWallets = (): readonly TestnetWallet[] =>
-  PLAYER_NAMES.map((name) => ({
-    name,
-    address: new Address(0, Buffer.from(crypto.getRandomValues(new Uint8Array(ADDRESS_BYTES)))).toRawString(),
-  }));
-// WIP end: docs/specs/demo.md Wallets
+const browserFetch: Fetch = (url, init) => fetch(url, init);
+
+const reloadPage = (): void => {
+  window.location.reload();
+};
+
+/** The keys of the storage. With no keys, the console creates 5 new test player wallets. */
+const keysOf = (storage: Storage): TestKeys | 'unreadable' => {
+  const loaded = loadTestKeys(storage);
+
+  return loaded === null ? createTestKeys(storage) : loaded;
+};
+
+const requireAddress = (address: string | null, what: string): Address => {
+  if (address === null) {
+    throw new Error(`The build has no address of ${what}`);
+  }
+
+  return Address.parse(address);
+};
 
 /**
  * Starts the chain connection of testnet mode (`demo.md` *Chain connection*). It opens the console
@@ -47,10 +75,13 @@ const placeholderWallets = (): readonly TestnetWallet[] =>
  * @param options - The backend URL, the browser clock and timer, the storage of the keys and an optional WebSocket source.
  */
 export const createTestnetChain = async (options: TestnetOptions): Promise<ChainConnection> => {
-  const { backendUrl, clock, timer, connect = browserConnect } = options;
+  const { backendUrl, lobby, jettonMaster, clock, timer, storage, connect = browserConnect, fetch: send = browserFetch, reload = reloadPage } = options;
   const listeners = new Set<(snapshot: ChainSnapshot) => void>();
+  const keys = keysOf(storage);
+  const testWallets = keys === 'unreadable' ? [] : keys.wallets;
+  const opens = createOpenTracker();
   let state: TestnetState = {
-    wallets: placeholderWallets(),
+    wallets: testWallets.map(({ name, address }) => ({ name, address: address.toRawString() })),
     consoleVersion: null,
     console: null,
     noConsoleMessage: false,
@@ -68,10 +99,13 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
   const observe = (blockTime: number): void => {
     offset = blockTime - clock.now();
   };
-  let current = testnetSnapshot(state, chainNow());
+  let current = testnetSnapshot(state, chainNow(), opens);
 
+  // Each publish first gives C8 OpenNoReply to each open whose expiry time passed.
   const publish = (): void => {
-    current = testnetSnapshot(state, chainNow());
+    const now = chainNow();
+    opens.expire(Math.floor(now / MS_PER_SECOND));
+    current = testnetSnapshot(state, now, opens);
     listeners.forEach((listener) => listener(current));
   };
 
@@ -123,6 +157,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     const channels = new Map(
       tables.map((table): [string, TableChannelState] => [table, state.tables.get(table) ?? { backendVersion: null, state: null }]),
     );
+    opens.read(message.openResults);
     update({ ...state, console: message, noConsoleMessage: false, tables: channels });
     added.forEach(openTable);
   };
@@ -146,9 +181,13 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
 
   timer.every(CHAIN_TIME_STEP_MS, publish);
 
-  // The version check of each action of a player wallet (`demo.md` *Version mismatch*, `versioning.md`
-  // *Checks of the web client*): first the backend of the channels, then the table.
-  const send = async (table: string): Promise<PlayerResult> => {
+  const sender = createWalletSender({ wallets: testWallets, clock, relay: createRelay(backendUrl, send), lastConsole: () => state.console });
+
+  // The checks of each action of a player wallet before its send: first the version check (`demo.md`
+  // *Version mismatch*, `versioning.md` *Checks of the web client*): the backend of the channels and
+  // then the table. Then the round id of the screen of a Shoot or a Pass against the round id of the
+  // last state (`demo.md` *Reactions*, kind 3). The sender then checks the wallet TON.
+  const sendAction = async (player: string, table: string, build: BuildOutgoing, shownRound?: bigint): Promise<PlayerResult> => {
     const consoleVersion = majorMinor(CLIENT_VERSION);
     const backendVersion = mismatchedBackend(state, table);
     if (backendVersion !== null) {
@@ -160,9 +199,21 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     if (tableVersion !== null) {
       return { ok: false, code: '-1', name: 'VersionMismatch', tableVersion, consoleVersion };
     }
-    // WIP not final: docs/specs/demo.md Chain connection, tracked in M4 — testnet mode signs and relays no message yet
-    throw new Error('Testnet mode sends no message yet');
-    // WIP end: docs/specs/demo.md Chain connection
+    const { roundId } = tableViewOf(state, table, '');
+    if (shownRound !== undefined && shownRound !== roundId) {
+      return { ok: false, code: 'C6', name: 'StaleScreen', shown: shownRound, round: roundId };
+    }
+
+    return sender(player, build);
+  };
+
+  const testKeys: TestKeysControl = {
+    unreadable: keys === 'unreadable',
+    exportText: () => (keys === 'unreadable' ? null : exportTestKeys(keys)),
+    clear: () => {
+      clearTestKeys(storage);
+      reload();
+    },
   };
 
   return {
@@ -174,15 +225,25 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
         listeners.delete(listener);
       };
     },
-    deposit: (_player, table) => send(table),
-    withdraw: (_player, table) => send(table),
-    join: (_player, table) => send(table),
-    leave: (_player, table) => send(table),
-    shoot: (_player, table) => send(table),
-    pass: (_player, table) => send(table),
-    // WIP not final: docs/specs/demo.md Chain connection, tracked in M4 — testnet mode sends no open yet
-    openTable: () => Promise.reject(new Error('Testnet mode sends no open yet')),
-    // WIP end: docs/specs/demo.md Chain connection
+    deposit: (player, table, amount) => sendAction(player, table, depositMessage(table, amount, requireAddress(jettonMaster, 'the jetton master'))),
+    withdraw: (player, table, amount) => sendAction(player, table, tableMessages.withdraw(table, amount)),
+    join: (player, table) => sendAction(player, table, tableMessages.join(table)),
+    leave: (player, table) => sendAction(player, table, tableMessages.leave(table)),
+    shoot: (player, table, bet, choice, shownRound) => sendAction(player, table, tableMessages.shoot(table, bet, choice), shownRound),
+    pass: (player, table, shownRound) => sendAction(player, table, tableMessages.pass(table), shownRound),
+    // The query id is the time of the open in ms, so an open after a reload of the console never reuses one.
+    openTable: async (opener, params) => {
+      const queryId = BigInt(clock.now());
+      const sent = await sender(opener, openMessage(requireAddress(lobby, 'GameLobby'), queryId, params));
+      if (!sent.ok) {
+        return sent;
+      }
+      const settled = opens.add({ queryId, opener, params });
+      publish();
+
+      return settled;
+    },
     testControls: null,
+    testKeys,
   };
 };

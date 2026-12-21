@@ -1,9 +1,13 @@
+import { beginCell, Cell, loadMessage, loadOutList } from '@ton/core';
+import type { Message, MessageRelaxed } from '@ton/core';
+import type { ConsoleHello, ConsoleMessage, RelayResponse, WalletMessage } from '@stdg/backend-api';
 import { CLIENT_VERSION } from '../../version';
 import type { Clock, Timer } from '../clock';
 import type { ChainConnection } from '../types';
 import type { Connect, SocketLike } from './channel';
+import type { Fetch } from './relay-client';
 import { createTestnetChain } from './connection';
-import { START_MS } from './fake-messages';
+import { START_MS, TABLE_A, consoleMessage } from './fake-messages';
 
 export { FEE_PRICES, START_MS, TABLE_A, TABLE_B, consoleMessage, stateMessage, tableState } from './fake-messages';
 
@@ -104,6 +108,11 @@ export const createFakeTime = (startMs: number = START_MS): FakeTime => {
 
 export interface TestnetTestChain {
   readonly chain: ChainConnection;
+  readonly storage: Storage;
+  /** Each BOC that the relay got, in the order of the sends. */
+  readonly relayed: readonly Cell[];
+  /** The number of reloads of the page that the connection asked for. */
+  readonly reloads: () => number;
   readonly time: FakeTime;
   /** Each socket that the console opened, in the order of the opens. */
   readonly sockets: readonly FakeSocket[];
@@ -112,7 +121,7 @@ export interface TestnetTestChain {
 }
 
 /** A `Storage` in memory. */
-const memoryStorage = (): Storage => {
+export const memoryStorage = (): Storage => {
   const items = new Map<string, string>();
 
   return {
@@ -132,22 +141,57 @@ const memoryStorage = (): Storage => {
 };
 
 export const BACKEND_URL = 'https://backend.test';
+/** The test addresses of GameLobby and of the jetton master of DGS. */
+export const LOBBY = `0:${'d'.repeat(64)}`;
+export const JETTON_MASTER = `0:${'e'.repeat(64)}`;
 
-/** Starts the testnet chain connection on fake sockets, a fake clock and a fake timer. */
-export const startTestnetChain = async (): Promise<TestnetTestChain> => {
+export interface TestnetTestOptions {
+  /** The storage of the keys. The default is a new empty storage. */
+  readonly storage?: Storage;
+  /** The answer of the fake relay to each BOC. The default accepts it. */
+  readonly relayAnswer?: (boc: Cell) => RelayResponse;
+}
+
+/** Starts the testnet chain connection on fake sockets, a fake relay, a fake clock and a fake timer. */
+export const startTestnetChain = async (options: TestnetTestOptions = {}): Promise<TestnetTestChain> => {
+  const { storage = memoryStorage(), relayAnswer = () => ({ ok: true, hash: '00' }) } = options;
   const time = createFakeTime();
   const sockets: FakeSocket[] = [];
+  const relayed: Cell[] = [];
+  let reloads = 0;
   const connect: Connect = (url) => {
     const socket = createFakeSocket(url);
     sockets.push(socket);
 
     return socket;
   };
-  const chain = await createTestnetChain({ backendUrl: BACKEND_URL, clock: time, timer: time, storage: memoryStorage(), connect });
+  const relayFetch: Fetch = async (url, { body }) => {
+    if (url !== `${BACKEND_URL}/relay`) {
+      throw new Error(`The connection sent a request to ${url}`);
+    }
+    const { boc }: { readonly boc: string } = JSON.parse(body);
+    const cell = Cell.fromBase64(boc);
+    relayed.push(cell);
+
+    return { json: async () => relayAnswer(cell) };
+  };
+  const chain = await createTestnetChain({
+    backendUrl: BACKEND_URL,
+    lobby: LOBBY,
+    jettonMaster: JETTON_MASTER,
+    clock: time,
+    timer: time,
+    storage,
+    connect,
+    fetch: relayFetch,
+    reload: () => {
+      reloads += 1;
+    },
+  });
   const socketsOf = (path: string): readonly FakeSocket[] =>
     sockets.filter(({ url }) => decodeURIComponent(new URL(url).pathname) === path);
 
-  return { chain, time, sockets, socketsOf };
+  return { chain, storage, relayed, reloads: () => reloads, time, sockets, socketsOf };
 };
 
 /** The last socket of a path. Fails the test when the console opened none. */
@@ -158,4 +202,77 @@ export const lastSocket = ({ socketsOf }: TestnetTestChain, path: string): FakeS
   }
 
   return socket;
+};
+
+const SIGNATURE_BITS = 512;
+
+/** A signed request of wallet v5r1, read back from its external message. */
+export interface SignedRequest {
+  readonly message: Message;
+  readonly validUntil: number;
+  readonly seqno: number;
+  /** The signed part of the body: each bit and each ref before the signature. */
+  readonly signedPart: Cell;
+  readonly signature: Buffer;
+  /** The internal messages of the send actions. */
+  readonly internals: readonly MessageRelaxed[];
+}
+
+/** Reads the external message of a signed request of wallet v5r1: the header, the signature and the internal messages. */
+export const readSigned = (boc: Cell): SignedRequest => {
+  const message = loadMessage(boc.beginParse());
+  const body = message.body.beginParse();
+  const bits = body.loadBits(body.remainingBits - SIGNATURE_BITS);
+  const refs = Array.from({ length: body.remainingRefs }, () => body.loadRef());
+  const signedPart = refs.reduce((builder, ref) => builder.storeRef(ref), beginCell().storeBits(bits)).endCell();
+  const signature = body.loadBuffer(SIGNATURE_BITS / 8);
+  const header = signedPart.beginParse();
+  // The opcode and the wallet id.
+  header.skip(64);
+  const validUntil = header.loadUint(32);
+  const seqno = header.loadUint(32);
+  const actions = header.loadMaybeRef();
+  const internals = actions === null ? [] : loadOutList(actions.beginParse()).flatMap((action) => (action.type === 'sendMsg' ? [action.outMsg] : []));
+
+  return { message, validUntil, seqno, signedPart, signature, internals };
+};
+
+/** The one internal message of a signed request: its target, its TON and its body. Fails the test for another count. */
+export const internalOf = (boc: Cell): { readonly to: string; readonly value: bigint; readonly body: Cell } => {
+  const { internals } = readSigned(boc);
+  const [first] = internals;
+  if (internals.length !== 1 || first === undefined || first.info.type !== 'internal') {
+    throw new Error(`The request holds ${internals.length} messages, not one internal message`);
+  }
+
+  return { to: first.info.dest.toRawString(), value: first.info.value.coins, body: first.body };
+};
+
+/** The addresses of the console hello that the console sent on its channel. */
+export const helloAddresses = (test: TestnetTestChain): readonly string[] => {
+  const [first] = lastSocket(test, '/console').sent;
+  if (first === undefined) {
+    throw new Error('The console sent no hello');
+  }
+  const hello: ConsoleHello = JSON.parse(first);
+
+  return hello.addresses;
+};
+
+/**
+ * Opens the console channel and sends one console message with one wallet entry for each hello
+ * address: seqno `index`, `index + 1` TON and `(index + 1) * 10` DGS. `wallet` changes the entries.
+ */
+export const openConsoleChannel = (
+  test: TestnetTestChain,
+  tables: readonly string[] = [TABLE_A],
+  wallet: (entry: WalletMessage, index: number) => WalletMessage = (entry) => entry,
+  overrides: Partial<ConsoleMessage> = {},
+): void => {
+  const socket = lastSocket(test, '/console');
+  socket.openWith();
+  const wallets = helloAddresses(test).map((address, index) =>
+    wallet({ address, seqno: index, ton: `${index + 1}000000000`, dgs: `${(index + 1) * 10}000000000` }, index),
+  );
+  socket.receive(consoleMessage({ tables, wallets, ...overrides }));
 };

@@ -119,7 +119,7 @@ export const OpenTableForm = (): React.JSX.Element => {
       return { reaction: openReaction(sent, opener), queryId: null };
     }
     // C8 OpenNoReply has no TableOpenRefused, because the lobby sent no message (demo.md *Reaction layout*).
-    const lead = 'exitCode' in sent.result ? 'TableOpenRefused ·' : undefined;
+    const lead = 'exitCode' in sent.result && sent.result.exitCode !== null ? 'TableOpenRefused ·' : undefined;
 
     return { reaction: openReaction(sent, opener), queryId: sent.queryId, lead };
   };

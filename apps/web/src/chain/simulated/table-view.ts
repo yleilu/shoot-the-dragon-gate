@@ -53,7 +53,6 @@ const signedAmount = (outcome: Outcome, amount: bigint): bigint => {
   return LOSSES.has(outcome) ? -amount : 0n;
 };
 
-
 interface Fold {
   readonly view: TableView;
   readonly gates: ReadonlyMap<bigint, { readonly gate1: number; readonly gate2: number }>;

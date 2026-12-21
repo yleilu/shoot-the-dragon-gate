@@ -3,6 +3,7 @@ import type { Address, Cell, Message, Transaction } from '@ton/core';
 import type { BlockchainTransaction, SendMessageResult } from '@ton/sandbox';
 import { errorName, GameLobby, gameLobby, minTon, TestGameTable } from '@stdg/contracts-ts';
 import type { ActionResult, ConsoleRefusal, OpenLogEntry, OpenTableResult, PendingOpen, TableParamsInput } from '../types';
+import { tableParamsOf } from '../open-params';
 import { OPEN_BOUNCE_WINDOW_S } from './open-window';
 import { isTo } from './start';
 import type { SimulatedWorld } from './start';
@@ -143,15 +144,6 @@ const lobbyTimeOf = (transactions: readonly Transaction[], lobby: Address): numb
   return found.now;
 };
 
-const toParams = (params: TableParamsInput): gameLobby.TableParams =>
-  gameLobby.TableParams.create({
-    blind: params.blind,
-    turnTime: BigInt(params.turnTime),
-    deckCount: BigInt(params.deckCount),
-    minPlayers: BigInt(params.minPlayers),
-    maxSeats: BigInt(params.maxSeats),
-  });
-
 /**
  * Creates the open of a table (`demo.md` *Open a table form*, `contracts/lobby.md` *Open a table*).
  * An open sends `OpenTable` from the opener with the open minimum at the fee prices of the chain.
@@ -216,7 +208,7 @@ export const createLobby = (context: LobbyContext): Lobby => {
 
   const open = async (opener: string, params: TableParamsInput, queryId: bigint, openTon: bigint): Promise<SendResult> => {
     const wallet = walletOf(opener);
-    const openTable = { queryId, params: toParams(params) };
+    const openTable = { queryId, params: tableParamsOf(params) };
     const stopped = repliesStopped;
     repliesStopped = false;
     const { result, outcome } = await tables.sendLogged({

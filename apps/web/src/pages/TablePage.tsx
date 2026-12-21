@@ -77,6 +77,24 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
     );
   };
   const ready = isReady(table) ? table : null;
+  const stateArea =
+    ready === null ? (
+      <p data-testid="table-state" className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
+        not ready
+      </p>
+    ) : (
+      <div className="flex flex-wrap items-stretch gap-5">
+        <RoundArea table={ready} snapshot={snapshot} waitLabel={waitLabel(notice)} />
+        <OnTurnCard
+          table={table}
+          snapshot={snapshot}
+          notice={notice}
+          lag={lag}
+          onAcknowledge={acknowledge}
+          onSkipToNow={() => acknowledge(newestSeq(table))}
+        />
+      </div>
+    );
   // WIP not final: docs/specs/demo.md Version mismatch, tracked in M4 — the page of an out-of-date table shows the mismatch, not the table state
   const mismatch =
     table.outOfDateVersion === null ? null : (
@@ -85,6 +103,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
         {mismatchText(table.outOfDateVersion)}
       </p>
     );
+  const tableArea = mismatch !== null ? mismatch : stateArea;
   // WIP end: docs/specs/demo.md Version mismatch
   const rowOf = (player: PlayerView, seat: SeatView | null): React.JSX.Element => (
     <PlayerRow
@@ -101,25 +120,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   return (
     <>
       <TestControls table={table} />
-      {mismatch !== null ? (
-        mismatch
-      ) : ready === null ? (
-        <p data-testid="table-state" className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
-          not ready
-        </p>
-      ) : (
-        <div className="flex flex-wrap items-stretch gap-5">
-          <RoundArea table={ready} snapshot={snapshot} waitLabel={waitLabel(notice)} />
-          <OnTurnCard
-            table={table}
-            snapshot={snapshot}
-            notice={notice}
-            lag={lag}
-            onAcknowledge={acknowledge}
-            onSkipToNow={() => acknowledge(newestSeq(table))}
-          />
-        </div>
-      )}
+      {tableArea}
       <section aria-labelledby="seated-heading" className="flex flex-col gap-2">
         <h2 id="seated-heading" className="text-base font-semibold">
           Seated players{' '}

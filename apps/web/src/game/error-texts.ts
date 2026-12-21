@@ -185,6 +185,17 @@ export const BACKEND_VERSION_TEXT: ErrorText = {
 };
 // WIP end: docs/specs/demo.md Error texts
 
+/** The fix text of `C5 WalletTonLow` in testnet mode, which has no faucet (demo.md *Error texts*). */
+export const TESTNET_C5_FIX = 'Send TON to <address>';
+
+// WIP not final: docs/specs/architecture.md Console object, tracked in M4 — a bounce whose failed table transaction is not indexed has no exit code
+/** The lines of a bounced open whose exit code the backend could not read. */
+export const BOUNCE_NO_CODE_TEXT = {
+  why: 'The deploy of the table bounced. The backend could not read the exit code of the failed table transaction.',
+  fix: 'Open a new table.',
+} as const;
+// WIP end: docs/specs/architecture.md Console object
+
 /** The why text and the fix text of a code that no action of the console causes (demo.md *Error texts*). */
 export const FALLBACK_TEXT = {
   why: 'No action of the console causes this code.',
@@ -199,7 +210,8 @@ export const fillSlots = (template: string, values: SlotValues): string =>
 
 /**
  * The reaction to a refused action: the code and its name, the why line and the fix line, with the
- * current value in each slot. A code with no row gets the fallback lines.
+ * current value in each slot. A code with no row gets the fallback lines. A `C5` with the slot
+ * `<address>` is a refusal of testnet mode, so it gets the fix text with no faucet step.
  *
  * @param code - The code, for example `1203` or `C5`.
  * @param name - The name of the code.
@@ -210,6 +222,7 @@ export const refusedReaction = (code: string, name: string, values: SlotValues):
   const backendText = name === BACKEND_VERSION_TEXT.name ? BACKEND_VERSION_TEXT : null;
   // WIP end: docs/specs/demo.md Error texts
   const text = backendText ?? ERROR_TEXTS.find((row) => row.code === code) ?? FALLBACK_TEXT;
+  const fix = code === 'C5' && values.address !== undefined ? TESTNET_C5_FIX : text.fix;
 
-  return { kind: 'refused', head: `${code} ${name}`, why: `Why: ${fillSlots(text.why, values)}`, fix: `Fix: ${fillSlots(text.fix, values)}` };
+  return { kind: 'refused', head: `${code} ${name}`, why: `Why: ${fillSlots(text.why, values)}`, fix: `Fix: ${fillSlots(fix, values)}` };
 };

@@ -169,6 +169,15 @@ describe('tableActionReaction', () => {
     });
   });
 
+  test('demo#8 C5 in testnet mode tells the tester to send TON to the address of the wallet, with no faucet step', () => {
+    const result = { ok: false, code: 'C5', name: 'WalletTonLow', ton: 50_000_000n, messageTon: 60_000_000n, address: '0QAAddress' } as const;
+
+    expect(tableActionReaction(result, { player: 'Carol', action: 'Join' }, createSnapshot(), TABLE)).toMatchObject({
+      head: 'C5 WalletTonLow',
+      fix: 'Fix: Send TON to 0QAAddress',
+    });
+  });
+
   test('demo#8 C6 shows the round of the screen and the round of the chain', () => {
     const result = { ok: false, code: 'C6', name: 'StaleScreen', shown: 7n, round: 8n } as const;
 
@@ -231,6 +240,17 @@ describe('openReaction', () => {
       kind: 'refused',
       head: 'C8 OpenNoReply',
       why: 'Why: The lobby got no reply from the table before the open expired at 12:00:00. The table may stay without its jetton wallet.',
+      fix: 'Fix: Open a new table.',
+    });
+  });
+
+  test('demo#8 a bounced open with no exit code shows the bounce with no code', () => {
+    const entry = { queryId: 1n, opener: 'Alice', params, result: { ok: false, exitCode: null, name: 'TableDeployBounced' } } as const;
+
+    expect(openReaction(entry, 'Alice')).toEqual({
+      kind: 'refused',
+      head: 'TableDeployBounced',
+      why: 'Why: The deploy of the table bounced. The backend could not read the exit code of the failed table transaction.',
       fix: 'Fix: Open a new table.',
     });
   });

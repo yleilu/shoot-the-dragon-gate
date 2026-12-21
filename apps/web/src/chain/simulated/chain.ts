@@ -141,6 +141,7 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
           await publish();
         }),
     },
+    testKeys: null,
     messageLog: tables.log,
     stopOpenReplies: lobby.stopOpenReplies,
     stop: stopTicks,

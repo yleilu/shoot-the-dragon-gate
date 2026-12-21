@@ -42,6 +42,11 @@ export type ConsoleRefusal =
       readonly ton: bigint;
       /** The TON that the console adds to the message. */
       readonly messageTon: bigint;
+      /**
+       * Testnet mode only: the address of the player wallet, testnet and non-bounceable. The fix text
+       * names it, because testnet mode has no faucet (demo.md *Error texts*).
+       */
+      readonly address?: string;
     }
   | {
       readonly ok: false;
@@ -198,6 +203,9 @@ export interface TableParamsInput {
 export type OpenTableResult =
   | { readonly ok: true; readonly table: string }
   | { readonly ok: false; readonly exitCode: number; readonly name: string }
+  // WIP not final: docs/specs/architecture.md Console object, tracked in M4 — a bounce whose failed table transaction is not indexed has no exit code
+  | { readonly ok: false; readonly exitCode: null; readonly name: 'TableDeployBounced' }
+  // WIP end: docs/specs/architecture.md Console object
   | { readonly ok: false; readonly code: 'C8'; readonly name: 'OpenNoReply'; readonly expiry: number };
 
 /** A sent open with its result. The open log gets it when the result is known. */
@@ -241,6 +249,16 @@ export interface TestControls {
   readonly faucetMaintainer: () => Promise<ActionResult>;
 }
 
+/** The test keys of testnet mode (`demo.md` *Wallets*): the report of unreadable keys, the export and the clear. */
+export interface TestKeysControl {
+  /** True when `localStorage` holds keys of a format that the console cannot read. The console then has no wallets. */
+  readonly unreadable: boolean;
+  /** The export of the keys as JSON, or `null` when the keys are unreadable. */
+  readonly exportText: () => string | null;
+  /** Removes the keys from `localStorage` and loads the console again, which then creates 5 new wallets. */
+  readonly clear: () => void;
+}
+
 export interface ChainConnection {
   readonly snapshot: () => ChainSnapshot;
   readonly subscribe: (listener: (snapshot: ChainSnapshot) => void) => () => void;
@@ -261,4 +279,6 @@ export interface ChainConnection {
    */
   readonly openTable: (opener: string, params: TableParamsInput) => Promise<OpenLogEntry | ConsoleRefusal>;
   readonly testControls: TestControls | null;
+  /** Testnet mode only. */
+  readonly testKeys: TestKeysControl | null;
 }

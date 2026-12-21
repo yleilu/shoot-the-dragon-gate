@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import type { ConsoleHello } from '@stdg/backend-api';
 import { UNIT } from '../../game/format';
 import { CLIENT_VERSION } from '../../version';
 import type { TableView } from '../types';
@@ -8,7 +7,9 @@ import {
   TABLE_A,
   TABLE_B,
   consoleMessage,
+  helloAddresses,
   lastSocket,
+  openConsoleChannel,
   startTestnetChain,
   stateMessage,
   tableState,
@@ -24,30 +25,6 @@ const tableOf = ({ chain }: TestnetTestChain, address: string): TableView => {
   }
 
   return table;
-};
-
-/** The addresses of the console hello that the console sent on its channel. */
-const helloAddresses = (test: TestnetTestChain): readonly string[] => {
-  const [first] = lastSocket(test, '/console').sent;
-  if (first === undefined) {
-    throw new Error('The console sent no hello');
-  }
-  const hello: ConsoleHello = JSON.parse(first);
-
-  return hello.addresses;
-};
-
-/** Opens the console channel and sends one console message with one wallet entry for each hello address. */
-const openConsoleChannel = (test: TestnetTestChain, tables: readonly string[] = [TABLE_A]): void => {
-  const socket = lastSocket(test, '/console');
-  socket.openWith();
-  const wallets = helloAddresses(test).map((address, index) => ({
-    address,
-    seqno: index,
-    ton: `${index + 1}000000000`,
-    dgs: `${(index + 1) * 10}000000000`,
-  }));
-  socket.receive(consoleMessage({ tables, wallets }));
 };
 
 describe('testnet chain connection, console channel', () => {

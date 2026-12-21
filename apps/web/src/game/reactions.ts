@@ -3,7 +3,7 @@ import type { ActionResult, ChainSnapshot, ConsoleRefusal, OpenLogEntry, PlayerR
 import type { AmountRefusal } from './amount-text';
 import { maxBet } from './bet';
 import { RANK_NAMES, rankOf } from './cards';
-import { refusedReaction } from './error-texts';
+import { BOUNCE_NO_CODE_TEXT, refusedReaction } from './error-texts';
 import type { RefusedReaction, SlotValues } from './error-texts';
 import { formatClock, formatDgs } from './format';
 import { WALLET_FEE_RESERVE } from './wallet-fee';
@@ -47,6 +47,7 @@ const consoleSlots = (refusal: ConsoleRefusal): SlotValues => {
         ton: formatTon(refusal.ton),
         messageTon: formatTon(refusal.messageTon),
         need: formatTon(refusal.messageTon + WALLET_FEE_RESERVE),
+        address: refusal.address,
       };
     case 'C6':
       return { shown: refusal.shown.toString(), round: refusal.round.toString() };
@@ -166,6 +167,11 @@ export const openReaction = (sent: OpenLogEntry | ConsoleRefusal, opener: string
   if ('code' in result) {
     return refusedReaction(result.code, result.name, { expiry: formatClock(result.expiry) });
   }
+  // WIP not final: docs/specs/architecture.md Console object, tracked in M4 — a bounce whose failed table transaction is not indexed has no exit code
+  if (result.exitCode === null) {
+    return { kind: 'refused', head: result.name, why: `Why: ${BOUNCE_NO_CODE_TEXT.why}`, fix: `Fix: ${BOUNCE_NO_CODE_TEXT.fix}` };
+  }
+  // WIP end: docs/specs/architecture.md Console object
 
   return refusedReaction(String(result.exitCode), result.name, {
     player: opener,

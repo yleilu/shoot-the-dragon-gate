@@ -1,7 +1,7 @@
 import { Address } from '@ton/core';
 import type { ConsoleMessage, MaintainerStatusMessage, StateMessage, TableVersionMessage, TurnMessage } from '@stdg/backend-api';
 import { CLIENT_VERSION, majorMinor } from '../../version';
-import type { ChainSnapshot, MaintainerState, MaintainerStatus, PlayerView, TableConfigView, TableView, TurnView } from '../types';
+import type { ChainSnapshot, OpenLogEntry, PendingOpen, MaintainerState, MaintainerStatus, PlayerView, TableConfigView, TableView, TurnView } from '../types';
 
 /** One test player wallet: its player name and its raw address. */
 export interface TestnetWallet {
@@ -33,7 +33,6 @@ export interface TestnetState {
 const MS_PER_SECOND = 1e3;
 
 const secondsOf = (ms: number): number => Math.floor(ms / MS_PER_SECOND);
-
 
 /**
  * The backend version that differs from the console in MAJOR.MINOR: of the console channel first,
@@ -179,14 +178,19 @@ const playersOf = ({ wallets, console: message }: TestnetState): PlayerView[] =>
  *
  * @param state - The state of the connection.
  * @param chainMs - The chain time from the browser clock and its offset from the last block time, in ms.
+ * @param opens - The open log and the pending open of the opens of the console.
  */
-export const testnetSnapshot = (state: TestnetState, chainMs: number): ChainSnapshot => ({
+export const testnetSnapshot = (
+  state: TestnetState,
+  chainMs: number,
+  opens: { readonly openLog: () => readonly OpenLogEntry[]; readonly pendingOpen: () => PendingOpen | null },
+): ChainSnapshot => ({
   mode: 'testnet',
   chainTime: secondsOf(chainMs),
   timeOffset: 0,
   players: playersOf(state),
   maintainer: maintainerStatusOf(state),
   tables: [...state.tables.keys()].map((address, index) => tableViewOf(state, address, `Table #${index}`)),
-  openLog: [],
-  pendingOpen: null,
+  openLog: opens.openLog(),
+  pendingOpen: opens.pendingOpen(),
 });

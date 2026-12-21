@@ -85,7 +85,7 @@ const WalletRow = ({ player, tables, testControls }: WalletRowProps): React.JSX.
 
 /** The Player wallets area of the lobby page: the TON and the DGS of each player wallet, with the faucets. */
 export const PlayerWallets = (): React.JSX.Element => {
-  const { testControls } = useAtomValue(chainAtom);
+  const { testControls, testKeys } = useAtomValue(chainAtom);
   const { players, tables } = useAtomValue(snapshotAtom);
 
   return (
@@ -93,7 +93,7 @@ export const PlayerWallets = (): React.JSX.Element => {
       <h2 id="wallets-heading" className="text-base font-semibold">
         Player wallets{' '}
         <span className="text-[13px] font-normal text-muted-foreground">
-          custodial test wallets · keys stay in this browser tab
+          custodial test wallets · {testKeys === null ? 'keys stay in this browser tab' : 'keys stay in the localStorage of this browser'}
         </span>
       </h2>
       {players.map((player) => (

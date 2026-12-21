@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { Cell, loadMessage } from '@ton/core';
 import { expect, type Page, type WebSocketRoute } from '@playwright/test';
 import type { ConsoleMessage, HelloMessage, RelayResponse, StateMessage } from '@stdg/backend-api';
 import { START_TIME } from './console';
@@ -100,4 +101,13 @@ export const openTestnetConsole = async (page: Page): Promise<void> => {
   await page.clock.pauseAt(START_TIME);
   await page.goto('/?mode=testnet');
   await expect(page.getByTestId('status-bar')).toBeVisible();
+};
+
+/** The seqno of a relayed BOC: an external message with a signed request of wallet v5r1. */
+export const seqnoOf = (boc: string): number => {
+  const body = loadMessage(Cell.fromBase64(boc).beginParse()).body.beginParse();
+  // The opcode, the wallet id and the expiry time come before the seqno.
+  body.skip(96);
+
+  return body.loadUint(32);
 };

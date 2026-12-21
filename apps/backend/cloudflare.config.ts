@@ -28,10 +28,8 @@ export default defineConfig({
       TONCENTER_API_KEY: bindings.secret(),
       MAINTAINER_SECRET_KEY: bindings.secret(),
       TON_API_URL: bindings.text('https://testnet.toncenter.com/api/v3'),
-      // WIP not final: docs/specs/architecture.md Console object, tracked in M4 — no testnet address of GameLobby and of the jetton master yet
-      LOBBY_ADDRESS: bindings.text(''),
-      JETTON_MASTER_ADDRESS: bindings.text('')
-      // WIP end: docs/specs/architecture.md Console object
+      LOBBY_ADDRESS: bindings.text('kQD6SsGW_bLTBwMMe7vXEhfKanoU4j8VhtOOBBLG9gga3u3j'),
+      JETTON_MASTER_ADDRESS: bindings.text('kQD5DZpfjwi4fkPWlgSvcetKkdHl9v72BAIS8kBVXBYoQEFn')
     }
   }
 });

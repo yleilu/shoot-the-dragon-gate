@@ -171,7 +171,7 @@ export const openReaction = (sent: OpenLogEntry | ConsoleRefusal, opener: string
     return { kind: 'ok' };
   }
   if ('code' in result) {
-    return refusedReaction(result.code, result.name, { expiry: formatClock(result.expiry) });
+    return refusedReaction(result.code, result.name, { expiry: formatClock(result.expiry), action: 'open' });
   }
   if (result.exitCode === null) {
     return { kind: 'refused', head: result.name, why: `Why: ${BOUNCE_NO_CODE_TEXT.why}`, fix: `Fix: ${BOUNCE_NO_CODE_TEXT.fix}` };

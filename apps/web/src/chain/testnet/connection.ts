@@ -288,7 +288,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
       if (!sent.ok) {
         return sent;
       }
-      const settled = opens.add({ queryId, opener, params });
+      const settled = opens.add({ queryId, opener, params }, sent.expiresAt);
       publish();
 
       return settled;

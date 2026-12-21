@@ -234,13 +234,15 @@ export interface TableParamsInput {
 /**
  * The result of a sent open: the table of a `TableOpened` event, the exit code of a
  * `TableOpenRefused` or a `TableDeployBounced`, or `C8 OpenNoReply` when no result came before the
- * expiry time of the open (demo.md *Open a table form*). `expiry` is that time, in Unix seconds.
+ * expiry time of the open, or `R3 MessageExpired` when no lobby transaction came before 10 s after the expiry time of its
+ * message (demo.md *Open a table form*). `expiry` is that time, in Unix seconds.
  */
 export type OpenTableResult =
   | { readonly ok: true; readonly table: string }
   | { readonly ok: false; readonly exitCode: number; readonly name: string }
   | { readonly ok: false; readonly exitCode: null; readonly name: 'TableDeployBounced' }
-  | { readonly ok: false; readonly code: 'C8'; readonly name: 'OpenNoReply'; readonly expiry: number };
+  | { readonly ok: false; readonly code: 'C8'; readonly name: 'OpenNoReply'; readonly expiry: number }
+  | { readonly ok: false; readonly code: 'R3'; readonly name: 'MessageExpired'; readonly expiry: number };
 
 /** A sent open with its result. The open log gets it when the result is known. */
 export interface OpenLogEntry {
@@ -252,11 +254,12 @@ export interface OpenLogEntry {
 
 /**
  * The last open of the console while it waits for its result. `openedAt` is the block time of the
- * lobby transaction of the open. `expiresAt` is `openedAt` plus the open bounce window, in Unix seconds.
+ * lobby transaction of the open, or `null` before it. `expiresAt` is `openedAt` plus the open bounce window, or 10 s after the
+ * expiry time of the message of the open when `openedAt` is `null`, in Unix seconds.
  */
 export interface PendingOpen {
   readonly queryId: bigint;
-  readonly openedAt: number;
+  readonly openedAt: number | null;
   readonly expiresAt: number;
 }
 

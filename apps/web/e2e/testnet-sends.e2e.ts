@@ -7,7 +7,8 @@ import { clickScreensUntil } from './support/flow';
 import { CLIENT_VERSION, installFakeBackend, openTestnetConsole, seqnoOf } from './support/fake-backend';
 import type { FakeBackend, FakeBackendScript, FakeTableScript } from './support/fake-backend';
 import { openButton, openTable } from './support/lobby';
-import { expectReaction } from './support/reaction';
+import { formatClock } from '../src/game/format';
+import { expectHint, expectReaction } from './support/reaction';
 import { playerRow } from './support/table';
 import { expect, test } from './support/test';
 
@@ -387,4 +388,35 @@ test('demo#8 case 16 in testnet mode: a press of Pass while the Shoot of the sam
     fix: 'Read the current screen, then act again.',
   });
   expect(backend.relayed).toHaveLength(1);
+});
+
+test('demo#8 an open with no lobby transaction: the open button waits 69 s, and at 70 s the result line shows R3 MessageExpired and the button is enabled', async ({
+  page,
+}) => {
+  const backend = await installFakeBackend(page, { console: (addresses) => [consoleWithSeqno7(addresses)] });
+  await openTestnetConsole(page);
+  await expect(openButton(page)).toBeEnabled();
+  // The paused clock signs the open at the start time. The message expires 60 s later.
+  const messageExpiry = formatClock(START_MS / 1e3 + MESSAGE_EXPIRY_SECONDS);
+  const hintExpiry = formatClock(START_MS / 1e3 + MESSAGE_EXPIRY_SECONDS + EXPIRY_GRACE_SECONDS);
+
+  await openTable(page);
+  await expect.poll(() => backend.relayed.length).toBe(1);
+  await tick(page, MESSAGE_EXPIRY_SECONDS + EXPIRY_GRACE_SECONDS - 1);
+
+  await expect(openButton(page)).toBeDisabled();
+  await expectHint(
+    page,
+    openButton(page),
+    `An open waits for the reply of the lobby. The reply enables the button. With no reply, the expiry of the open at ${hintExpiry} enables it.`,
+  );
+  await expect(page.getByTestId('open-result')).toHaveText('sending');
+  await tick(page, 1);
+
+  await expectReaction(page, 'open-result', {
+    code: 'R3 MessageExpired',
+    why: `The message of the open did not reach the chain before it expired at ${messageExpiry}. 10 s after that time, the console still had no event and no refusal of it.`,
+    fix: 'Act again. When this repeats, check that the backend runs.',
+  });
+  await expect(openButton(page)).toBeEnabled();
 });

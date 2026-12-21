@@ -2,6 +2,7 @@ import { Address } from '@ton/core';
 import type { OpenResultMessage } from '@stdg/backend-api';
 import { errorName } from '@stdg/contracts-ts';
 import { OPEN_BOUNCE_WINDOW_S } from '../simulated/open-window';
+import { EXPIRY_GRACE_MS } from './signer';
 import type { OpenLogEntry, OpenTableResult, PendingOpen } from '../types';
 
 const MS_PER_SECOND = 1_000;
@@ -11,20 +12,25 @@ interface Waiting {
   readonly sent: Omit<OpenLogEntry, 'result'>;
   /** The block time of the lobby transaction of the open, in Unix seconds, once the console message gives it. */
   readonly openedAt: number | null;
+  /** The expiry time of the signed message of the open, in Unix seconds. */
+  readonly messageExpiresAt: number;
   readonly resolve: (entry: OpenLogEntry) => void;
 }
 
 /** The opens of the console in testnet mode and their results from the console messages. */
 export interface OpenTracker {
-  /** Adds a sent open. Gives its log entry when its result is known. */
-  readonly add: (sent: Omit<OpenLogEntry, 'result'>) => Promise<OpenLogEntry>;
+  /** Adds a sent open, with the expiry time of its message in Unix ms. Gives its log entry when its result is known. */
+  readonly add: (sent: Omit<OpenLogEntry, 'result'>, messageExpiresAt: number) => Promise<OpenLogEntry>;
   /** Reads the open results of a console message. */
   readonly read: (results: readonly OpenResultMessage[]) => void;
-  /** Gives `C8 OpenNoReply` to each accepted open whose expiry time is before the chain time. */
+  /**
+   * Gives `C8 OpenNoReply` to each accepted open whose expiry time is before the chain time. Gives `R3 MessageExpired`
+   * to each open with no lobby transaction, 10 s after the expiry time of its message.
+   */
   readonly expire: (chainSeconds: number) => void;
   /** Each open with a result, newest first. */
   readonly openLog: () => readonly OpenLogEntry[];
-  /** The last open while it waits for its result, after the console message gave its time. */
+  /** The last open while it waits for its result. Before its lobby transaction, `openedAt` is `null`. */
   readonly pendingOpen: () => PendingOpen | null;
 }
 
@@ -47,6 +53,10 @@ const resultOf = (message: OpenResultMessage): OpenTableResult | null => {
 
 const expiryOf = (openedAt: number): number => openedAt + OPEN_BOUNCE_WINDOW_S;
 
+/** The end time of an open: the expiry time after its lobby transaction, else 10 s after the expiry time of its message. */
+const endOf = ({ openedAt, messageExpiresAt }: Waiting): number =>
+  openedAt === null ? messageExpiresAt + EXPIRY_GRACE_MS / MS_PER_SECOND : expiryOf(openedAt);
+
 /**
  * Creates the tracker of the opens of testnet mode (`demo.md` *Open a table form*). The console
  * messages give the result of each open by its query id: the time of the open while it waits, then
@@ -65,9 +75,9 @@ export const createOpenTracker = (): OpenTracker => {
   };
 
   return {
-    add: (sent) =>
+    add: (sent, messageExpiresAt) =>
       new Promise((resolve) => {
-        waiting.push({ sent, openedAt: null, resolve });
+        waiting.push({ sent, openedAt: null, messageExpiresAt: messageExpiresAt / MS_PER_SECOND, resolve });
       }),
     read: (results) => {
       results.forEach((message) => {
@@ -87,20 +97,21 @@ export const createOpenTracker = (): OpenTracker => {
     },
     expire: (chainSeconds) => {
       waiting
-        .filter(({ openedAt }) => openedAt !== null && chainSeconds > expiryOf(openedAt))
+        .filter((open) => (open.openedAt === null ? chainSeconds >= endOf(open) : chainSeconds > endOf(open)))
         .forEach((open) => {
-          const expiry = expiryOf(open.openedAt ?? 0);
-          settle(open, { ok: false, code: 'C8', name: 'OpenNoReply', expiry });
+          settle(
+            open,
+            open.openedAt === null
+              ? { ok: false, code: 'R3', name: 'MessageExpired', expiry: open.messageExpiresAt }
+              : { ok: false, code: 'C8', name: 'OpenNoReply', expiry: endOf(open) },
+          );
         });
     },
     openLog: () => [...log],
     pendingOpen: () => {
       const last = waiting.at(-1);
-      if (last === undefined || last.openedAt === null) {
-        return null;
-      }
 
-      return { queryId: last.sent.queryId, openedAt: last.openedAt, expiresAt: expiryOf(last.openedAt) };
+      return last === undefined ? null : { queryId: last.sent.queryId, openedAt: last.openedAt, expiresAt: endOf(last) };
     },
   };
 };

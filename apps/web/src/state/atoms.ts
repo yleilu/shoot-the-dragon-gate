@@ -62,6 +62,24 @@ export const routeAtom: WritableAtom<Route, [Route], void> = atom(
  */
 export const ackAtom: PrimitiveAtom<ReadonlyMap<string, number>> = atom<ReadonlyMap<string, number>>(new Map());
 
+/**
+ * The round ids of the predicted Timeouts that the tester acknowledged on the on-turn card, for each
+ * table address. The confirmed Timeout of such a round shows no second "Timed out" screen (demo.md
+ * *Predictions*, **Predicted Timeout**).
+ */
+export const predictedAckAtom: PrimitiveAtom<ReadonlyMap<string, ReadonlySet<bigint>>> = atom<ReadonlyMap<string, ReadonlySet<bigint>>>(new Map());
+
+const roundAckAtom = (change: (rounds: ReadonlySet<bigint>, roundId: bigint) => ReadonlySet<bigint>): WritableAtom<null, [table: string, roundId: bigint], void> =>
+  atom(null, (_get, set, table: string, roundId: bigint) => {
+    set(predictedAckAtom, (acks) => new Map([...acks, [table, change(acks.get(table) ?? new Set(), roundId)]]));
+  });
+
+/** Acknowledges the predicted Timeout of a round of a table. */
+export const ackRoundAtom = roundAckAtom((rounds, roundId) => new Set([...rounds, roundId]));
+
+/** Removes the acknowledgment of a round of a table, at a rollback of its predicted Timeout. */
+export const unackRoundAtom = roundAckAtom((rounds, roundId) => new Set([...rounds].filter((round) => round !== roundId)));
+
 /** The field values of the Open a table form. An empty `opener` means the first player. */
 export interface OpenFormValues {
   readonly opener: string;

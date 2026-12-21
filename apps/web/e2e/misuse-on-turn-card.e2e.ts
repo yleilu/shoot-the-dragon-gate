@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { formatClock } from '../src/game/format';
 import { chainTime, messageLog, tick } from './support/console';
 import { clickScreensUntil, sendPreset, sendRanks, tableState } from './support/flow';
@@ -7,7 +7,7 @@ import type { Preset } from './support/next-cards';
 import { expectHint, expectReaction, logLength, settledReaction, stateOf } from './support/reaction';
 import type { ExpectedReaction } from './support/reaction';
 import { recordStates } from './support/pending';
-import { cardButton, lowerBetTo, onTurnCard, quickStep, raiseBetTo } from './support/scenarios';
+import { cardButton, lowerBetTo, onTurnCard, quickStep, raiseBetTo, takesFocus } from './support/scenarios';
 import { deposit, openTestTable, playerRow, rowAction } from './support/table';
 import type { OpenConsoleOptions } from './support/console';
 import { expect, test } from './support/test';
@@ -244,14 +244,6 @@ test('demo#8 cases 15 and 18: the deadline lock disables the bet controls with a
   await expectCardRefusal(page, 'Pass', expired);
   expect((await messageLog(page)).filter(({ op }) => op === 'Timeout')).toEqual([]);
 });
-
-/** True when the control takes the focus. A control in an inert part of the page does not. */
-const takesFocus = (control: Locator): Promise<boolean> =>
-  control.evaluate((element: HTMLElement) => {
-    element.focus();
-
-    return document.activeElement === element;
-  });
 
 test('demo#8 case 15: under the waiting overlay, Pass and Shoot of the expired turn take the focus, and the rest of the turn is inert', async ({ page }) => {
   await seatBobOnTurn(page, { bob: '50', alice: '50', cards: 'Inside', console: { maintainerTon: '0.05' } });

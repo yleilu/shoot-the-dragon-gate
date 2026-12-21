@@ -13,6 +13,14 @@ export const quickStep = (page: Page, label: 'Min' | '25%' | '50%' | '75%' | 'Ma
 export const cardButton = (page: Page, name: '−' | '+' | 'Pass' | 'Shoot'): Locator =>
   onTurnCard(page).getByRole('button', { name, exact: true });
 
+/** True when the control takes the focus. A control in an inert part of the page does not. */
+export const takesFocus = (control: Locator): Promise<boolean> =>
+  control.evaluate((element: HTMLElement) => {
+    element.focus();
+
+    return document.activeElement === element;
+  });
+
 // A bound for `raiseBetTo` and `lowerBetTo`: no scenario bet is more than 20 blinds from the
 // start bet. Provisional, not measured.
 const MAX_PRESSES = 20;

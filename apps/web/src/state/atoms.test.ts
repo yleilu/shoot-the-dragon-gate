@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { createStore } from 'jotai';
 import { UNIT } from '../game/format';
 import { expectOk, seatTwo, START_MS, startTestChain, tickAt } from '../chain/simulated/support';
 import { sendingReaction } from '../game/reactions';
-import { actionReactionsAtom, cardKey, cardReactionsOf, chainAtom, createAppStore, pressAtom, snapshotAtom, turnInputAtom } from './atoms';
+import { ackRoundAtom, actionReactionsAtom, cardKey, cardReactionsOf, chainAtom, createAppStore, predictedAckAtom, pressAtom, snapshotAtom, turnInputAtom, unackRoundAtom } from './atoms';
 
 describe('app atoms', () => {
   test('demo#6 snapshotAtom follows the snapshots of the chain connection', async () => {
@@ -103,5 +104,21 @@ describe('card reactions', () => {
     // The older entry of round 5 never shows, also when the card shows the latest screen.
     expect(cardReactionsOf(reactions, TABLE, 'Alice', cardKey(TABLE, 5n, 'Alice')).map(({ input }) => input.action)).toEqual(['Pass']);
     testChain.chain.stop();
+  });
+});
+
+describe('predictedAckAtom', () => {
+  test('demo#14 an acknowledged predicted round stays per table until its rollback removes it', () => {
+    const store = createStore();
+
+    store.set(ackRoundAtom, 'table-a', 1n);
+    store.set(ackRoundAtom, 'table-a', 2n);
+    store.set(ackRoundAtom, 'table-b', 1n);
+    expect([...(store.get(predictedAckAtom).get('table-a') ?? [])]).toEqual([1n, 2n]);
+
+    store.set(unackRoundAtom, 'table-a', 1n);
+
+    expect([...(store.get(predictedAckAtom).get('table-a') ?? [])]).toEqual([2n]);
+    expect([...(store.get(predictedAckAtom).get('table-b') ?? [])]).toEqual([1n]);
   });
 });

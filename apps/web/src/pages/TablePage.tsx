@@ -9,15 +9,15 @@ import { ReactionLines } from '@/components/ReactionLines';
 import { RoundArea } from '@/components/RoundArea';
 import { TestControls } from '@/components/TestControls';
 import { Spinner } from '@/components/ui/spinner';
-import { lagLine, pendingNotice, waitLabel } from '@/game/card-wait';
+import { TIMEOUT_LABEL, lagLine, pendingNotice, waitLabel } from '@/game/card-wait';
 import { isOffline } from '@/game/channel';
 import { estimatedCountdown, turnCountdown } from '@/game/countdown';
 import { ERROR_TEXTS, FALLBACK_TEXT, fillSlots, refusedReaction } from '@/game/error-texts';
 import { playerNames, shortAddress } from '@/game/format';
-import { pendingHint, pendingPlayers, shownSeats, shownTurn } from '@/game/prediction';
+import { pendingHint, pendingPlayers, predictedTimeoutOf, shownSeats, shownTurn } from '@/game/prediction';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { TableActionInput } from '@/game/reactions';
-import { ackAtom, actionReactionsAtom, cardKey, chainAtom, pendingKey, pressAtom, pressResultAtom, snapshotAtom, trackPendingAtom } from '@/state/atoms';
+import { ackAtom, ackRoundAtom, actionReactionsAtom, cardKey, chainAtom, pendingKey, predictedAckAtom, pressAtom, pressResultAtom, snapshotAtom, trackPendingAtom } from '@/state/atoms';
 import { CLIENT_VERSION, majorMinor } from '@/version';
 
 interface SeatedPlayer {
@@ -59,6 +59,9 @@ const ReadingTable = ({ address }: { readonly address: string }): React.JSX.Elem
   </p>
 );
 
+// No acknowledged predicted Timeout.
+const NO_ROUNDS: ReadonlySet<bigint> = new Set();
+
 // The seq of the newest history entry, or 0 before the first entry.
 const newestSeq = ({ history }: TableView): number => history[0]?.seq ?? 0;
 
@@ -73,6 +76,8 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   const press = useSetAtom(pressAtom);
   const pressResult = useSetAtom(pressResultAtom);
   const [acks, setAcks] = useAtom(ackAtom);
+  const predictedAcks = useAtomValue(predictedAckAtom);
+  const ackRound = useSetAtom(ackRoundAtom);
   const trackPending = useSetAtom(trackPendingAtom);
   const table = snapshot.tables.find((view) => view.address === address);
   const acked = acks.get(address);
@@ -100,8 +105,12 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       </>
     );
   }
-  const notice = acked === undefined ? null : pendingNotice(table.history, acked);
-  const lag = acked === undefined ? null : lagLine(table.history, acked, table.roundId);
+  const ackedRounds = predictedAcks.get(address) ?? NO_ROUNDS;
+  const notice = acked === undefined ? null : pendingNotice(table.history, acked, ackedRounds);
+  const lag = acked === undefined ? null : lagLine(table.history, acked, table.roundId, ackedRounds);
+  // The predicted Timeout of the turn screen, until the click of the tester (demo.md *Predictions*, **Predicted Timeout**).
+  const predicted =
+    notice === null && table.turn !== null && !ackedRounds.has(table.roundId) ? predictedTimeoutOf(table, table.roundId, table.turn.player) : null;
   // The table channel of this render. The countdown and the Next step line both read it, so they agree on an offline table.
   const tableChannel = snapshot.tableChannels.get(address) ?? null;
   // The one countdown of this render: the row, the Next step line and the turn screen read it (demo.md **Turn countdown**).
@@ -111,6 +120,8 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   const shown = shownTurn(table);
   const countdown =
     shown === null ? null : shown.kind === 'confirmed' ? turnCountdown(shown.turn, snapshot.chainTime, tableStale) : estimatedCountdown(shown.deadline, snapshot.chainTime, tableStale);
+  // While the "Timed out" overlay of a predicted Timeout waits, the card shows the confirmed turn with its own countdown.
+  const cardCountdown = predicted !== null && table.turn !== null ? turnCountdown(table.turn, snapshot.chainTime, tableStale) : countdown;
   const pending = pendingPlayers(table, playerNames(snapshot.players));
   const hintOfPending = pendingHint(table);
   const seated = seatedPlayers(table, snapshot.players);
@@ -142,16 +153,18 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       </p>
     ) : (
       <div className="flex flex-wrap items-stretch gap-5">
-        <RoundArea table={ready} snapshot={snapshot} countdown={countdown} tableChannel={tableChannel} waitLabel={waitLabel(notice)} screensAfter={lag?.left ?? 0} />
+        <RoundArea table={ready} snapshot={snapshot} countdown={countdown} tableChannel={tableChannel} waitLabel={predicted === null ? waitLabel(notice) : TIMEOUT_LABEL} screensAfter={lag?.left ?? 0} />
         <OnTurnCard
           table={table}
           snapshot={snapshot}
-          countdown={countdown}
+          countdown={cardCountdown}
           tableStale={tableStale}
           consoleStale={consoleStale}
           notice={notice}
+          predicted={predicted}
           lag={lag}
           onAcknowledge={acknowledge}
+          onAcknowledgeRound={(roundId) => ackRound(address, roundId)}
           onSkipToNow={() => acknowledge(newestSeq(table))}
         />
       </div>

@@ -1,6 +1,6 @@
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { isReady } from '@/chain/ready';
-import type { ChainSnapshot, PlayerResult, ReadyTableView, TableView, TurnView } from '@/chain/types';
+import type { ChainSnapshot, PlayerResult, PredictedMessageView, ReadyTableView, TableView, TurnView } from '@/chain/types';
 import { AdjacentNotice, NoticeRound } from '@/components/AdjacentNotice';
 import { BetControls } from '@/components/BetControls';
 import { ChoicePicker } from '@/components/ChoicePicker';
@@ -16,11 +16,12 @@ import { Button } from '@/components/ui/button';
 import { WalletValue } from '@/components/WalletValue';
 import { maxBet } from '@/game/bet';
 import { lagText, overlayState, stuckText } from '@/game/card-wait';
-import type { LagLine, WaitingScreen } from '@/game/card-wait';
+import type { LagLine, OverlayState, WaitingScreen } from '@/game/card-wait';
 import { rankOf } from '@/game/cards';
 import type { Countdown } from '@/game/countdown';
 import { formatDgs, formatDgsOrDash, playerLabel, playerNames } from '@/game/format';
 import { TIME_READOUT_HINT, hintOf } from '@/game/hints';
+import { pendingHint, shownSeats } from '@/game/prediction';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { actionReactionsAtom, cardKey, chainAtom, pendingAtom, pendingKey, pressAtom, pressResultAtom, trackPendingAtom, turnInputAtom } from '@/state/atoms';
@@ -56,8 +57,11 @@ interface TurnBodyProps extends OnTurnCardProps {
   /** The reaction to the last action of the card. It stays until the next action of the card. */
   readonly reaction: Reaction | null;
   readonly onAct: CardAct;
-  /** True while the Timeout overlay covers the turn: only Pass, Shoot and their reaction stay reachable. */
-  readonly covered: boolean;
+  /**
+   * The state of the Timeout overlay over the turn. In the states Waiting and Stuck, only Pass, Shoot and their
+   * reaction stay reachable. In the state Timed out, the overlay covers them too.
+   */
+  readonly overlay: OverlayState;
 }
 
 interface ReadoutProps {
@@ -77,7 +81,7 @@ const Readout = ({ label, testId, value, reading = false, stale }: ReadoutProps)
   </span>
 );
 
-const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, reaction, onAct, covered }: TurnBodyProps): React.JSX.Element => {
+const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, reaction, onAct, overlay }: TurnBodyProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const pending = useAtomValue(pendingAtom);
   const [{ bet, choice }, setInput] = useAtom(turnInputAtom(table.address));
@@ -99,6 +103,7 @@ const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, 
   const max = maxBet(pot, balance, equalGates);
   const locked = countdown !== null && countdown.seconds <= LOCK_SECONDS;
   const place = seats.findIndex((seat) => seat.seatKey === turn.seatKey) + 1;
+  const covered = overlay !== 'none';
 
   return (
     <>
@@ -156,7 +161,7 @@ const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, 
           <OutcomeTiles gate1={turn.gate1} gate2={turn.gate2} shoeCopy={shoeCopy} bet={bet} choice={choice} />
         </div>
         {/* Above the Timeout overlay: the table checks the turn deadline of Pass and Shoot (demo.md *Misuse cases* 15). */}
-        <div className="relative z-20 mt-auto flex flex-col gap-2 bg-card">
+        <div className={`relative mt-auto flex flex-col gap-2 bg-card${overlay === 'timedOut' ? '' : ' z-20'}`}>
           <div className="flex gap-2">
             <PendingButton
               variant="outline"
@@ -196,8 +201,12 @@ interface OnTurnCardWaitProps extends OnTurnCardProps {
   readonly notice: WaitingScreen | null;
   /** The lag line, from `lagLine`, or `null` when no other screen waits. */
   readonly lag: LagLine | null;
+  /** The predicted Timeout of the turn screen that the tester did not acknowledge, or `null`. */
+  readonly predicted: PredictedMessageView | null;
   /** Acknowledges the screen with the `seq`, so that the card moves on. */
   readonly onAcknowledge: (seq: number) => void;
+  /** Acknowledges the predicted Timeout of the round, so that the card moves on. */
+  readonly onAcknowledgeRound: (roundId: bigint) => void;
   /** Drops the shown screen and each waiting screen at once. */
   readonly onSkipToNow: () => void;
 }
@@ -220,7 +229,7 @@ const LagBar = ({ lag, onSkipToNow }: { readonly lag: LagLine; readonly onSkipTo
  * Timeout and after a seat removal at a turn start, it waits for a click. A dim overlay covers it
  * while the turn is expired. The lag line at its top skips the waiting screens.
  */
-export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStale, notice, lag, onAcknowledge, onSkipToNow }: OnTurnCardWaitProps): React.JSX.Element => {
+export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStale, notice, predicted, lag, onAcknowledge, onAcknowledgeRound, onSkipToNow }: OnTurnCardWaitProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const trackPending = useSetAtom(trackPendingAtom);
   const press = useSetAtom(pressAtom);
@@ -247,10 +256,12 @@ export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStal
       },
     );
   };
-  const overlay = overlayState(turn, snapshot.chainTime, snapshot.maintainer, table.timeoutFailing, notice);
+  const overlay = overlayState(turn, snapshot.chainTime, snapshot.maintainer, table.timeoutFailing, notice, predicted);
   const acknowledge = (): void => {
     if (notice !== null) {
       onAcknowledge(notice.seq);
+    } else if (predicted !== null) {
+      onAcknowledgeRound(predicted.roundId);
     }
   };
   const body = (): React.JSX.Element => {
@@ -274,7 +285,7 @@ export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStal
         consoleStale={consoleStale}
         reaction={reaction}
         onAct={act}
-        covered={overlay !== 'none'}
+        overlay={overlay}
       />
     );
   };
@@ -296,18 +307,23 @@ export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStal
     >
       {lag === null ? null : <LagBar lag={lag} onSkipToNow={onSkipToNow} />}
       <div className="relative flex flex-auto flex-col">
-        {/* The overlay makes the body inert. A turn screen keeps Pass and Shoot reachable (demo.md *Misuse cases* 15). */}
-        <div inert={overlay !== 'none' && (notice !== null || turn === null)} className="flex flex-auto flex-col">
+        {/* The "Timed out" overlay makes the body inert. In the states Waiting and Stuck, a turn screen keeps Pass and Shoot reachable (demo.md *Misuse cases* 15). */}
+        <div inert={overlay === 'timedOut'} className="flex flex-auto flex-col">
           {body()}
         </div>
         {overlay === 'none' ? null : (
           <TimeoutOverlay
             state={overlay}
             player={overlayPlayer()}
-            seatRemoved={overlay === 'timedOut' && notice !== null && notice.kind === 'round' && notice.seatRemoved}
-            roundId={notice !== null && notice.kind === 'round' ? notice.roundId : null}
+            seatRemoved={
+              overlay === 'timedOut' &&
+              ((notice !== null && notice.kind === 'round' && notice.seatRemoved) ||
+                (predicted !== null && !shownSeats(table).some((seat) => seat.player === predicted.player)))
+            }
+            roundId={notice !== null && notice.kind === 'round' ? notice.roundId : (predicted?.roundId ?? null)}
             stuck={stuckText(snapshot.mode, snapshot.maintainer, table.timeoutFailing)}
             stale={tableStale}
+            pendingHint={predicted === null ? null : pendingHint(table)}
             onNext={acknowledge}
           />
         )}

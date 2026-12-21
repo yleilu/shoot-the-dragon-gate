@@ -25,16 +25,17 @@ Findings, from the code of `dev` at `99c1f36`:
 7. **The relay sees each player message before the chain does.** The relay (`apps/backend/src/relay.ts`) gets each signed message of the console. So the backend can predict a Pass, a Leave or a Join at relay time too.
 8. **The test table can set the next cards.** On TestGameTable, the queue copy of the console gives the next cards (`demo.md`, *Next cards control*). A lobby table has no queue.
 9. **Simulated mode has no wait.** The simulated maintainer sends the Timeout, and the sandbox applies it in the same step (`apps/web/src/chain/simulated/maintainer.ts`).
+10. **A prediction differs from the chain in two cases only.** The backend copy and the contract use the same rules on the same input. So the result differs only when the transaction fails, or when a different message reaches the table first and changes the input. An example is a Leave or a Join that the table applies before the predicted Timeout. `apps/web/src/chain/simulated/table-fold-differential.test.ts` already compares the fold of `apps/backend/src/table-fold.ts` with the contract on the sandbox.
 
-Inventory of the game play messages of a table (R10 to R20, R24 and R25 hold the rules):
+Inventory of the game play messages of a table (R10 to R20 and R24 to R27 hold the rules):
 
 | Message | Predictable before confirmation | Not predictable | Revert cases | Blocked until confirmation (R25) | Value to a viewer |
 |---|---|---|---|---|---|
 | Timeout (backend, at send) | Round end, timeout count, seat removal at the second Timeout, pot check, the next player, a short-turn skip or removal, the blind charge, a turn of none when too few seats stay | Gate cards, hit card, adjacent-gates rounds, new turn deadline, new round id | Failed transaction (1303, 1304, 1100), player acted first, message expired, Timeouts stopped | Shoot, Pass and Leave of the next player. Join and Withdraw of each removed player. Join of a bench player when a removal frees a seat of a full table | High: the "Waiting" overlay goes at once |
 | Pass (backend, at relay) | Round end, timeout count of 0, then the same turn start values as a Timeout | The same values as a Timeout | Refused transaction (1300, 1301, 1302, 1100), relay refusal, message expired | Shoot, Pass and Leave of the next player. Join and Withdraw of a player that a short turn removes | Medium: the card moves to the next player at once |
 | Leave (backend, at relay) | Seat removal. When the player is on turn: round end and the same turn start values as a Timeout | The same values as a Timeout | Refused transaction (1201, 1100), relay refusal, message expired | Join and Withdraw of the leaving player. Join of a bench player at a full table. For a player on turn: Shoot, Pass and Leave of the next player | Medium for a player on turn, low else |
-| Join (backend, at relay) | A new seat at the end of the seat order. Whether a turn starts | Gate cards and deadline of the first turn | Refused transaction (1200, 1202, 1203, 1100), relay refusal, message expired | Leave, Join and Withdraw of the joining player. Join of a bench player when the new seat fills the table | Low |
-| Shoot (backend, at relay) | Only that the round ends and that the turn passes | Hit card, outcome, money change, pot check, blind charge of the next player | Refused transaction (1300 to 1302, 1400 to 1403, 1100), relay refusal, message expired | Shoot, Pass and Leave of the shooting player and of the next player | Low: no outcome shows before confirmation |
+| Join (backend, at relay) | A new seat at the end of the seat order. Whether a turn starts | Gate cards and deadline of the first turn | Refused transaction (1200, 1202, 1203, 1100), relay refusal, message expired | Leave, Join and Withdraw of the joining player. Join of a bench player when the new seat fills the table | Low. Not predicted (R18) |
+| Shoot (backend, at relay) | Only that the round ends and that the turn passes | Hit card, outcome, money change, pot check, blind charge of the next player | Refused transaction (1300 to 1302, 1400 to 1403, 1100), relay refusal, message expired | Shoot, Pass and Leave of the shooting player and of the next player | Low. Not predicted (R19) |
 | Turn start with adjacent gates | Nothing | Each value: the draw decides it | None | None | None |
 Out of scope, by the scope of R8: Deposit, Withdraw, wallet balances, jetton transfers, the lobby list and the open of a table.
 
@@ -60,9 +61,9 @@ Out of scope, by the scope of R8: Deposit, Withdraw, wallet balances, jetton tra
   - A turn of none.
 
   A prediction must never hold gate cards, a hit card, an outcome of a draw, a turn deadline or a new round id.
-- **R11.** *(proposed)* After a predicted turn pass, the on-turn card must show the next player with the mark of R3. The card shows no gate cards, no bet controls, no Pass and no Shoot. The confirmed `RoundStarted` event gives the gate cards and enables the controls. This is the console side of R6.
+- **R11.** After a predicted turn pass, the on-turn card must show the next player with the mark of R3. The card shows an estimated countdown: the send time of the predicted message plus the turn time. The card shows no gate cards, no bet controls, no Pass and no Shoot. The confirmed `RoundStarted` event gives the gate cards and the turn deadline, and enables the controls. The countdown can then change by some seconds. This is the console side of R6.
 - **R12.** *(proposed)* The backend must send the prediction as a separate field of the state message, next to the confirmed table copy. The confirmed copy must never hold a predicted value, so that each client still reads the game state from the events and the getters (`architecture.md` intent 4).
-- **R13.** *(proposed)* When the table object reads the transaction of the predicted message, the confirmed state must replace the prediction in full, also when a value differs. An example is a Join that reaches the chain before the Timeout and changes the next player.
+- **R13.** When the confirmed state differs from a prediction, the console must roll back the prediction to the confirmed state, in the same way as a node that leaves a wrong fork of a chain. The console shows a notice of the rollback. An example is a Join that reaches the chain before the Timeout and changes the next player.
 - **R14.** *(proposed)* In each of these cases, the backend must remove a Timeout prediction, and the console must revert it:
   - The table object finds a failed transaction of the Timeout.
   - The round id on the chain changes with no `RoundEnded` Timeout event.
@@ -71,16 +72,21 @@ Out of scope, by the scope of R8: Deposit, Withdraw, wallet balances, jetton tra
 
   A second send of a Timeout for the same round id keeps the prediction.
 - **R15.** *(proposed)* When the console reverts a prediction, the console must show the reason with a reaction or with the state of the Timeout overlay. The reason is the exit code of the failed transaction, `R3 MessageExpired` or the state Timeout failing.
-- **R16.** *(proposed)* When the relay sends a Pass of the player on turn, the backend must send the predicted result of the Pass. The round ends, and the timeout count of the player becomes 0. The turn start values of R10 follow. R11, R13 and R14 apply, with the refused transaction of the Pass in place of the failed Timeout.
-- **R17.** *(proposed)* When the relay sends a Leave of a seated player, the backend must send the predicted seat removal. For a player on turn, the prediction also holds the round end and the turn start values of R10.
-- **R18.** *(proposed)* When the relay sends a Join, the backend must send the predicted new seat at the end of the seat order. When the Join starts a turn, R11 applies to that turn.
-- **R19.** *(proposed)* For a Shoot, the backend and the console must never predict the hit card, the outcome or a money change. The console can show that the round of the Shoot waits for its hit card. A prediction of the next player after a Shoot holds no blind charge, because the pot check depends on the outcome.
+- **R16.** When the relay sends a Pass of the player on turn, the backend must send the predicted result of the Pass. The round ends, and the timeout count of the player becomes 0. The turn start values of R10 follow. R11, R13 and R14 apply, with the refused transaction of the Pass in place of the failed Timeout.
+- **R17.** When the relay sends a Leave of a seated player, the backend must send the predicted seat removal. For a player on turn, the prediction also holds the round end and the turn start values of R10.
+- **R18.** The backend and the console must not predict a Join. The console shows a Join only from the confirmed state.
+- **R19.** The backend and the console must never predict a Shoot: no hit card, no outcome, no money change and no turn pass. The console shows a Shoot only from the confirmed state.
 - **R20.** *(proposed)* The console must never use the queue copy of the test table to predict a card (finding 8). So the test table and a lobby table show the same predictions.
 - **R21.** *(proposed)* Only the backend predicts. The console shows the prediction of the state message and makes no prediction of its own. So each browser of a table shows the same prediction.
 - **R22.** *(proposed)* Predictions apply in testnet mode and in the local demo of P2. Simulated mode makes no prediction, because the sandbox applies each message in the same step (finding 9).
 - **R23.** *(proposed)* Automated tests must cover each case of R13 and R14, and the send blocks of R6, R11, R24 and R25. Each test runs with no human step (principle 8).
 - **R24.** After a predicted seat removal, the removed player must not send a Join to that table until the chain confirms the removal. Until the confirmed state shows that the seat is gone, the console keeps the Join of that player disabled. Its hint names the wait. When the removal reverts, the player keeps the seat, and Join does not apply.
 - **R25.** For each prediction of P5, the console must send no action whose chain check depends on a predicted change before the chain confirms that change. The console disables each such action, with a hint that names the wait. When the prediction reverts, the action follows the reverted state.
+- **R26.** When the backend sends a predicted Timeout, the Timeout overlay must show "Timed out" with the mark of R3, and its button must work at once. After the click, the card shows the predicted turn of the next player (R11). Shoot and Pass of that turn stay disabled until confirmation (R25). On a rollback, the card returns to the confirmed state and shows the notice of R13.
+- **R27.** The round history must keep one entry for each prediction that the console rolls back, with the mark "rolled back". The entry must look different from an entry of a chain event.
+- **R28.** The backend prediction must use the same table rules as the contract, on the same input, and must give the same output. So a prediction differs from the chain only when the transaction fails, or when a different message changes the input first (finding 10).
+- **R29.** *(proposed)* The backend must compute each prediction with one implementation of the turn pass, the seat removal and the pot check. A differential test on the sandbox must compare each prediction with the result of the contract, in the same way as `table-fold-differential.test.ts`.
+- **R30.** *(proposed)* The rollback path must hold only four steps: detect the difference, roll back to the confirmed state, show the notice of R13 and add the history entry of R27. A rollback is rare (R28), so the path needs no other mechanism.
 
 ## Non-goals
 
@@ -93,10 +99,3 @@ Out of scope, by the scope of R8: Deposit, Withdraw, wallet balances, jetton tra
 
 None.
 
-## Open questions
-
-- Must the backend also predict the results of player messages at relay time (R16 to R19), or only the Timeout?
-- Must the confirmed state replace a prediction with no notice, or must the console show a notice when a value differs (R13)?
-- Must the predicted turn of the next player show a countdown before the chain gives the turn deadline (R11)?
-- Must the Timeout overlay show "Timed out" on a prediction with the mark of R3, or a new state between "Waiting" and "Timed out"?
-- Must a prediction that the console reverts stay in the round history as a reverted entry, or leave no trace?

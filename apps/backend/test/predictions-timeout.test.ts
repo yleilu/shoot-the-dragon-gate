@@ -327,6 +327,39 @@ describe('Timeout predictions of the table object', () => {
     });
   });
 
+  test('architecture#1 a refresh that folds a new round during the send wait leaves no Timeout prediction of the old round, and the send still happens', async () => {
+    const socket = await openTableSocket(TABLE);
+    const release = fake.holdNextRequest('/api/v3/message');
+    const fired = fixtures.fireDeadline();
+    // The wallet object holds the send. The round of the stored copy still is 3.
+    await until(() => fake.requests.some(({ path }) => path === '/api/v3/message'));
+    setTable({ ...baseState(0), roundId: 4n, turn: { player: BOB, gate1: 4, gate2: 9, deadlineS: NEXT_DEADLINE_MS / 1000 } });
+    const bodyOf = (cell: Cell): string => cell.toBoc().toString('base64');
+    const ended = RoundEnded.create({ roundId: 3n, player: ALICE, outcome: Outcome.Win, hitCard: null, choice: null, bet: 0n, amount: 0n });
+    const started = RoundStarted.create({ roundId: 4n, player: BOB, gate1: 3n, gate2: 11n });
+    const upkeep = UpkeepState.create({ roundId: 4n, playerOnTurn: BOB, turnDeadline: BigInt(NEXT_DEADLINE_MS / 1000) });
+    fake.transactions.push({
+      account: TABLE_RAW,
+      hash: 'shoot-alice',
+      lt: takeLt(),
+      nowMs: 0,
+      inMessageHash: 'shoot-alice-message',
+      inMessage: { source: ALICE.toRawString(), body: bodyOf(Pass.toCell(Pass.create())) },
+      events: [RoundEnded.toCell(ended), RoundStarted.toCell(started), UpkeepState.toCell(upkeep)].map(bodyOf)
+    });
+    await tableStub().wake(null);
+    release();
+    await fired;
+    await until(() => fake.sentBocs.length === 1);
+    const states: StateMessage[] = [];
+    collect(socket, states);
+
+    expect(states.at(-1)?.table?.turn?.player).toBe(bob);
+    expect(await storedOf<PredictedEntry[]>(PREDICTED_KEY)).toBeFalsy();
+    expect(states.every(({ prediction }) => prediction === null)).toBe(true);
+    expect(await storedOf('marker')).toMatchObject({ hash: 'fake-hash-1', roundId: 3n });
+  });
+
   test('architecture#1 a failure of the prediction step after the send keeps the marker, adds no retry and sends no second Timeout', async () => {
     const failing = vi.spyOn(PredictionStore.prototype, 'addTimeout').mockRejectedValue(new Error('storage fault'));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);

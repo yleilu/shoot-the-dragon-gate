@@ -394,7 +394,9 @@ export class TableObject extends DurableObject<Env> {
 
     // The message is on its way: a fault of the prediction or of the push must not make a second Timeout.
     try {
-      if (player !== null && (await this.reader.predictionBase()) !== null) {
+      // A refresh during the send can fold a round that follows `roundId`. Then the Timeout is no prediction.
+      const base = player === null ? null : await this.reader.predictionBase();
+      if (player !== null && base !== null && base.copy.roundId === roundId) {
         await this.predictions.addTimeout({ hash: sent.hash, roundId, player, sentAt: sent.sentAt });
       }
       await this.pushState();

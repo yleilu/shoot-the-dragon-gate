@@ -201,7 +201,8 @@ export const MoveDgsPopover = ({ name, hint, open, onOpenChange, ...form }: Move
     <Popover open={open !== null} onOpenChange={(next) => (next ? undefined : onOpenChange(null))}>
       <PopoverAnchor ref={anchor} className="inline-flex">
         <Hint text={hint}>
-          <ButtonGroup aria-label="Move DGS">
+          {/* The children of the group are hint holders, so the focus lift of the group moves to the holder with the focus. */}
+          <ButtonGroup aria-label="Move DGS" className="[&>*]:focus-within:relative [&>*]:focus-within:z-10">
             {DIRECTIONS.map((direction) => {
               // A Withdraw that waits for a predicted change is disabled with its own hint. The row hint wins.
               const waits = direction === 'Withdraw' && hint === null && withdrawBlocked !== null;

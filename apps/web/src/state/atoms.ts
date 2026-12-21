@@ -1,6 +1,6 @@
 import { atom, createStore } from 'jotai';
 import type { Atom, PrimitiveAtom, Store, WritableAtom } from 'jotai';
-import type { ChainConnection, ChainSnapshot, Choice, TableParamsInput, TableView } from '@/chain/types';
+import type { ChainConnection, ChainSnapshot, Choice, RollbackView, TableParamsInput, TableView } from '@/chain/types';
 import { defaultSide } from '@/game/bet';
 import { rankOf } from '@/game/cards';
 import type { Reaction, TableActionInput } from '@/game/reactions';
@@ -79,6 +79,27 @@ export const ackRoundAtom = roundAckAtom((rounds, roundId) => new Set([...rounds
 
 /** Removes the acknowledgment of a round of a table, at a rollback of its predicted Timeout. */
 export const unackRoundAtom = roundAckAtom((rounds, roundId) => new Set([...rounds].filter((round) => round !== roundId)));
+
+/** The highest `order` of the rollbacks that `rollbackAcksAtom` handled, for each table address. */
+const handledRollbackAtom: PrimitiveAtom<ReadonlyMap<string, number>> = atom<ReadonlyMap<string, number>>(new Map());
+
+/**
+ * Handles each new rollback of a table one time: a rollback of a predicted Timeout cancels the acknowledgment of its round
+ * (demo.md *Predictions*, **Predicted Timeout**). A rollback of the first state message cancels nothing. A rollback that
+ * this atom handled before cancels nothing, so a later acknowledgment of the same round stays.
+ */
+export const rollbackAcksAtom: WritableAtom<null, [table: string, rollbacks: readonly RollbackView[]], void> = atom(
+  null,
+  (get, set, table: string, rollbacks: readonly RollbackView[]) => {
+    const handled = get(handledRollbackAtom).get(table) ?? 0;
+    const added = rollbacks.filter(({ order }) => order > handled);
+    if (added.length === 0) {
+      return;
+    }
+    added.filter(({ kind, initial }) => kind === 'timeout' && !initial).forEach(({ roundId }) => set(unackRoundAtom, table, roundId));
+    set(handledRollbackAtom, (previous) => new Map([...previous, [table, Math.max(...added.map(({ order }) => order))]]));
+  },
+);
 
 /**
  * The `order` of the last rollback that the tester dismissed on the rollback line, for each table

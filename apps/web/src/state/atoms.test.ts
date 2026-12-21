@@ -3,7 +3,8 @@ import { createStore } from 'jotai';
 import { UNIT } from '../game/format';
 import { expectOk, seatTwo, START_MS, startTestChain, tickAt } from '../chain/simulated/support';
 import { sendingReaction } from '../game/reactions';
-import { ackRoundAtom, actionReactionsAtom, cardKey, cardReactionsOf, chainAtom, createAppStore, predictedAckAtom, pressAtom, snapshotAtom, turnInputAtom, unackRoundAtom } from './atoms';
+import type { RollbackView } from '../chain/types';
+import { ackRoundAtom, actionReactionsAtom, cardKey, cardReactionsOf, chainAtom, createAppStore, predictedAckAtom, pressAtom, rollbackAcksAtom, snapshotAtom, turnInputAtom, unackRoundAtom } from './atoms';
 
 describe('app atoms', () => {
   test('demo#6 snapshotAtom follows the snapshots of the chain connection', async () => {
@@ -120,5 +121,50 @@ describe('predictedAckAtom', () => {
 
     expect([...(store.get(predictedAckAtom).get('table-a') ?? [])]).toEqual([2n]);
     expect([...(store.get(predictedAckAtom).get('table-b') ?? [])]).toEqual([1n]);
+  });
+});
+
+describe('rollbackAcksAtom', () => {
+  const rollback = (order: number, roundId: bigint, overrides: Partial<RollbackView> = {}): RollbackView => ({
+    hash: `h${order}`,
+    kind: 'timeout',
+    roundId,
+    player: 'Alice',
+    reason: 'exitCode',
+    exitCode: 1304,
+    order,
+    afterSeq: 0,
+    initial: false,
+    ...overrides,
+  });
+  const rounds = (store: ReturnType<typeof createStore>, table: string): bigint[] => [...(store.get(predictedAckAtom).get(table) ?? [])];
+
+  test('demo#14 a rollback of a Timeout cancels the acknowledgment of its round one time only', () => {
+    const store = createStore();
+    store.set(ackRoundAtom, 'table-a', 1n);
+    const first = [rollback(1, 1n)];
+
+    store.set(rollbackAcksAtom, 'table-a', first);
+    // The positive case: the new rollback cancels the acknowledgment.
+    expect(rounds(store, 'table-a')).toEqual([]);
+
+    // A new acknowledgment of the same round stays when the same rollbacks come again, and when a later rollback of a different round comes.
+    store.set(ackRoundAtom, 'table-a', 1n);
+    store.set(rollbackAcksAtom, 'table-a', first);
+    store.set(rollbackAcksAtom, 'table-a', [rollback(2, 2n), ...first]);
+
+    expect(rounds(store, 'table-a')).toEqual([1n]);
+  });
+
+  test('demo#14 a rollback of a different kind or of the first state message cancels no acknowledgment', () => {
+    const store = createStore();
+    store.set(ackRoundAtom, 'table-a', 1n);
+    store.set(ackRoundAtom, 'table-b', 1n);
+
+    store.set(rollbackAcksAtom, 'table-a', [rollback(2, 1n, { kind: 'pass' }), rollback(1, 1n, { initial: true })]);
+    store.set(rollbackAcksAtom, 'table-b', [rollback(1, 1n)]);
+
+    expect(rounds(store, 'table-a')).toEqual([1n]);
+    expect(rounds(store, 'table-b')).toEqual([]);
   });
 });

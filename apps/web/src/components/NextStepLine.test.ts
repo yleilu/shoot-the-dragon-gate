@@ -250,6 +250,26 @@ describe('nextStepText', () => {
     expect(step.text).toBe('Wait for the next round.');
   });
 
+  test('rule 4 counts the seated players of the shown copy', () => {
+    // The confirmed copy has 2 seats. A predicted Leave of Alice leaves 1 seat and no turn.
+    const seats = [createSeat({ seatKey: 0, player: 'Bob' }), createSeat({ seatKey: 1, player: 'Alice' })];
+    const table = createTable({
+      seats,
+      turn: null,
+      prediction: {
+        seats: [seats[0] ?? createSeat()],
+        balances: new Map(),
+        pot: UNIT,
+        turn: null,
+        messages: [{ kind: 'leave', hash: 'h', roundId: 1n, player: 'Alice', sentAt: 976, endsRound: false }],
+      },
+    });
+    const step = nextStepText(createInput({ table }));
+
+    expect(step.rule).toBe(4);
+    expect(step.text).toBe('Join more players: 1 seated, 2 needed.');
+  });
+
   describe('a predicted turn', () => {
     // Alice timed out at 976: Bob is on turn, with the estimated deadline 976 + 30 = 1006.
     const predicted = (): ReadyTableView =>

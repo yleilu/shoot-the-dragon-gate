@@ -12,6 +12,8 @@ import { expect, test } from './support/test';
 // demo.md *Predictions*: the pending mark and the shown copy on the rows.
 
 const HINT = 'Predicted from Timeout of Alice. The chain did not confirm it yet.';
+// The hint of the pending mark on the on-turn card names no player (intent 10).
+const CARD_HINT = 'The backend predicted this state. The chain did not confirm it yet.';
 const SENT_AT = START_MS + 31_000;
 
 const pendingIds = (page: Page): Promise<(string | null)[]> =>
@@ -138,7 +140,7 @@ test('demo#14 a predicted Timeout shows Timed out with the pending mark and an e
   await expect(overlay(page)).toContainText('Alice has timed out');
   const mark = overlay(page).getByTestId('pending-card');
   await expect(mark).toHaveText('pending');
-  await expect(mark.locator('xpath=ancestor::*[@data-hint][1]')).toHaveAttribute('data-hint', HINT);
+  await expect(mark.locator('xpath=ancestor::*[@data-hint][1]')).toHaveAttribute('data-hint', CARD_HINT);
   await expect(nextRound(page)).toBeEnabled();
   expect(await takesFocus(cardButton(page, 'Pass'))).toBe(false);
   expect(await takesFocus(cardButton(page, 'Shoot'))).toBe(false);
@@ -221,8 +223,11 @@ test('demo#14 after the click the card shows the predicted turn of Bob with no a
 
   await expect(card.getByTestId('turn-player')).toHaveText('Bob');
   await expect(card.getByTestId('pending-card')).toHaveText('pending');
+  await expect(card.getByTestId('pending-card').locator('xpath=ancestor::*[@data-hint][1]')).toHaveAttribute('data-hint', CARD_HINT);
   // The estimated deadline is the send time plus the turn time of 30 s, at the chain time of the send.
   await expect(card.getByTestId('readout-deadline')).toHaveText('≈ 30 s left');
+  // The row of Bob shows the same estimated countdown as the card.
+  await expect(page.getByTestId('seated-row-Bob').getByTestId('turn-label')).toHaveText('on turn · ≈ 30 s left');
   await expect(card.getByTestId('readout-deadline').locator('xpath=ancestor::*[@data-hint][1]')).toHaveAttribute(
     'data-hint',
     'Estimated from the send time of the Timeout plus the turn time. The round start on the chain sets the turn deadline.',
@@ -512,6 +517,45 @@ test('demo#7 a removal of the first state message gives an entry and no line', a
   expect(backend.relayed).toEqual([]);
 });
 
+// The seat text of the header of the on-turn card.
+const cardSeat = (page: Page) => onTurnCard(page).locator('header').getByText(/^seat \d+$/);
+
+test('demo#13 the header of the on-turn card shows the place of the seat in the shown copy', async ({ page }) => {
+  const { backend, three } = await seatThree(page);
+  const { alice, bob, carol } = three;
+  const bobOnTurn = { seatKey: 2, player: bob, gate1: 2, gate2: 11, deadline: START_MS + 30_000 };
+  const confirmed = tableState({
+    seats: [seatOf(alice, 1), seatOf(bob, 2), seatOf(carol, 3)],
+    balances: [alice, bob, carol].map((player) => ({ player, balance: '5000000000' })),
+    pot: '3000000000',
+    turn: bobOnTurn,
+  });
+  backend.sendState(TABLE_A, threeSeatedState(three, { table: confirmed }));
+  // The positive case: with no prediction, the confirmed copy gives the place 2 of Bob.
+  await expect(cardSeat(page)).toHaveText('seat 2');
+
+  backend.sendState(
+    TABLE_A,
+    threeSeatedState(three, {
+      table: confirmed,
+      prediction: predictionField({
+        table: {
+          seats: [seatOf(bob, 2), seatOf(carol, 3)],
+          balances: [alice, bob, carol].map((player) => ({ player, balance: '5000000000' })),
+          pot: '3000000000',
+          roundId: '1',
+          turn: { ...bobOnTurn, gate1: null, gate2: null, deadline: null },
+        },
+        messages: [{ kind: 'leave', hash: 'hl', roundId: '1', player: alice, sentAt: START_MS, endsRound: false }],
+      }),
+    }),
+  );
+
+  await expect(page.getByTestId('bench-row-Alice')).toBeVisible();
+  await expect(onTurnCard(page).getByTestId('turn-player')).toHaveText('Bob');
+  await expect(cardSeat(page)).toHaveText('seat 1');
+});
+
 test('demo#7 a rolled-back Leave of a player not on turn', async ({ page }) => {
   const { backend, three } = await seatThree(page);
   const { alice, bob, carol } = three;
@@ -592,6 +636,32 @@ test('demo#14 a rollback of the Timeout cancels the acknowledgment, so a later c
   await expect(overlay(page)).toContainText('Alice has timed out');
 });
 
+test('demo#14 a rollback cancels the acknowledgment once, so a later acknowledgment of the round stays over a page change', async ({ page }) => {
+  const { backend, three } = await clickedTimeout(page);
+  const rolledBack = [timeoutRolledBack(three, 'exitCode', 1304)];
+  backend.sendState(TABLE_A, threeSeatedState(three, { blockTime: SENT_AT, removedPredictions: rolledBack }));
+  await expect(rollbackLine(page)).toBeVisible();
+  // A second predicted Timeout of Alice in the same round, with a new hash.
+  const again = timeoutOfAlice(three, SENT_AT);
+  const second = { ...again, messages: again.messages.map((message) => ({ ...message, hash: 'h3' })) };
+  backend.sendState(TABLE_A, threeSeatedState(three, { blockTime: SENT_AT, prediction: second, removedPredictions: rolledBack }));
+  // The positive case: the rollback cancelled the first acknowledgment, so the second prediction shows its overlay.
+  await expect(overlay(page)).toContainText('Alice has timed out');
+  await nextRound(page).click();
+  await expect(onTurnCard(page).getByTestId('turn-player')).toHaveText('Bob');
+
+  await page.evaluate(() => {
+    window.location.hash = '#/';
+  });
+  await expect(onTurnCard(page)).toHaveCount(0);
+  await page.evaluate((address) => {
+    window.location.hash = `#/table/${address}`;
+  }, TABLE_A);
+
+  await expect(onTurnCard(page).getByTestId('turn-player')).toHaveText('Bob');
+  await expect(overlay(page)).toHaveCount(0);
+});
+
 // demo.md *Predictions*, **Blocked actions**: each action that depends on a predicted change waits for the confirmation.
 
 const WAIT = 'The chain did not confirm the Timeout of Alice yet. The confirmation enables this control.';
@@ -637,6 +707,8 @@ const predictedRemoval = async (page: Page) => {
 
 test('demo#15 misuse cases 46 to 49: each action that the predicted removal blocks sends nothing and shows its hint', async ({ page }) => {
   const { backend } = await predictedRemoval(page);
+  // The shown copy has no seat of Alice, so the header of her confirmed turn under the overlay keeps her confirmed place.
+  await expect(cardSeat(page)).toHaveText('seat 1');
 
   const join = page.getByTestId('seat-button-Alice');
   await expect(join).toHaveText('Join');

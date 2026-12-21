@@ -7,7 +7,7 @@ import type { Countdown } from '@/game/countdown';
 import { fillSlots } from '@/game/error-texts';
 import { formatDgs, formatDgsOrDash, playerNames } from '@/game/format';
 import { ESTIMATED_TIME_HINT } from '@/game/hints';
-import { KIND_NAMES, pendingHint, shownBalance, shownPot, shownSeats } from '@/game/prediction';
+import { CARD_PENDING_HINT, KIND_NAMES, shownBalance, shownPot, shownSeats } from '@/game/prediction';
 import type { ShownTurn } from '@/game/prediction';
 
 interface PredictedTurnBodyProps {
@@ -34,7 +34,7 @@ export const PredictedTurnBody = ({ table, snapshot, turn, countdown, tableStale
 
   return (
     <>
-      <TurnHeader player={turn.player} names={names} place={place} mark={<PendingMark hint={pendingHint(table)} stale={tableStale} testId="pending-card" />}>
+      <TurnHeader player={turn.player} names={names} place={place} mark={<PendingMark hint={CARD_PENDING_HINT} stale={tableStale} testId="pending-card" />}>
         {countdown === null ? null : (
           <Hint text={fillSlots(ESTIMATED_TIME_HINT, { kind: KIND_NAMES[turn.by.kind] })}>
             <CountdownTimer countdown={countdown} testId="readout-deadline" className="text-[13px]" />

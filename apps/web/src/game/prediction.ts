@@ -131,7 +131,13 @@ export const ringPending = ({ seats, turn, prediction }: TableView): boolean =>
     prediction.seats.some((seat) => !sameSeat(seat, seatOf(seats, seat.player))) ||
     (prediction.turn === null ? turn !== null : turn === null || turn.player !== prediction.turn.player));
 
-/** The hint of the pending mark. It is empty when the table holds no prediction. */
+/**
+ * The hint of the pending mark on the on-turn card (place 1). It names no player, because the on-turn card never shows a
+ * message of a different player (demo.md *Predictions*, **Pending mark**, intent 10).
+ */
+export const CARD_PENDING_HINT = 'The backend predicted this state. The chain did not confirm it yet.';
+
+/** The hint of the pending mark on a row, the pot and the seat ring (places 2 to 4). It is empty when the table holds no prediction. */
 export const pendingHint = ({ prediction }: TableView): string =>
   prediction === null
     ? ''

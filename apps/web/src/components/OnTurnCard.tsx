@@ -21,7 +21,8 @@ import { rankOf } from '@/game/cards';
 import type { Countdown } from '@/game/countdown';
 import { formatDgs, formatDgsOrDash, playerLabel, playerNames } from '@/game/format';
 import { TIME_READOUT_HINT, hintOf } from '@/game/hints';
-import { pendingHint, shownSeats, shownTurn } from '@/game/prediction';
+import { CARD_PENDING_HINT, shownSeats } from '@/game/prediction';
+import type { ShownTurn } from '@/game/prediction';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { actionReactionsAtom, cardKey, chainAtom, pendingAtom, pendingKey, pressAtom, pressResultAtom, trackPendingAtom, turnInputAtom } from '@/state/atoms';
@@ -69,7 +70,7 @@ const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, 
   const pending = useAtomValue(pendingAtom);
   const [{ bet, choice }, setInput] = useAtom(turnInputAtom(table.address));
   // The round id of this turn screen. Shoot and Pass carry it (demo.md *Console refusals*, kind 3).
-  const { address: tableAddress, config, pot, shoeCopy, seats, roundId } = table;
+  const { address: tableAddress, config, pot, shoeCopy, roundId } = table;
   const player = snapshot.players.find(({ name }) => name === turn.player);
   const names = playerNames(snapshot.players);
   // A player on turn with no wallet here has a key that is not in this browser (demo.md **Unknown player**).
@@ -85,7 +86,11 @@ const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, 
   const equalGates = rankOf(turn.gate1) === rankOf(turn.gate2);
   const max = maxBet(pot, balance, equalGates);
   const locked = countdown !== null && countdown.seconds <= LOCK_SECONDS;
-  const place = seats.findIndex((seat) => seat.seatKey === turn.seatKey) + 1;
+  // The place of the seat in the shown copy. While the overlay of a predicted Timeout covers a confirmed turn whose seat the
+  // shown copy removed, the confirmed copy gives the place.
+  const onTurnSeat = ({ seatKey }: { readonly seatKey: number }): boolean => seatKey === turn.seatKey;
+  const shownPlace = shownSeats(table).findIndex(onTurnSeat);
+  const place = (shownPlace === -1 ? table.seats.findIndex(onTurnSeat) : shownPlace) + 1;
   const covered = overlay !== 'none';
 
   return (
@@ -178,6 +183,11 @@ interface OnTurnCardWaitProps extends OnTurnCardProps {
   readonly lag: LagLine | null;
   /** The predicted Timeout of the turn screen that the tester did not acknowledge, or `null`. */
   readonly predicted: PredictedMessageView | null;
+  /**
+   * The turn of the card: the confirmed turn while the overlay of a predicted Timeout waits, else the shown turn
+   * (demo.md *Predictions*, **Predicted Timeout**, step 1). Only a confirmed turn has a turn deadline and actions.
+   */
+  readonly turn: ShownTurn | null;
   /** Acknowledges the screen with the `seq`, so that the card moves on. */
   readonly onAcknowledge: (seq: number) => void;
   /** Acknowledges the predicted Timeout of the round, so that the card moves on. */
@@ -204,16 +214,13 @@ const LagBar = ({ lag, onSkipToNow }: { readonly lag: LagLine; readonly onSkipTo
  * Timeout and after a seat removal at a turn start, it waits for a click. A dim overlay covers it
  * while the turn is expired. The lag line at its top skips the waiting screens.
  */
-export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStale, notice, predicted, lag, onAcknowledge, onAcknowledgeRound, onSkipToNow }: OnTurnCardWaitProps): React.JSX.Element => {
+export const OnTurnCard = ({ table, snapshot, turn: shown, countdown, tableStale, consoleStale, notice, predicted, lag, onAcknowledge, onAcknowledgeRound, onSkipToNow }: OnTurnCardWaitProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const trackPending = useSetAtom(trackPendingAtom);
   const press = useSetAtom(pressAtom);
   const pressResult = useSetAtom(pressResultAtom);
-  const { turn, roundId } = table;
+  const { roundId } = table;
   const names = playerNames(snapshot.players);
-  // The turn of the card: the confirmed turn while the overlay of a predicted Timeout waits, else the shown turn
-  // (demo.md *Predictions*, **Predicted Timeout**, step 1). Only a confirmed turn has a turn deadline and actions.
-  const shown = predicted !== null && turn !== null ? ({ kind: 'confirmed', turn } as const) : shownTurn(table);
   const cardTurn = shown !== null && shown.kind === 'confirmed' ? shown.turn : null;
   // The reaction of the card lives in the store, so that it stays over a page change (demo.md *Reactions*).
   // The card reads only the key of its shown screen: its table, its round and the player on turn.
@@ -307,7 +314,7 @@ export const OnTurnCard = ({ table, snapshot, countdown, tableStale, consoleStal
             roundId={notice !== null && notice.kind === 'round' ? notice.roundId : (predicted?.roundId ?? null)}
             stuck={stuckText(snapshot.mode, snapshot.maintainer, table.timeoutFailing)}
             stale={tableStale}
-            pendingHint={predicted === null ? null : pendingHint(table)}
+            pendingHint={predicted === null ? null : CARD_PENDING_HINT}
             onNext={acknowledge}
           />
         )}

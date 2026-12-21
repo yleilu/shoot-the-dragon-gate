@@ -5,6 +5,7 @@ import { countdownText } from '@/game/countdown';
 import type { Countdown } from '@/game/countdown';
 import { StaleValue } from '@/components/StaleValue';
 import { formatClock, playerLabel } from '@/game/format';
+import { shownSeats } from '@/game/prediction';
 import type { ShownTurn } from '@/game/prediction';
 
 /** The inputs of the Next step line (demo.md *Round area*, item 1). */
@@ -71,7 +72,9 @@ export const nextStepText = (input: NextStepInput): NextStep => {
 
 const stepOf = (input: NextStepInput): Omit<NextStep, 'unknown'> => {
   const { table, turn, countdown, mode, maintainer, shownLabel, screensAfter, tableChannel, names } = input;
-  const { seats, config } = table;
+  const { config } = table;
+  // The seated players of the shown copy (demo.md *Predictions*, **Shown copy**).
+  const seated = shownSeats(table).length;
   const turnPlayer = turnPlayerOf(turn);
   const offline = mode === 'testnet' && tableChannel !== null && !tableChannel.live;
 
@@ -114,8 +117,8 @@ const stepOf = (input: NextStepInput): Omit<NextStep, 'unknown'> => {
   if (shownLabel !== null && turn === null) {
     return { rule: 3, text: clickText(shownLabel), timer: null, live: false, warn: false };
   }
-  if (seats.length < config.minPlayers) {
-    return { rule: 4, text: `Join more players: ${seats.length} seated, ${config.minPlayers} needed.`, timer: null, live: false, warn: false };
+  if (seated < config.minPlayers) {
+    return { rule: 4, text: `Join more players: ${seated} seated, ${config.minPlayers} needed.`, timer: null, live: false, warn: false };
   }
   if (turn !== null && turnPlayer !== null) {
     const player = playerLabel(turnPlayer, names);

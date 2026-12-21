@@ -211,7 +211,10 @@ export interface RollbackView {
   readonly reason: RollbackReason;
   /** The exit code for the reason `exitCode`, else `null`. */
   readonly exitCode: number | null;
-  /** The count of this rollback among the rollbacks of the table, from 1, in the order the console read them. */
+  /**
+   * The count of the removal of this rollback among each removal that the console kept for the table, confirmed removals
+   * included, from 1, in the order the console read them. So the orders of the rollbacks can have gaps.
+   */
   readonly order: number;
   /** The `seq` of the newest history entry when the console read the rollback. 0 for an empty history. */
   readonly afterSeq: number;

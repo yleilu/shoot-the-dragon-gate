@@ -131,7 +131,7 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
         </div>
         <div className="flex min-w-[120px] flex-col">
           <span className="text-sm font-semibold">{label}</span>
-          <span className="max-w-40 truncate font-mono text-xs text-muted-foreground" title={address}>
+          <span className="max-w-28 truncate font-mono text-xs text-muted-foreground" title={address}>
             {address}
           </span>
         </div>
@@ -159,7 +159,7 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
           </div>
         ) : (
           <div className={CONTROL_BAND}>
-            <BalanceReadout name={name} dgs={dgs} balance={balance} consoleStale={consoleStale} tableStale={tableStale} />
+            <BalanceReadout name={name} ton={player.ton} dgs={dgs} balance={balance} consoleStale={consoleStale} tableStale={tableStale} />
             <MoveDgsPopover
               name={name}
               dgs={dgs}

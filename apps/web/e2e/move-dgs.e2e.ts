@@ -103,7 +103,7 @@ test('demo#1 popover parts: the buttons of the row open one popover with a direc
   await blocksUntilResult(page);
 
   await expect(popover.getByTestId('popover-result')).toHaveText(`ok · Table ${table} → 10.00 DGS`);
-  await expect(page.getByTestId('balance-readout-Alice')).toHaveText(`Wallet 190.00 DGS → Table 10.00 DGS`);
+  await expect(page.getByTestId('balance-readout-Alice')).toHaveText(/^TON \d+\.\d{2} · Wallet 190\.00 DGS → Table 10\.00 DGS$/);
 });
 
 test('demo#1 the 1203 fix button opens the popover in Deposit with the short amount and sends nothing', async ({ page }) => {

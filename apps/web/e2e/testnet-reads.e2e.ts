@@ -328,6 +328,7 @@ test('demo#3 seated player with no key shows a row with the short address and th
   await expect(row.getByTestId(`table-balance-${UNKNOWN}`)).toContainText('30.00');
   await expect(row.getByRole('button')).toHaveCount(0);
   await expect(row.getByTestId(`wallet-balance-${UNKNOWN}`)).toHaveCount(0);
+  await expect(row.getByTestId(`ton-balance-${UNKNOWN}`)).toHaveCount(0);
   await expect(page.getByTestId(`ring-seat-${UNKNOWN}`)).toContainText(UNKNOWN_SHORT);
   await expect(page.getByTestId('turn-player')).toHaveText(UNKNOWN_SHORT);
   await expect(page.getByTestId('next-step')).toContainText(`Shoot or Pass for ${UNKNOWN_SHORT}.`);
@@ -663,6 +664,7 @@ test('demo#6 old console values are muted while the console channel is offline, 
   await expectStale(statusBar(page).getByTestId('maintainer-state'), false);
   await gotoTable(page, TABLE_A);
   await expectStale(page.getByTestId('wallet-balance-Alice'), true);
+  await expectStale(page.getByTestId('ton-balance-Alice'), true);
   backend.sendState(TABLE_A, aliceOnTurn(backend.addresses(), START_MS));
   await expect(page.getByTestId('turn-player')).toHaveText('Alice');
   await expectStale(page.getByTestId('readout-wallet'), true);
@@ -674,6 +676,7 @@ test('demo#6 old console values are muted while the console channel is offline, 
 
   await expect(statusBar(page).getByTestId('console-channel')).toHaveText('backend live');
   await expectStale(page.getByTestId('wallet-balance-Alice'), false);
+  await expectStale(page.getByTestId('ton-balance-Alice'), false);
   await expectStale(page.getByTestId('readout-wallet'), false);
   await expectStale(statusBar(page).getByTestId('maintainer-ton'), false);
 });
@@ -802,6 +805,8 @@ test('demo#12 first load: a wallet that the console message does not hold shows 
 
   await expect(page.getByTestId('turn-player')).toHaveText('Alice');
   await expect(playerRow(page, 'Alice').getByTestId('wallet-balance-Alice')).toContainText('—');
+  await expect(playerRow(page, 'Alice').getByTestId('ton-balance-Alice')).toHaveText('—');
+  await expectWalletHint(page, playerRow(page, 'Alice').getByTestId('ton-balance-Alice'));
   // The readout is not a control, so its dash has the hint on a hover only.
   await expectWalletHint(page, playerRow(page, 'Alice').getByTestId('wallet-balance-Alice'));
   const popover = await openMoveDgs(page, 'Alice', 'Deposit');

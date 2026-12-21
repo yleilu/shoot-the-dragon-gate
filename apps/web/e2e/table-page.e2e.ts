@@ -1,4 +1,5 @@
-import { chainTime, setNextCards } from './support/console';
+import { chainTime, setNextCards, walletTon } from './support/console';
+import { formatTon } from '../src/game/format';
 import { cardButton } from './support/scenarios';
 import { deposit, openTestTable, playerRow, rowAction, seatTwo, tableOfPage } from './support/table';
 import { expect, test } from './support/test';
@@ -18,7 +19,7 @@ test('demo#1 a table page shows the player rows with each action and the status 
   await Promise.all(
     PLAYERS.flatMap((name) => [
       ...ROW_ACTIONS.map((action) => expect(playerRow(page, name).getByRole('button', { name: action, exact: true })).toBeVisible()),
-      expect(page.getByTestId(`balance-readout-${name}`)).toHaveText(/^Wallet \d+\.\d+ DGS → Table \d+\.\d+ DGS$/),
+      expect(page.getByTestId(`balance-readout-${name}`)).toHaveText(/^TON \d+\.\d{2} · Wallet \d+\.\d+ DGS → Table \d+\.\d+ DGS$/),
       expect(page.getByTestId(`balance-readout-${name}`).getByRole('button')).toHaveCount(0),
       expect(playerRow(page, name).getByRole('group', { name: 'Move DGS' }).getByRole('button')).toHaveText(['Deposit', 'Withdraw']),
     ]),
@@ -33,6 +34,27 @@ test('demo#1 a table page shows the player rows with each action and the status 
 
   await expect(page.getByTestId('status-bar')).toBeVisible();
   expect(await chainTime(page)).toBe(startTime);
+});
+
+test('demo#1 a player row shows the TON balance', async ({ page }) => {
+  await openTestTable(page);
+  const tonOf = async (name: string): Promise<string> => formatTon(BigInt((await walletTon(page, name)) ?? '0'), 2);
+
+  await Promise.all(
+    PLAYERS.map(async (name) => {
+      const readout = page.getByTestId(`balance-readout-${name}`);
+      await expect(readout.getByTestId(`ton-balance-${name}`)).toHaveText(await tonOf(name));
+      await expect(readout).toHaveText(/^TON /);
+      await expect(readout).not.toContainText('⚠');
+      await expect(readout.locator('[data-hint]:not([data-hint=""])')).toHaveCount(0);
+    }),
+  );
+
+  await deposit(page, 'Alice', '1');
+  await rowAction(page, 'Alice', 'Join');
+
+  const after = await tonOf('Alice');
+  await expect(page.getByTestId('ton-balance-Alice')).toHaveText(after);
 });
 
 test('table-flow#1 a Join seats the player and a Leave removes the seat', async ({ page }) => {

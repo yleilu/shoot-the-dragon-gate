@@ -58,6 +58,9 @@ export const messageLog = (page: Page): Promise<readonly LoggedMessage[]> =>
 /** Reads the chain time in Unix seconds through `window.__stdgSim`. */
 export const chainTime = (page: Page): Promise<number> => page.evaluate(() => window.__stdgSim.chainTime());
 
+/** Reads the TON balance of the player wallet `player` in nanoTON through `window.__stdgSim`, or `null` for an unknown name. */
+export const walletTon = (page: Page, player: string): Promise<string | null> => page.evaluate((name) => window.__stdgSim.walletTon(name), player);
+
 /** Sets the next-card queue of `table` to the card `values` through `window.__stdgSim`. */
 export const setNextCards = (page: Page, table: string, values: readonly number[]): Promise<ActionResult> =>
   page.evaluate(([address, cards]) => window.__stdgSim.setNextCards(address, cards), [table, values] as const);

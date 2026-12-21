@@ -221,6 +221,8 @@ The mark has the mark ⚠ (*Visual style*). Its text tells the tester that the t
 
 **Start view.** The page shows the start view before the console script runs (intent 12). The start view is in `index.html`, inside the root element of the app. It shows the header text of the page, the mode of the console and one line with a spinner. The line is "Starting the simulated chain…" in simulated mode and "Connecting to the backend…" in testnet mode. The first render of the app replaces it.
 
+The start view finds the mode in the same order as the console: the URL parameter `mode`, then the mode of the build (`VITE_STDG_MODE`), then simulated mode. The build writes its mode into `index.html`. A small inline script in `index.html` reads the URL parameter and sets the mode and the line. It runs before the console script, so the start view shows the mode also when the console script does not load.
+
 When the simulated chain does not start, the page shows the same frame with the line "⚠ The simulated chain did not start. <name>: <message>.", with the name and the message of the error, and one button "Reload".
 
 **Table page before its first state.** In testnet mode, a table page shows "Reading table <address>…" with a spinner until the first state message of the table. `<address>` is the short address (*Status bar*, rule 3). The page shows that the chain has no table at the address only after the first lobby table list holds no such table. A table page never shows "not ready" for a table that it did not read. "not ready" means only a table of version 0.0.0 (*Table not ready*).
@@ -247,6 +249,7 @@ The status bar of the lobby page and of each table page is one line high: each i
 
 - "table live" while the table channel is open and the last state message came after the last open of the channel.
 - "⚠ table offline · last update <time>" from the close of the table channel until the next state message. `<time>` is the time of the last state message, with hours, minutes and seconds.
+- "⚠ table offline · no update yet" when the table channel closes before its first state message.
 
 In simulated mode, the status bar shows no table channel item.
 
@@ -254,6 +257,9 @@ In simulated mode, the status bar shows no table channel item.
 
 - "backend live" while the console channel is open and the last console message came after the last open of the channel.
 - "⚠ backend offline · last update <time>" from the close of the console channel until the next console message. `<time>` is the time of the last console message, with hours, minutes and seconds.
+- "⚠ backend offline · no update yet" when the console channel closes before its first console message.
+
+Rule 0 of the Next step line uses the same `<time>`. With no state message yet, rule 0 says "⚠ The table connection dropped before the first update." in place of its first sentence.
 
 The maintainer state "lost contact" stays as *Maintainer status* sets it. In simulated mode, the status bar shows no console channel item.
 
@@ -353,7 +359,7 @@ The table charges the pot blind when the first turn of a player in a pot starts 
 - **Balance:** the player balance, from the state of the table (also for an unknown player, *Page layout*).
 - **Pot:** the pot size.
 - **Wallet:** the wallet balance.
-- The time to the turn deadline. Only the turn screen shows it. In testnet mode, its hint tells the tester that a message reaches the chain some seconds after the press. So a Shoot or a Pass close to the turn deadline can get `1302 TurnExpired`.
+- The time to the turn deadline. Only the turn screen shows it. In testnet mode, its hint is "A message reaches the chain some seconds after the press. A Shoot or a Pass close to the turn deadline can get 1302 TurnExpired."
 
 **Bet amount.** The card holds these bet controls:
 
@@ -468,7 +474,7 @@ Serves intents 1, 11 and 12.
 - The expiry time of an open is the time of the open plus the open bounce window (`contracts/lobby.md`, *Terms*). In simulated mode, the chain connection reads the time of the open from the lobby transaction of the open. In testnet mode, it reads it from the open results of the console messages (`architecture.md`, *Console object*).
 - When the chain time passes the expiry time of the last open with no result, the console enables the open button again. The result line of the form shows the reaction `C8 OpenNoReply` (see *Reactions*).
 - In testnet mode, the console messages can hold no lobby transaction for an open, for example when the message never reached the chain. Then the open ends as each other action of a player wallet ends (*Reactions*, **Results of an accepted message in testnet mode**). 10 s after the expiry time of its message, the result line shows `R3 MessageExpired`, and the open button is enabled again.
-- In testnet mode, the turn time choice 5 s has a hint. The hint tells the tester that 5 s is too short in testnet mode: a waiting screen can leave the next player too little time (*On-turn card*, **Turn time and waiting screens**).
+- In testnet mode, the turn time choice 5 s has the hint "5 s is too short in testnet mode. A waiting screen on the on-turn card can leave the next player too little time to act." (*On-turn card*, **Turn time and waiting screens**).
 - In testnet mode, a `TableDeployBounced` can have no exit code (`architecture.md`, *Console object*). Then the result line of the form shows the mark ⚠ and `TableDeployBounced`, with no code and no `TableOpenRefused`. The why line is "Why: The deploy of the table bounced. The backend could not read the exit code of the failed table transaction." The fix line is "Fix: Open a new table." The open log shows `TableDeployBounced` with no code.
 
 ### Timeout status

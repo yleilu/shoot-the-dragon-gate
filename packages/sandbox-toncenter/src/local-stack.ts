@@ -25,16 +25,17 @@ export const FULLSTACK_PORTS: LocalPorts = { adapter: 8790, backend: 8791, conso
 /** The ports of the local demo. They differ from the ports of the full-stack test, so both can run at the same time. */
 export const DEMO_PORTS: LocalPorts = { adapter: 8780, backend: 8781, console: 4180 };
 
-// Vite listens on one address of localhost. A fixed host lets the port check find it.
-const BACKEND_HOST = '127.0.0.1';
+// Vite listens on one address of localhost, and on macOS that can be ::1 only. A fixed host lets the
+// port check find each server.
+const HOST = '127.0.0.1';
 
 const repoPath = (path: string): string => fileURLToPath(new URL(`../../../${path}`, import.meta.url));
 
 /** The URL of the console of a local run. */
-export const consoleUrl = (ports: LocalPorts): string => `http://localhost:${ports.console}`;
+export const consoleUrl = (ports: LocalPorts): string => `http://${HOST}:${ports.console}`;
 
 /** The URL of the backend of a local run. */
-export const backendUrl = (ports: LocalPorts): string => `http://${BACKEND_HOST}:${ports.backend}`;
+export const backendUrl = (ports: LocalPorts): string => `http://${HOST}:${ports.backend}`;
 
 /**
  * The servers of one local run, in start order.
@@ -58,14 +59,14 @@ export const localStackServers = (ports: LocalPorts, build: ConsoleBuild): reado
     // this command in `apps/backend` with the mode `fullstack`. The process lock of Vite allows only
     // one such dev server, so the command bypasses it.
     name: 'backend',
-    command: `bunx cf dev --mode fullstack -- --host ${BACKEND_HOST} --port ${ports.backend} --strictPort --bypass-lock`,
+    command: `bunx cf dev --mode fullstack -- --host ${HOST} --port ${ports.backend} --strictPort --bypass-lock`,
     cwd: repoPath('apps/backend'),
     env: {},
-    ready: { host: BACKEND_HOST, port: ports.backend },
+    ready: { host: HOST, port: ports.backend },
   },
   {
     name: 'console',
-    command: `bun run build --mode ${build} && bun run preview --mode ${build} --port ${ports.console} --strictPort`,
+    command: `bun run build --mode ${build} && bun run preview --mode ${build} --host ${HOST} --port ${ports.console} --strictPort`,
     cwd: repoPath('apps/web'),
     env: { VITE_STDG_MODE: 'testnet', VITE_STDG_BACKEND_URL: backendUrl(ports) },
     ready: { url: consoleUrl(ports) },

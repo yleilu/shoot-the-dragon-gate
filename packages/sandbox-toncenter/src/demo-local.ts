@@ -7,7 +7,7 @@ import { startStack } from './stack';
 
 // The command `bun run demo:local` (demo.md *Local demo*): the console in testnet mode with the local
 // backend and the sandbox chain, on the ports of the local demo. It runs `acton build` first when
-// `contracts/build` holds no output of the Acton build. On SIGINT or SIGTERM it stops all three servers.
+// `contracts/build` holds no output of the Acton build. On SIGINT, SIGTERM or SIGHUP it stops all three servers.
 
 // The start of each server: the seed of the chain, the first start of workerd, and the console build.
 // The same limit as the full-stack test. Provisional, not measured.
@@ -47,8 +47,10 @@ const main = async (): Promise<number> => {
       abort.abort();
       resolve(signal);
     };
+    // SIGHUP comes when the viewer closes the terminal.
     process.on('SIGINT', onSignal);
     process.on('SIGTERM', onSignal);
+    process.on('SIGHUP', onSignal);
   });
 
   await buildContracts(abort.signal);

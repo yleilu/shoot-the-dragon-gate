@@ -85,6 +85,19 @@ describe('local demo stack', () => {
   );
 
   test(
+    'demo#9 a stop removes a listener that runs outside the process group of its server',
+    async () => {
+      const port = await freePort();
+      const stack = await startStack([fakeServer('outside', port, '--outside-listener')], LIMITS);
+
+      await stack.stop();
+
+      expect(await isListening(HOST, port)).toBe(false);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
     'demo#9 a server that exits before it is ready fails the start, and the stack stops the servers before it',
     async () => {
       const port = await freePort();

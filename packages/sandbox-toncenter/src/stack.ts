@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { connect } from 'node:net';
 
@@ -136,6 +136,16 @@ const signalGroup = ({ child }: Started, signal: NodeJS.Signals | 0): boolean =>
   }
 };
 
+/** The ids of the processes that listen on a TCP port, from `lsof`. With no `lsof`, the list is empty. */
+const listenersOf = (port: number): readonly number[] => {
+  const { stdout } = spawnSync('lsof', ['-nP', '-t', `-iTCP:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' });
+
+  return (stdout ?? '')
+    .split('\n')
+    .map((line) => Number(line.trim()))
+    .filter((pid) => Number.isInteger(pid) && pid > 0 && pid !== process.pid);
+};
+
 const hasExited = ({ child }: Started): boolean => child.exitCode !== null || child.signalCode !== null;
 
 /** Polls until the process group of the server has no process left. Gives `false` at the time limit. */
@@ -156,9 +166,21 @@ const stopServer = async (started: Started, { stopTimeoutMs }: StackLimits): Pro
     }
   }
   // A process outside the group can hold the port: `cf dev` starts Vite in its own process group, and
-  // passes the SIGTERM on to it.
+  // passes the SIGTERM on to it. A slow stop of Vite or a crash of `cf` leaves that listener. After the
+  // time limit, the stop kills each process that still listens on the port.
   const { host, port } = portOf(server.ready);
-  if (!(await pollUntil(async () => !(await isListening(host, port)), stopTimeoutMs))) {
+  const portClosed = (): Promise<boolean> => pollUntil(async () => !(await isListening(host, port)), stopTimeoutMs);
+  if (await portClosed()) {
+    return;
+  }
+  listenersOf(port).forEach((pid) => {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // The process exited after the search.
+    }
+  });
+  if (!(await portClosed())) {
     throw new Error(`${server.name} still listens on port ${port} after its stop`);
   }
 };

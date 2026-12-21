@@ -39,7 +39,7 @@ Start the local demo:
 bun run demo:local
 ```
 
-When `contracts/build` holds no output of the Acton build, the command runs `acton build` first. Then it starts the toncenter adapter with the sandbox chain, the backend in workerd through `cf dev`, and the console. When all three are ready, it prints the URL of the console: http://localhost:4180. Ctrl-C stops all three.
+When `contracts/build` holds no output of the Acton build, the command runs `acton build` first. Then it starts the toncenter adapter with the sandbox chain, the backend in workerd through `cf dev`, and the console. When all three are ready, it prints the URL of the console: http://127.0.0.1:4180. Ctrl-C stops all three, and so does a close of the terminal.
 
 The five player wallets already hold TON and DGS, and the maintainer wallet holds TON for Timeouts. The status bar names the chain "local sandbox". The backend sends each Timeout from the maintainer wallet, as on TON testnet. The fixed keys of these wallets are public in the repo, in [`packages/sandbox-toncenter/test-keys.json`](packages/sandbox-toncenter/test-keys.json), and they hold funds only on the local sandbox chain.
 

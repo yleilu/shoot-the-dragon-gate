@@ -8,6 +8,13 @@ import type { TestWallet } from './keys';
  */
 export const WALLET_EXPIRY_MS = 60_000;
 
+/**
+ * The wait after the expiry time of a message before `R3 MessageExpired` (`demo.md` *Reactions*,
+ * **Results of an accepted message in testnet mode**, item 3). It gives the reads of the backend time
+ * to find a message that reached the chain just before its expiry time.
+ */
+export const EXPIRY_GRACE_MS = 10_000;
+
 const MS_PER_SECOND = 1_000;
 
 /**

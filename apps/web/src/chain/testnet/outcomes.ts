@@ -1,3 +1,4 @@
+import { EXPIRY_GRACE_MS } from './signer';
 import type { PlayerResult } from '../types';
 import type { TableChannelState, TestnetState } from './snapshot';
 
@@ -14,7 +15,7 @@ interface Waiting {
 /**
  * The result of an accepted message from the state of its table channel (`demo.md` *Reactions*,
  * **Results of an accepted message in testnet mode**): "ok" for an event with its relay hash, the
- * refusal of a refused transaction with that hash, `R3 MessageExpired` after its expiry time, or
+ * refusal of a refused transaction with that hash, `R3 MessageExpired` 10 s after its expiry time, or
  * `null` while none of the three holds.
  *
  * @param channel - The table channel of the action, or `undefined` before its first message.
@@ -34,7 +35,7 @@ export const outcomeOf = (
     return refusal;
   }
 
-  return nowMs >= expiresAt ? { ok: false, code: 'R3', name: 'MessageExpired', expiry: expiresAt / MS_PER_SECOND } : null;
+  return nowMs >= expiresAt + EXPIRY_GRACE_MS ? { ok: false, code: 'R3', name: 'MessageExpired', expiry: expiresAt / MS_PER_SECOND } : null;
 };
 
 export interface Outcomes {
@@ -42,7 +43,7 @@ export interface Outcomes {
   readonly accepted: (hash: string, expiresAt: number) => void;
   /** Gives the final result of a result of an action on `table`. */
   readonly settle: (table: string, result: PlayerResult, state: TestnetState, nowMs: number) => Promise<PlayerResult>;
-  /** Settles each waiting message whose result the state holds, or whose expiry time passed. */
+  /** Settles each waiting message whose result the state holds, or whose expiry time passed 10 s ago. */
   readonly check: (state: TestnetState, nowMs: number) => void;
 }
 

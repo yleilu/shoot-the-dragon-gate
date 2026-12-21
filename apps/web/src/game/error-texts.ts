@@ -198,7 +198,7 @@ export const TESTNET_ERROR_TEXTS: readonly ErrorText[] = [
   {
     code: 'R3',
     name: 'MessageExpired',
-    why: 'The message of the <action> did not reach the chain before it expired at <expiry>. The console got no event and no refusal of it.',
+    why: 'The message of the <action> did not reach the chain before it expired at <expiry>. 10 s after that time, the console still had no event and no refusal of it.',
     fix: 'Act again. When this repeats, check that the backend runs.',
   },
   {

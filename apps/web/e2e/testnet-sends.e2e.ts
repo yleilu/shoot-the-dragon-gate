@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import type { ConsoleMessage, OpenResultMessage } from '@stdg/backend-api';
 import { skippedTurn } from '../src/chain/testnet/fake-events';
 import { TABLE_A, TABLE_B, consoleMessage, stateMessage } from '../src/chain/testnet/fake-messages';
-import { START_TIME } from './support/console';
+import { START_TIME, tick } from './support/console';
 import { CLIENT_VERSION, installFakeBackend, openTestnetConsole, seqnoOf } from './support/fake-backend';
 import type { FakeBackend, FakeBackendScript, FakeTableScript } from './support/fake-backend';
 import { openButton, openTable } from './support/lobby';
@@ -13,6 +13,8 @@ import { expect, test } from './support/test';
 const KEYS_ITEM = 'stdg.testKeys';
 const START_MS = START_TIME.getTime();
 const WARNING = 'These keys are test keys. They must never hold real money.';
+const MESSAGE_EXPIRY_SECONDS = 60;
+const EXPIRY_GRACE_SECONDS = 10;
 
 /** A console message with table A, and a wallet entry with 10 TON for each hello address. Alice has the seqno 7. */
 const consoleWithSeqno7 = (addresses: readonly string[], openResults: readonly OpenResultMessage[] = []): ConsoleMessage =>
@@ -205,6 +207,30 @@ test('demo#8 a refused transaction with a different hash leaves the Join pending
   backend.sendState(TABLE_A, stateMessage({ events: [{ ...skippedTurn(10, alice), hash: backend.hashes[0] ?? '' }] }));
 
   await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
+});
+
+test('demo#8 a testnet Deposit above the wallet balance shows 47 BalanceError from a refused transaction with its relay hash, and no R3 follows', async ({
+  page,
+}) => {
+  const backend = await openTableA(page);
+  await page.getByTestId('wallet-balance-Alice').click();
+  const popover = page.getByRole('dialog');
+  await popover.getByRole('textbox').fill('250');
+  await popover.getByRole('button', { name: 'Deposit', exact: true }).click();
+  await expect.poll(() => backend.hashes.length).toBe(1);
+  const [alice = ''] = backend.addresses();
+
+  // The jetton wallet of Alice refuses the Deposit before the table gets a message.
+  backend.sendState(TABLE_A, stateMessage({ refused: [{ sender: alice, exitCode: 47, hash: backend.hashes[0] ?? '' }] }));
+  await expectReaction(popover, 'popover-result', {
+    code: '47 BalanceError',
+    why: 'The wallet of Alice holds 0.00 DGS. The Deposit asks for 250.00 DGS.',
+    fix: 'Deposit 0.00 DGS or less. Or press "+100 DGS" for Alice on the lobby page.',
+  });
+  // 10 s after the expiry time of the message, the reaction stays.
+  await tick(page, MESSAGE_EXPIRY_SECONDS + EXPIRY_GRACE_SECONDS);
+
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('47 BalanceError');
 });
 
 test('demo#8 a TableDeployBounced with a null exit code shows TableDeployBounced with no code in the result line and the open log', async ({ page }) => {

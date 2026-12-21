@@ -9,6 +9,7 @@ import type { FakeSocket, TestnetTestChain } from './test-support';
 // message before the chain applies it, so the result of an action comes later.
 
 const EXPIRY_MS = 60_000;
+const GRACE_MS = 10_000;
 
 /** A fake relay that gives the hashes h1, h2, … to the accepted messages, in the order of the sends. */
 const countingRelay = (): (() => RelayResponse) => {
@@ -38,9 +39,9 @@ const startWithTable = async (): Promise<{ readonly testnet: TestnetTestChain; r
  */
 const peek = async (sent: Promise<PlayerResult>): Promise<PlayerResult | 'pending'> => Promise.race([sent, Bun.sleep(0).then(() => 'pending' as const)]);
 
-/** Sends a Join of Alice and gives the wait of `settle`, in an object: an async function flattens a returned promise. */
-const settledJoin = async ({ chain }: TestnetTestChain): Promise<{ readonly sent: Promise<PlayerResult> }> => ({
-  sent: chain.settle(TABLE_A, await chain.join('Alice', TABLE_A)),
+/** Sends a Join of `player` and gives the wait of `settle`, in an object: an async function flattens a returned promise. */
+const settledJoin = async ({ chain }: TestnetTestChain, player = 'Alice'): Promise<{ readonly sent: Promise<PlayerResult> }> => ({
+  sent: chain.settle(TABLE_A, await chain.join(player, TABLE_A)),
 });
 
 describe('testnet chain connection, results of an accepted message', () => {
@@ -66,22 +67,27 @@ describe('testnet chain connection, results of an accepted message', () => {
     expect(await testnet.chain.settle(TABLE_A, accepted)).toEqual({ ok: false, exitCode: 1203, name: 'JoinBelowBlind' });
   });
 
-  test('demo#8 an accepted Join with no event and no refusal gives R3 MessageExpired at the expiry time, 60 s after the signing', async () => {
-    const { testnet } = await startWithTable();
-    const { sent } = await settledJoin(testnet);
+  test('demo#8 R3 MessageExpired comes 10 s after the expiry time of the message, and an event that arrives in those 10 s ends the action with ok', async () => {
+    const { testnet, socket } = await startWithTable();
+    const [, bob = ''] = helloAddresses(testnet);
+    const { sent: expiring } = await settledJoin(testnet);
+    const { sent: late } = await settledJoin(testnet, 'Bob');
 
-    testnet.time.advance(EXPIRY_MS - 1_000);
-    expect(await peek(sent)).toBe('pending');
+    testnet.time.advance(EXPIRY_MS + GRACE_MS / 2);
+    socket.receive(stateMessage({ events: [{ ...skippedTurn(11, bob), hash: 'h2' }] }));
+    expect(await late).toEqual({ ok: true, hash: 'h2' });
+    testnet.time.advance(GRACE_MS / 2 - 1_000);
+    expect(await peek(expiring)).toBe('pending');
     testnet.time.advance(1_000);
 
-    expect(await sent).toEqual({ ok: false, code: 'R3', name: 'MessageExpired', expiry: START_MS / 1_000 + EXPIRY_MS / 1_000 });
+    expect(await expiring).toEqual({ ok: false, code: 'R3', name: 'MessageExpired', expiry: START_MS / 1_000 + EXPIRY_MS / 1_000 });
   });
 
   test('demo#8 an accepted message settles one time: the connection keeps no expiry of it after its wait ends', async () => {
     const { testnet } = await startWithTable();
     const accepted = await testnet.chain.join('Alice', TABLE_A);
     const first = testnet.chain.settle(TABLE_A, accepted);
-    testnet.time.advance(EXPIRY_MS);
+    testnet.time.advance(EXPIRY_MS + GRACE_MS);
     expect(await first).toMatchObject({ code: 'R3' });
 
     // With no expiry kept, a second settle knows no wait of the message and gives the result as it is.

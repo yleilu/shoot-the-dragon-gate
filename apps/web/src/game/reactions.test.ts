@@ -209,7 +209,7 @@ describe('tableActionReaction', () => {
     expect(tableActionReaction(result, { player: 'Carol', action: 'Leave' }, createSnapshot(), TABLE)).toEqual({
       kind: 'refused',
       head: 'R3 MessageExpired',
-      why: 'Why: The message of the Leave did not reach the chain before it expired at 12:01:00. The console got no event and no refusal of it.',
+      why: 'Why: The message of the Leave did not reach the chain before it expired at 12:01:00. 10 s after that time, the console still had no event and no refusal of it.',
       fix: 'Fix: Act again. When this repeats, check that the backend runs.',
     });
   });

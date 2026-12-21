@@ -185,7 +185,7 @@ test('demo#3 the console in testnet mode plays a game through the local backend 
   await expect.poll(() => roundIdOf(page)).toBeGreaterThan(idleRound);
 });
 
-test('demo#3 demo#7 demo#8 the round history shows an entry for each played round, and a Join that the table refuses shows the reaction of its exit code in place of ok', async ({
+test('demo#3 demo#7 demo#8 the round history shows an entry for each played round, a Deposit above the wallet balance shows 47 BalanceError, and a Join that the table refuses shows the reaction of its exit code in place of ok', async ({
   page,
 }) => {
   await seatTwoPlayers(page, '15 s');
@@ -198,8 +198,19 @@ test('demo#3 demo#7 demo#8 the round history shows an entry for each played roun
   );
   expect(shotRounds).toHaveLength(ROUNDS);
 
-  // Carol on the bench has no player balance, less than one blind: the table refuses her Join with 1203.
+  // Carol holds 200 DGS in her wallet. Her jetton wallet refuses a Deposit of 250 DGS with 47 before
+  // the table gets a message, and the backend finds that failed transaction in the trace.
   await expect(playerRow(page, BENCH_PLAYER)).toBeVisible();
+  await page.getByTestId(`wallet-balance-${BENCH_PLAYER}`).click();
+  const popover = page.getByRole('dialog');
+  await popover.getByRole('textbox').fill('250');
+  await popover.getByRole('button', { name: 'Deposit', exact: true }).click();
+  await expect(page.getByTestId(`row-result-${BENCH_PLAYER}`)).toHaveText('47 BalanceError');
+  await expect(popover.getByTestId('popover-result')).toContainText('47 BalanceError');
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+
+  // Carol on the bench has no player balance, less than one blind: the table refuses her Join with 1203.
   await rowAction(page, BENCH_PLAYER, 'Join');
   await expect(page.getByTestId(`row-result-${BENCH_PLAYER}`)).toHaveText('1203 JoinBelowBlind');
   await expect(page.getByTestId(`row-result-${BENCH_PLAYER}-why`)).toContainText(BENCH_PLAYER);

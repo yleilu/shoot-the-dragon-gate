@@ -18,6 +18,7 @@ import { expect, test } from './support/test';
 
 const START_MS = START_TIME.getTime();
 const EXPIRY_SECONDS = 60;
+const GRACE_SECONDS = 10;
 
 const rowButton = (page: Page, player: string, action: string) => playerRow(page, player).getByRole('button', { name: action, exact: true });
 
@@ -125,7 +126,7 @@ test('demo#8 in testnet mode with a fake backend Join shows a spinner and is dis
   await expect(spinnerOf(page.getByTestId('open-log'))).toHaveCount(0);
 });
 
-test('demo#8 in testnet mode a Join ends with ok when a state message holds an event with its relay hash, and a Leave with no event and no refusal ends with R3 MessageExpired 60 s after the signing and enables the button', async ({
+test('demo#8 in testnet mode a Join ends with ok when a state message holds an event with its relay hash, and a Leave with no event and no refusal shows the spinner at 69 s and ends with R3 MessageExpired 70 s after the signing', async ({
   page,
 }) => {
   const backend = await openTestnetTableA(page);
@@ -138,14 +139,14 @@ test('demo#8 in testnet mode a Join ends with ok when a state message holds an e
   await expect.poll(() => backend.hashes.length).toBe(2);
   // An event with the hash of the Join, not of the Leave, leaves the Leave pending.
   sendEventWithHash(backend, backend.hashes[0] ?? '');
-  await tick(page, EXPIRY_SECONDS - 1);
+  await tick(page, EXPIRY_SECONDS + GRACE_SECONDS - 1);
   await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
-  await expect(rowButton(page, 'Alice', 'Leave')).toBeDisabled();
+  await expectPending(page, rowButton(page, 'Alice', 'Leave'), PENDING_HINT);
   await tick(page, 1);
 
   await expectReaction(page, 'row-result-Alice', {
     code: 'R3 MessageExpired',
-    why: `The message of the Leave did not reach the chain before it expired at ${formatClock(START_MS / 1e3 + EXPIRY_SECONDS)}. The console got no event and no refusal of it.`,
+    why: `The message of the Leave did not reach the chain before it expired at ${formatClock(START_MS / 1e3 + EXPIRY_SECONDS)}. 10 s after that time, the console still had no event and no refusal of it.`,
     fix: 'Act again. When this repeats, check that the backend runs.',
   });
   await expectSettled(rowButton(page, 'Alice', 'Leave'));

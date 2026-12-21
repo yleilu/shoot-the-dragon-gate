@@ -20,7 +20,8 @@
     "web:test": "bun test apps/web packages/contracts-ts",
     "checks:test": "bun test packages/ci-checks",
     "typecheck": "tsc --noEmit -p packages/ci-checks && tsc --noEmit -p packages/contracts-ts && tsc --noEmit -p apps/web && tsc --noEmit -p packages/backend-api && tsc --noEmit -p apps/backend && tsc --noEmit -p packages/sandbox-toncenter",
-    "backend:test": "bun run --cwd apps/backend test"
+    "backend:test": "bun run --cwd apps/backend test",
+    "demo:local": "bun run packages/sandbox-toncenter/src/demo-local.ts"
   },
   "devDependencies": {
     "typescript": "5.9.3"

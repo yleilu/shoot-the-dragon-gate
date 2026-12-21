@@ -23,6 +23,28 @@ To play one round:
 3. Click **Join** on both rows.
 4. On the on-turn card, set a bet and click **Shoot**, or click **Pass**.
 
+### Local demo with the backend
+
+The local demo runs the console in testnet mode against the backend and a `@ton/sandbox` chain, all on your machine. You need no testnet TON and no wallet of your own. You need [Acton](https://ton-blockchain.github.io/acton/docs/) 1.2.1, [Bun](https://bun.sh) 1.4.5 and Node 22 for `cf`.
+
+Setup, one time:
+
+```sh
+bun install
+```
+
+Start the local demo:
+
+```sh
+bun run demo:local
+```
+
+When `contracts/build` holds no output of the Acton build, the command runs `acton build` first. Then it starts the toncenter adapter with the sandbox chain, the backend in workerd through `cf dev`, and the console. When all three are ready, it prints the URL of the console: http://localhost:4180. Ctrl-C stops all three.
+
+The five player wallets already hold TON and DGS, and the maintainer wallet holds TON for Timeouts. The status bar names the chain "local sandbox". The backend sends each Timeout from the maintainer wallet, as on TON testnet. The fixed keys of these wallets are public in the repo, in [`packages/sandbox-toncenter/test-keys.json`](packages/sandbox-toncenter/test-keys.json), and they hold funds only on the local sandbox chain.
+
+The local demo uses the ports 8780, 8781 and 4180, so it can run at the same time as the full-stack test.
+
 ## The game
 
 A table keeps one pot. Each seated player pays one blind into each pot. The table charges it at the start of the first turn of that player in the pot.
@@ -165,6 +187,7 @@ Run the checks:
 | Type check | `bun run typecheck` | Exit code 0 |
 | Intent check | `bun run intent-check` | Exit code 0 |
 | Browser tests | `cd apps/web && bunx playwright install chromium`, then, at the root, `bun run --cwd apps/web e2e` | Exit code 0 |
+| Local demo smoke check | `bun run --cwd apps/web e2e:demo` | Exit code 0 |
 
 The browser tests build the console and serve it on port 4173.
 
@@ -173,7 +196,8 @@ The browser tests build the console and serve it on port 4173.
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on each push, with no human step:
 
 - **contracts:** `acton build`, `acton test`, the type check and the tests of the check scripts. Then the intent check, the source search, the console search and the jetton hash check. Then the ABI check, the version check and the coverage check.
-- **web:** the TypeScript tests, the console build and the browser tests.
+- **web:** the TypeScript tests, the console build, the search of that build for a fixed test key, and the browser tests.
+- **demo:** the smoke check of the local demo, in a checkout with no output of the Acton build. It runs `bun run demo:local`, opens the printed URL, makes one Deposit and stops the command with SIGINT. Then it checks that no process listens on the ports of the local demo.
 - **mutation:** one job for each game contract: GameTable, TestGameTable and GameLobby.
 
 CI fails in these cases:
@@ -183,6 +207,7 @@ CI fails in these cases:
 - The import closure of GameTable holds test code (principle 3).
 - A file in `contracts/jetton/` differs from its hash in `contracts/jetton.sha256`.
 - A page component of the console builds a Timeout message.
+- The console build for TON testnet holds a fixed test key.
 
 ### Versioning
 

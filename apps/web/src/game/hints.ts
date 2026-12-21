@@ -15,10 +15,10 @@ export const DISABLED_HINTS = {
   stepper: '<label> stops at <value>, one step outside the values that the lobby accepts. Press the other button of the stepper.',
   openButton: 'An open waits for the reply of the lobby. The reply enables the button. With no reply, the expiry of the open at <expiry> enables it.',
   connecting: 'Connecting to the backend. The first console message enables this control.',
-  unreadableKeys: 'The test keys in this browser are unreadable. Press "Clear keys" in the Test keys panel.',
-  unknownPlayer: 'This browser has no key for <onTurn>. The browser that holds the key can act for this player.',
   notReady: 'The table is not ready yet.',
   pending: 'The action of this button waits for its result. The result enables the button.',
+  unknownPlayer: 'This browser has no key for <onTurn>. The browser that holds the key can act for this player.',
+  unreadableKeys: 'The test keys in this browser are unreadable. Press "Clear keys" in the Test keys panel.',
 } as const;
 
 /** The hint of the time readout of the on-turn card in testnet mode (demo.md *On-turn card*, **Readouts**). */

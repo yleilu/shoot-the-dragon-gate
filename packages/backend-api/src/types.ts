@@ -83,6 +83,8 @@ export interface PredictedMessage {
   readonly roundId: string;
   readonly player: string;
   readonly sentAt: number;
+  /** True when this message ends a round, set by the table object at the add of the message. */
+  readonly endsRound: boolean;
 }
 
 /** The prediction field of a state message: the predicted copy and the predicted messages. */

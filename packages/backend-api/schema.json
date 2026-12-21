@@ -358,6 +358,9 @@
         "sentAt": {
           "type": "integer",
           "minimum": 0
+        },
+        "endsRound": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -365,7 +368,8 @@
         "hash",
         "roundId",
         "player",
-        "sentAt"
+        "sentAt",
+        "endsRound"
       ],
       "additionalProperties": false
     },

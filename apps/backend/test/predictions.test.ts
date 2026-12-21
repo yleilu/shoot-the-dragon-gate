@@ -139,7 +139,27 @@ describe('architecture#10 the predicted copy', () => {
     expect(field).not.toBeNull();
     expectNoDrawValues(field as NonNullable<typeof field>, confirmed.roundId.toString());
     expect(field?.table.turn).toEqual({ seatKey: 2, player: b, gate1: null, gate2: null, deadline: null });
-    expect(field?.messages).toEqual([{ kind: 'pass', hash: 'hash-1', roundId: '7', player: a, sentAt: 1_000 }]);
+    expect(field?.messages).toEqual([{ kind: 'pass', hash: 'hash-1', roundId: '7', player: a, sentAt: 1_000, endsRound: true }]);
+  });
+
+  test('architecture#4 the prediction field gives endsRound true for a Timeout and a Pass', () => {
+    const entries = [entryOf({ kind: 'pass', hash: 'p' }), entryOf({ kind: 'timeout', hash: 't', player: b })];
+    const field = predictionFieldOf(predictedCopyOf(copyOf(), [], entries, RULES), entries);
+
+    expect(field?.messages.map(({ kind, endsRound }) => ({ kind, endsRound }))).toEqual([
+      { kind: 'pass', endsRound: true },
+      { kind: 'timeout', endsRound: true }
+    ]);
+  });
+
+  test('architecture#4 the prediction field gives endsRound false for a Leave of a player not on turn, and true for a Leave of the player on turn', () => {
+    const entries = [entryOf({ kind: 'leave', hash: 'l1', player: c, endsRound: false }), entryOf({ kind: 'leave', hash: 'l2', player: a, endsRound: true })];
+    const field = predictionFieldOf(predictedCopyOf(copyOf(), [], entries, RULES), entries);
+
+    expect(field?.messages.map(({ hash, endsRound }) => ({ hash, endsRound }))).toEqual([
+      { hash: 'l1', endsRound: false },
+      { hash: 'l2', endsRound: true }
+    ]);
   });
 
   test('architecture#4 a prediction field is null for an empty entry list', () => {

@@ -79,7 +79,8 @@ const predictedMessage = {
   hash: 'aGFzaA==',
   roundId: '7',
   player: PLAYER,
-  sentAt: 1_766_300_000_000
+  sentAt: 1_766_300_000_000,
+  endsRound: true
 } satisfies PredictedMessage;
 
 const prediction = { table: predictedTable, messages: [predictedMessage] } satisfies PredictionField;

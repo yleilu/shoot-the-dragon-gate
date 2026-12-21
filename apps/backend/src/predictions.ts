@@ -255,12 +255,13 @@ export const predictionFieldOf = (predicted: PredictedCopy, entries: readonly Pr
   }
   const { copy } = predicted;
   const turnSeat = copy.seats.find((seat) => seat.player === copy.playerOnTurn);
-  const messages: PredictedMessage[] = entries.map(({ kind, hash, roundId, player, sentAt }) => ({
+  const messages: PredictedMessage[] = entries.map(({ kind, hash, roundId, player, sentAt, endsRound }) => ({
     kind,
     hash,
     roundId: roundId.toString(),
     player,
-    sentAt
+    sentAt,
+    endsRound
   }));
 
   return {

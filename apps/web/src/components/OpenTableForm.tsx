@@ -90,7 +90,7 @@ const OpenResultLine = ({ reaction, queryId, lead }: OpenResult): React.JSX.Elem
 );
 
 // The hint of the open button holds the expiry time of the open, so it shows when that time is known (demo.md *Disabled controls*).
-// WIP not final: docs/specs/demo.md Disabled controls, open button, tracked in M4 — the hint pending, not the hint of the open button, while the open is sent, before its lobby transaction gives the expiry time
+// WIP not final: docs/specs/demo.md Disabled controls, open button, tracked in M5+ — the hint pending, not the hint of the open button, while the open is sent, before its lobby transaction gives the expiry time
 const openButtonHint = (pendingOpen: PendingOpen | null): string | null =>
   pendingOpen === null ? null : hintOf('openButton', { expiry: formatClock(pendingOpen.expiresAt) });
 // WIP end: docs/specs/demo.md Disabled controls, open button

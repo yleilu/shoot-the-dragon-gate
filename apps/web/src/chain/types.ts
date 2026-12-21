@@ -203,7 +203,7 @@ export interface TableView {
    * a state message (demo.md *Reactions*, **Table read failure**). Always false in simulated mode.
    */
   readonly readFailed: boolean;
-  // WIP not final: docs/specs/demo.md Version mismatch, tracked in M4 — the page of an out-of-date table shows the mismatch, not the table state
+  // WIP not final: docs/specs/demo.md Version mismatch, tracked in M5+ — the page of an out-of-date table shows the mismatch, not the table state
   /** The MAJOR.MINOR.PATCH of an out-of-date table, which has no config. `null` for each other table. Testnet mode only. */
   readonly outOfDateVersion: string | null;
   // WIP end: docs/specs/demo.md Version mismatch

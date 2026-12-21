@@ -143,7 +143,7 @@ export const tableViewOf = (state: TestnetState, address: string, label: string)
     lastTimeout: lastTimeout === null ? null : { roundId: BigInt(lastTimeout.roundId), state: lastTimeout.state },
     timeoutFailing: message === null ? null : message.maintainer.timeoutFailing,
     readFailed,
-    // WIP not final: docs/specs/demo.md Version mismatch, tracked in M4 — the page of an out-of-date table shows the mismatch, not the table state
+    // WIP not final: docs/specs/demo.md Version mismatch, tracked in M5+ — the page of an out-of-date table shows the mismatch, not the table state
     outOfDateVersion: message !== null && message.tableStatus === 'outOfDate' && message.version !== null ? versionText(message.version) : null,
     // WIP end: docs/specs/demo.md Version mismatch
   };

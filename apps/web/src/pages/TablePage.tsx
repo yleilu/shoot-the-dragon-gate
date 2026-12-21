@@ -27,7 +27,7 @@ const seatedPlayers = (table: TableView, players: readonly PlayerView[]): readon
     return player === undefined ? [] : [{ seat, player }];
   });
 
-// WIP not final: docs/specs/demo.md Version mismatch, tracked in M4 — the page of an out-of-date table shows the mismatch, not the table state
+// WIP not final: docs/specs/demo.md Version mismatch, tracked in M5+ — the page of an out-of-date table shows the mismatch, not the table state
 const VERSION_MISMATCH_WHY = (ERROR_TEXTS.find(({ code }) => code === '-1') ?? FALLBACK_TEXT).why;
 // The why line of -1 VersionMismatch for a table version, with the MAJOR.MINOR of the table and of the console.
 const mismatchText = (tableVersion: string): string =>
@@ -109,7 +109,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
         />
       </div>
     );
-  // WIP not final: docs/specs/demo.md Version mismatch, tracked in M4 — the page of an out-of-date table shows the mismatch, not the table state
+  // WIP not final: docs/specs/demo.md Version mismatch, tracked in M5+ — the page of an out-of-date table shows the mismatch, not the table state
   const mismatch =
     table.outOfDateVersion === null ? null : (
       <p data-testid="table-mismatch" className="rounded-lg border border-dashed px-4 py-3 text-sm text-foreground">

@@ -7,7 +7,7 @@ import { START_TIME, tick } from './support/console';
 import { installFakeBackend, openTestnetConsole } from './support/fake-backend';
 import type { FakeBackend } from './support/fake-backend';
 import { openButton, openTable } from './support/lobby';
-import { expectReaction } from './support/reaction';
+import { expectReaction, openMoveDgs } from './support/reaction';
 import { PENDING_HINT, expectPending, expectSettled, recordStates, spinnerOf, waitForResult } from './support/pending';
 import type { ControlState } from './support/pending';
 import { cardButton } from './support/scenarios';
@@ -106,6 +106,8 @@ test('demo#8 in testnet mode with a fake backend Join shows a spinner and is dis
   await rowButton(page, 'Alice', 'Join').click();
   await expect.poll(() => backend.hashes.length).toBe(1);
   await expectPending(page, rowButton(page, 'Alice', 'Join'), PENDING_HINT);
+  // The seat button keeps its width of 80 px with the spinner (demo.md *Page layout*, **Seat button**).
+  expect((await page.getByTestId('seat-button-Alice').boundingBox())?.width).toBe(80);
   await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
   // The keyboard reaches the pending button, its hint shows, and a press sends no second Join.
   await rowButton(page, 'Alice', 'Join').blur();
@@ -174,17 +176,20 @@ const gotoPage = async (page: Page, hash: string, shown: ReturnType<Page['getByT
   await expect(shown).toBeVisible();
 };
 
-test('demo#8 a late result of a Join does not replace the reaction of a later Leave of the same row', async ({ page }) => {
+test('demo#8 a late result of a Deposit does not replace the reaction of a later Join of the same row', async ({ page }) => {
   const backend = await openTestnetTableA(page);
-  await rowButton(page, 'Alice', 'Join').click();
+  const popover = await openMoveDgs(page, 'Alice', 'Deposit');
+  await popover.getByRole('textbox').fill('5');
+  await popover.getByTestId('move-dgs-submit').click();
   await expect.poll(() => backend.hashes.length).toBe(1);
-  // The seat button stays Join while the Join is pending, so the Leave comes after the result of the Join.
-  sendEventWithHash(backend, backend.hashes[0] ?? '', aliceSeated(backend));
-  await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
-  await rowButton(page, 'Alice', 'Leave').click();
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  // The Deposit stays pending, and the seat button is a different control with its own pending state.
+  await rowButton(page, 'Alice', 'Join').click();
   await expect.poll(() => backend.hashes.length).toBe(2);
 
-  sendEventWithHash(backend, backend.hashes[0] ?? '', aliceSeated(backend));
+  sendEventWithHash(backend, backend.hashes[0] ?? '');
+  await expect(page.getByTestId('move-deposit-Alice')).not.toHaveAttribute('aria-disabled', 'true');
   await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
 
   sendEventWithHash(backend, backend.hashes[1] ?? '');

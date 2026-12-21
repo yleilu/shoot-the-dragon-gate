@@ -252,7 +252,7 @@ const createTurnInputAtom = (table: string): WritableAtom<TurnInput, [TurnInput]
 /**
  * The turn input of a table, one atom for each table address. At each new round id, it starts at
  * the blind of the table and at the default side of the shoe copy (demo.md *On-turn card*). The
- * on-turn card writes it, and the Shoot of the card and of a player row sends it.
+ * on-turn card writes it, and the Shoot of the card sends it.
  *
  * @param table - The raw address of the table.
  * @returns The same atom for each call with the same address.

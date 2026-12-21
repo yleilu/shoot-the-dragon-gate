@@ -324,7 +324,7 @@ export interface ChainConnection {
   readonly leave: (player: string, table: string) => Promise<PlayerResult>;
   /**
    * `choice` is `null` when the gate ranks differ. `shownRound` is the round id of the turn screen
-   * of the on-turn card. The Shoot of a player row has none (demo.md *Console refusals*, kind 3).
+   * of the on-turn card. A send with no round id has none (demo.md *Console refusals*, kind 3).
    */
   readonly shoot: (player: string, table: string, bet: bigint, choice: Choice | null, shownRound?: bigint) => Promise<PlayerResult>;
   /** `shownRound` as for `shoot`. */

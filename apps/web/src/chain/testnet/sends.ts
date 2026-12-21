@@ -160,7 +160,8 @@ export type WalletSender = (player: string, build: BuildOutgoing) => Promise<Acc
  * `C5 WalletTonLow` and sends nothing. Else the sender signs the message with the seqno of
  * `nextSeqno` and sends it through the relay. A message that the relay accepts gives `ok`. A message
  * that the relay refuses gives `R1 RelayRefused` with the reason of the relay, and a failed request
- * gives `R2 BackendUnreachable`. Neither counts as sent. The `ok` result holds the hash that the relay
+ * gives `R2 BackendUnreachable`. A relay with no answer at its time limit (`createRelay`) gives the same
+ * result, so a hung request holds the send slot for the limit only. Neither counts as sent. The `ok` result holds the hash that the relay
  * returned, which matches the message to its event or its refused transaction, and the expiry time of
  * the message (`demo.md` *Reactions*).
  *

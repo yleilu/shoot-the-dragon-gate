@@ -13,6 +13,7 @@ import {
   minTon,
 } from '@stdg/contracts-ts';
 import { UNIT } from '../../game/format';
+import type { PlayerResult } from '../types';
 import { friendlyAddress, loadTestKeys } from './keys';
 import { startSimulated } from '../simulated/start';
 import { feePricesFromMessage, jettonWalletOf } from './sends';
@@ -234,6 +235,69 @@ describe('testnet chain connection, sends', () => {
       code: 'R2',
       name: 'BackendUnreachable',
     });
+  });
+});
+
+describe('testnet chain connection, relay time limit', () => {
+  const LIMIT_MS = 10_000;
+
+  /** Lets the microtasks of the sends run. The fake time and the fake sockets settle in microtasks only. */
+  const flush = (): Promise<void> => Bun.sleep(0);
+
+  const outcome = async (sent: Promise<PlayerResult>): Promise<PlayerResult | 'pending'> => Promise.race([sent, flush().then(() => 'pending' as const)]);
+
+  test('demo#12 a relay with no answer returns unreachable after 10 s, and not before', async () => {
+    const testnet = await startWithSeqno7({ relayAnswer: () => 'never' });
+
+    const sent = testnet.chain.leave('Alice', TABLE_A);
+    await flush();
+    testnet.time.advance(LIMIT_MS - 1);
+
+    expect(await outcome(sent)).toBe('pending');
+    testnet.time.advance(1);
+    expect(await sent).toEqual({ ok: false, code: 'R2', name: 'BackendUnreachable' });
+    expect(testnet.relayAborts()).toBe(1);
+  });
+
+  test('demo#12 a send behind a hung request goes after the limit', async () => {
+    let count = 0;
+    const testnet = await startWithSeqno7({
+      relayAnswer: () => {
+        count += 1;
+
+        return count === 1 ? 'never' : { ok: true, hash: '00' };
+      },
+    });
+
+    const hung = testnet.chain.leave('Alice', TABLE_A);
+    const behind = testnet.chain.join('Bob', TABLE_A);
+    await flush();
+    testnet.time.advance(LIMIT_MS - 1);
+
+    expect(await outcome(behind)).toBe('pending');
+    expect(testnet.relayed).toHaveLength(1);
+    testnet.time.advance(1);
+    expect(await hung).toEqual({ ok: false, code: 'R2', name: 'BackendUnreachable' });
+    expect(await behind).toEqual({ ok: true, hash: '00' });
+    expect(testnet.relayed).toHaveLength(2);
+  });
+
+  test('demo#12 a request that answers before the limit keeps its answer, and its timer stops', async () => {
+    const testnet = await startWithSeqno7();
+
+    expect(await testnet.chain.leave('Alice', TABLE_A)).toEqual({ ok: true, hash: '00' });
+    testnet.time.advance(LIMIT_MS);
+
+    expect(testnet.relayAborts()).toBe(0);
+  });
+
+  test('demo#10 a card action whose send throws leaves the table and round free', async () => {
+    const testnet = await startWithSeqno7();
+
+    await expect(testnet.chain.shoot('Nobody', TABLE_A, UNIT, null, 3n)).rejects.toThrow('Unknown player Nobody');
+    const again = await testnet.chain.shoot('Alice', TABLE_A, UNIT, null, 3n);
+
+    expect(again).toEqual({ ok: true, hash: '00' });
   });
 });
 

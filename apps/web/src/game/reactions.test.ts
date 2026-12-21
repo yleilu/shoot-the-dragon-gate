@@ -197,7 +197,7 @@ describe('tableActionReaction', () => {
     expect(openReaction(result, 'Carol')).toEqual({
       kind: 'refused',
       head: 'R2 BackendUnreachable',
-      why: 'Why: The console could not reach the relay of the backend.',
+      why: 'Why: The console could not reach the relay of the backend, or the relay gave no answer within 10 s.',
       fix: 'Fix: Check that the backend runs and that this browser has a network connection. Then act again.',
     });
   });

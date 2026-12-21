@@ -73,8 +73,16 @@ export const createFakeClock = (startMs: number = START_MS): FakeClock => {
 /** A timer that runs its jobs only through `fire`. */
 export const createFakeTimer = (): FakeTimer => {
   const jobs = new Set<() => void>();
+  const once = new Set<() => void>();
 
   return {
+    after: (_ms, run) => {
+      once.add(run);
+
+      return () => {
+        once.delete(run);
+      };
+    },
     every: (_ms, run) => {
       jobs.add(run);
 
@@ -84,6 +92,10 @@ export const createFakeTimer = (): FakeTimer => {
     },
     fire: () => {
       jobs.forEach((run) => run());
+      [...once].forEach((run) => {
+        once.delete(run);
+        run();
+      });
     },
   };
 };

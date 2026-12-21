@@ -30,17 +30,17 @@ export interface FakeBackendScript {
   /** The table WebSockets, by raw table address. */
   readonly tables?: Readonly<Record<string, FakeTableScript>>;
   /**
-   * The answer of the relay: `'accept'` (the default), `{ refuse: <reason> }` with the status 400, or
-   * `'unreachable'`, which aborts the request as a network failure.
+   * The answer of the relay: `'accept'` (the default), `{ refuse: <reason> }` with the status 400,
+   * `'unreachable'`, which aborts the request as a network failure, or `'hang'`, which never answers.
    */
   readonly relay?: RelayMode;
 }
 
 /**
  * The answer of the fake relay. An accepted message gets the index of its request as a hash of two
- * hex digits: `00` for the first request, `01` for the second.
+ * hex digits: `00` for the first request, `01` for the second. `'hang'` never answers the request.
  */
-export type RelayMode = 'accept' | { readonly refuse: string } | 'unreachable';
+export type RelayMode = 'accept' | { readonly refuse: string } | 'unreachable' | 'hang';
 
 export interface FakeBackend {
   /** Each BOC that the relay got. */
@@ -114,6 +114,9 @@ export const installFakeBackend = async (page: Page, script: FakeBackendScript):
   await page.route('**/relay', async (route) => {
     const body: unknown = route.request().postDataJSON();
     relayed.push(typeof body === 'object' && body !== null && 'boc' in body ? String(body.boc) : '');
+    if (relay === 'hang') {
+      return;
+    }
     if (relay === 'unreachable') {
       await route.abort('failed');
 

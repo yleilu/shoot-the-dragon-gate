@@ -192,7 +192,7 @@ export const TESTNET_ERROR_TEXTS: readonly ErrorText[] = [
   {
     code: 'R2',
     name: 'BackendUnreachable',
-    why: 'The console could not reach the relay of the backend.',
+    why: 'The console could not reach the relay of the backend, or the relay gave no answer within 10 s.',
     fix: 'Check that the backend runs and that this browser has a network connection. Then act again.',
   },
   {

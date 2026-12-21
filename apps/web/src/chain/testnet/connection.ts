@@ -196,7 +196,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
 
   timer.every(CHAIN_TIME_STEP_MS, publish);
 
-  const sender = createWalletSender({ wallets: testWallets, clock, relay: createRelay(backendUrl, send), lastConsole: () => state.console });
+  const sender = createWalletSender({ wallets: testWallets, clock, relay: createRelay(backendUrl, send, timer), lastConsole: () => state.console });
 
   // The checks of each action of a player wallet before its send: first the version check (`demo.md`
   // *Version mismatch*, `versioning.md` *Checks of the web client*): the backend of the channels and
@@ -214,17 +214,23 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
       return { ok: false, code: '-1', name: 'VersionMismatch', tableVersion, consoleVersion };
     }
     const { roundId } = tableViewOf(state, table, '');
-    if (shownRound !== undefined && shownRound !== roundId) {
-      return { ok: false, code: 'C6', name: 'StaleScreen', shown: shownRound, round: roundId };
-    }
-    if (shownRound !== undefined && pendingCards.has(table, shownRound)) {
+    if (shownRound !== undefined && (shownRound !== roundId || pendingCards.has(table, shownRound))) {
       return { ok: false, code: 'C6', name: 'StaleScreen', shown: shownRound, round: roundId };
     }
     if (shownRound !== undefined) {
       pendingCards.add(table, shownRound);
     }
 
-    const sent = await sender(player, build);
+    let sent: Awaited<ReturnType<typeof sender>>;
+    try {
+      sent = await sender(player, build);
+    } catch (error) {
+      // The sender throws for an unknown player or for a console with no console message.
+      if (shownRound !== undefined) {
+        pendingCards.remove(table, shownRound);
+      }
+      throw error;
+    }
     if (!sent.ok) {
       if (shownRound !== undefined) {
         pendingCards.remove(table, shownRound);

@@ -16,6 +16,7 @@ const START_MS = START_TIME.getTime();
 const WARNING = 'These keys are test keys. They must never hold real money.';
 const MESSAGE_EXPIRY_SECONDS = 60;
 const EXPIRY_GRACE_SECONDS = 10;
+const RELAY_LIMIT_SECONDS = 10;
 
 /** A console message with table A, and a wallet entry with 10 TON for each hello address. Alice has the seqno 7. */
 const consoleWithSeqno7 = (addresses: readonly string[], openResults: readonly OpenResultMessage[] = []): ConsoleMessage =>
@@ -160,7 +161,7 @@ test('demo#8 a relay refusal shows R1 RelayRefused with the reason, an unreachab
   await pressRow(page, 'Alice', 'Join');
   await expectReaction(page, 'row-result-Alice', {
     code: 'R2 BackendUnreachable',
-    why: 'The console could not reach the relay of the backend.',
+    why: 'The console could not reach the relay of the backend, or the relay gave no answer within 10 s.',
     fix: 'Check that the backend runs and that this browser has a network connection. Then act again.',
   });
   const relayedBefore = backend.relayed.length;
@@ -173,6 +174,28 @@ test('demo#8 a relay refusal shows R1 RelayRefused with the reason, an unreachab
     fix: `Use a backend of version ${consoleVersion}. Or use a console build of version ${backendVersion}.`,
   });
   expect(backend.relayed).toHaveLength(relayedBefore);
+});
+
+test('demo#12 a hung relay blocks no other send: after 10 s the Join of Alice shows R2 BackendUnreachable and the Join of Bob goes to the relay', async ({
+  page,
+}) => {
+  const backend = await openTableA(page, 'hang');
+
+  await pressRow(page, 'Alice', 'Join');
+  await expect.poll(() => backend.relayed.length).toBe(1);
+  await pressRow(page, 'Bob', 'Join');
+  await tick(page, RELAY_LIMIT_SECONDS - 1);
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
+  expect(backend.relayed).toHaveLength(1);
+  backend.setRelay('accept');
+  await tick(page, 1);
+
+  await expectReaction(page, 'row-result-Alice', {
+    code: 'R2 BackendUnreachable',
+    why: 'The console could not reach the relay of the backend, or the relay gave no answer within 10 s.',
+    fix: 'Check that the backend runs and that this browser has a network connection. Then act again.',
+  });
+  await expect.poll(() => backend.relayed.length).toBe(2);
 });
 
 test('demo#8 a refused transaction with the relay hash of a Join ends the pending Join with 1203 JoinBelowBlind', async ({ page }) => {

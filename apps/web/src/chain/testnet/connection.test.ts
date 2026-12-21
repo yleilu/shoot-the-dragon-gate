@@ -97,6 +97,15 @@ describe('testnet chain connection, console channel', () => {
     expect(testnet.chain.snapshot().maintainer.state).toBe('lost contact');
   });
 
+  test('demo#6 with no backend the maintainer state is connecting, and lost contact 10 s after the first connect attempt', async () => {
+    const testnet = await startTestnetChain();
+
+    testnet.time.advance(9_999);
+    expect(testnet.chain.snapshot().maintainer.state).toBe('connecting');
+    testnet.time.advance(1);
+    expect(testnet.chain.snapshot().maintainer.state).toBe('lost contact');
+  });
+
   test('demo#6 lost contact comes exactly 10 s after a console message off the 1 s boundary', async () => {
     const testnet = await startTestnetChain();
     openConsoleChannel(testnet);

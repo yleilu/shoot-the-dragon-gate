@@ -80,7 +80,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     publish();
   };
 
-  // A one-shot timer of the 10 s rule. Each console message and each open of the console channel starts it again.
+  // A one-shot timer of the 10 s rule. Each console message, each connect attempt and each open of the console channel start it again.
   let stopContact: (() => void) | null = null;
   const restartContact = (): void => {
     if (stopContact !== null) {
@@ -129,7 +129,14 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
 
   openConsoleChannel({
     backendUrl,
-    connect,
+    // WIP not final: docs/specs/demo.md Maintainer status, tracked in M4 — the state connecting before the first console message is not a state of the spec
+    // Each connect attempt starts the 10 s again, so a backend that never answers gives lost contact.
+    connect: (url) => {
+      restartContact();
+
+      return connect(url);
+    },
+    // WIP end: docs/specs/demo.md Maintainer status
     timer,
     addresses: state.wallets.map(({ address }) => address),
     onHello: (consoleVersion) => update({ ...state, consoleVersion }),

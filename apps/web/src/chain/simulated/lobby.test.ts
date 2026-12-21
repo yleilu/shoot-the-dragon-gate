@@ -9,7 +9,7 @@ import type { SimulatedChain } from './chain';
 import { openResultOf } from './lobby';
 import { OPEN_BOUNCE_WINDOW_S } from './open-window';
 import { firstFailedTransaction, isTo } from './start';
-import { doublePrices, openSent, startTestChain, walletOf } from './support';
+import { doublePrices, jobsDone, nextBlock, openSent, recordHops, startTestChain, walletOf, watch } from './support';
 
 /** Waits for the next snapshot that the chain publishes. */
 const nextSnapshot = (chain: SimulatedChain): Promise<ChainSnapshot> =>
@@ -146,5 +146,42 @@ describe('open a table through the lobby', () => {
     });
     expect(next.result.ok).toBe(true);
     expect(chain.snapshot()).toMatchObject({ pendingOpen: null, openLog: [next, entry] });
+  });
+
+  test('demo#2 demo#8 an open with blocks', async () => {
+    const blockMs = 400;
+    const test = await startTestChain({ blockMs });
+    const { chain, world } = test;
+    const hops = recordHops(test);
+    const opens = () => chain.messageLog().filter(({ op }) => op === 'OpenTable');
+
+    const seen = watch(chain.openTable('Carol', createParams()));
+    await jobsDone(test.run);
+    let resultBlock = -1;
+    for (let blocks = 0; seen.result === null && blocks < 30; blocks += 1) {
+      await nextBlock(test, blockMs);
+      resultBlock = chain.blockNumber();
+    }
+
+    const [opened] = opens();
+    expect(seen.result).toMatchObject({ queryId: 1n, result: { ok: true } });
+    expect(opened?.lastBlock).toBeGreaterThan(opened?.block ?? 0);
+    expect(resultBlock).toBe((opened?.lastBlock ?? 0) + 1);
+
+    chain.stopOpenReplies();
+    void chain.openTable('Dave', createParams());
+    await jobsDone(test.run);
+    const first = hops.length;
+    for (let blocks = 0; opens().length < 2 && blocks < 30; blocks += 1) {
+      await nextBlock(test, blockMs);
+    }
+    await nextBlock(test, blockMs);
+    await nextBlock(test, blockMs);
+
+    const stopped = hops.slice(first);
+    const deploy = stopped.at(-1)?.transaction.inMessage;
+    expect(deploy?.info.type === 'internal' && deploy.info.src.equals(world.lobby.address)).toBe(true);
+    expect(deploy?.init ?? null).not.toBeNull();
+    expect(stopped.at(-1)?.block).toBe(opens()[1]?.lastBlock ?? -1);
   });
 });

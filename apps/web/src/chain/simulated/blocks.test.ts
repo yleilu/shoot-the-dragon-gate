@@ -1,12 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import type { BlockchainTransaction } from '@ton/sandbox';
 import { UNIT } from '../../game/format';
 import type { SerialRunner } from '../serial';
 import type { PlayerResult } from '../types';
 import { createBlocks } from './blocks';
 import type { SimulatedChain } from './chain';
 import type { SimulatedWorld } from './start';
-import { expectOk, startTestChain, testTableOf, walletOf } from './support';
+import { expectOk, jobsDone, nextBlock as nextTestBlock, recordHops, startTestChain, testTableOf, walletOf, watch } from './support';
 import type { FakeClock, FakeTimer } from './support';
 
 const BLOCK_MS = 400;
@@ -26,12 +25,6 @@ interface BlockTest {
   readonly times: Map<number, number>;
 }
 
-/** One transaction of a trace and the block in which it ran. */
-interface Hop {
-  readonly transaction: BlockchainTransaction;
-  readonly block: number;
-}
-
 /**
  * Starts a chain with a block interval of 400 ms. Bob and Alice deposit and join the test table
  * through the blocks, so Bob is on turn.
@@ -42,57 +35,17 @@ const startSeated = async (): Promise<BlockTest> => {
   const test: BlockTest = { ...started, address, times: new Map() };
   expectOk('Bob deposit', await settle(test, test.chain.deposit('Bob', address, 50n * UNIT)));
   expectOk('Alice deposit', await settle(test, test.chain.deposit('Alice', address, 50n * UNIT)));
-  expectOk('SetNextCards', await test.chain.testControls.setNextCards(address, [2, 8, 1, 9, 3, 10]));
+  expectOk('SetNextCards', await settle(test, test.chain.testControls.setNextCards(address, [2, 8, 1, 9, 3, 10])));
   expectOk('Bob join', await settle(test, test.chain.join('Bob', address)));
   expectOk('Alice join', await settle(test, test.chain.join('Alice', address)));
 
   return test;
 };
 
-/** Waits until each serial job that is queued now ends. */
-const jobsDone = (run: SerialRunner): Promise<void> => run(async () => undefined);
-
-/** Moves the fake clock one block interval, fires the timer and waits for the block job. */
-const nextBlock = async ({ chain, clock, timer, run, times }: BlockTest): Promise<void> => {
-  clock.advance(BLOCK_MS);
-  timer.fire();
-  await jobsDone(run);
-  times.set(chain.blockNumber(), secondsOf(clock.now()));
-};
-
-/** Records each transaction that a block steps, with the number of that block. */
-const recordHops = ({ world, chain }: BlockTest): Hop[] => {
-  const hops: Hop[] = [];
-  const { blockchain } = world;
-  const open = blockchain.sendMessageIter.bind(blockchain);
-  blockchain.sendMessageIter = async (message, params) => {
-    const steps = await open(message, params);
-    const iterator = {
-      next: async () => {
-        const step = await steps.next();
-        if (step.done !== true) {
-          hops.push({ transaction: step.value, block: chain.blockNumber() });
-        }
-
-        return step;
-      },
-      [Symbol.asyncIterator]: () => iterator,
-    };
-
-    return iterator;
-  };
-
-  return hops;
-};
-
-/** Keeps the result of `action` when it comes. */
-const watch = (action: Promise<PlayerResult>): { result: PlayerResult | null } => {
-  const seen: { result: PlayerResult | null } = { result: null };
-  void action.then((value) => {
-    seen.result = value;
-  });
-
-  return seen;
+/** Moves the fake clock one block interval, fires the timer, waits for the block job and records its chain time. */
+const nextBlock = async (test: BlockTest): Promise<void> => {
+  await nextTestBlock(test, BLOCK_MS);
+  test.times.set(test.chain.blockNumber(), secondsOf(test.clock.now()));
 };
 
 /** Runs blocks until `action` gives its result. Gives the result. */

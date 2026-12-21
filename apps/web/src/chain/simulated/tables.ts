@@ -4,25 +4,27 @@ import type { TestGameTable } from '@stdg/contracts-ts';
 import { errorName } from '@stdg/contracts-ts';
 import type { ActionResult, TableView } from '../types';
 import { createBlocks } from './blocks';
-import type { BlockStep, Blocks, Sent } from './blocks';
+import type { BlockStep, Blocks, Sent, StopAfter } from './blocks';
 import type { LoggedMessage } from './chain';
 import { decodeEvents } from './events';
 import { firstFailedTransaction } from './start';
 import type { SimulatedWorld } from './start';
-import { foldEachGroup, foldEvents, openTableView, readTableView } from './table-view';
+import { foldEventGroups, foldEvents, openTableView, readTableView } from './table-view';
 import type { PlayerNames, TableIdentity } from './table-view';
 
 interface TableEntry {
   readonly contract: SandboxContract<TestGameTable>;
   /** The view with the events of each transaction that ran, also of a send whose result did not come yet. */
   view: TableView;
+  /** The view of the snapshot: the view at the end of the last check in which no trace of the table ran. */
+  shown: TableView;
 }
 
-/** A send on the list of a block, with the `seq` of each history entry that waits for the last block of its trace. */
+/** A send on the list of a block. Its trace runs from its first stepped block to its last block. */
 interface Waiting {
   readonly table: string | null;
-  readonly held: Set<number>;
   stepped: boolean;
+  ended: boolean;
 }
 
 /** One message that the chain connection sends. */
@@ -33,6 +35,8 @@ export interface LoggedSend {
   readonly cards?: readonly number[];
   readonly roundId?: bigint;
   readonly send: () => Promise<SendMessageResult>;
+  /** The stop of an open whose replies stop (misuse case 42): the trace ends after this transaction. */
+  readonly stopAfter?: StopAfter;
 }
 
 /** One message that the chain connection sends to a table or for a table. */
@@ -54,29 +58,23 @@ export interface TableRegistry {
   /** The view of the table with each history entry, also an entry that waits for the last block of its trace. */
   readonly view: (table: string) => TableView;
   readonly contract: (table: string) => SandboxContract<TestGameTable>;
-  /** The view of each table. A history entry shows from the block of the last transaction of its send (`demo.md` *Blocks*). */
-  readonly views: () => readonly TableView[];
   /**
-   * Folds the table events of the transactions of one block, in the order in which they ran. Each
-   * new history entry waits until the block of the last transaction of its send. Then the snapshot
-   * that the block reads at its end holds it, and the page shows it at the finality block.
+   * The view of each table, as `refresh` last kept it. While a trace of a table runs, the view keeps
+   * the state from before the trace. The check of the last block of the trace keeps the new state, so
+   * the page shows it at the finality block, with the result (`demo.md` *Blocks*).
    */
+  readonly views: () => readonly TableView[];
+  /** Folds the table events of the transactions of one block, in the order in which they ran. */
   readonly foldBlock: (steps: readonly BlockStep[]) => void;
   /**
    * Puts one message on the list of the next block (`demo.md` *Blocks*). When `settled` resolves, the
-   * registry logs the message, shows the history entries of its trace, and `settled` gives the
+   * registry logs the message, and `settled` gives the
    * `ActionResult`. With a block interval of 0, it folds the events of the table of a `TableSend` then.
    */
   readonly enqueue: (message: TableSend | LoggedSend) => Promise<{ readonly settled: Promise<ActionResult> }>;
-  // WIP not final: docs/specs/demo.md Blocks, tracked in P3 — the maintainer, the next cards and the open send at once, also with blocks
-  /** Sends one message at once, logs it, folds the events of the table and gives an `ActionResult`. */
-  readonly send: (message: TableSend) => Promise<ActionResult>;
-  /** Sends one message at once that no table event follows, logs it and gives an `ActionResult`. */
-  readonly sendOther: (message: LoggedSend) => Promise<ActionResult>;
-  /** Sends one message at once and logs it. Gives the transactions and the `ActionResult`. */
-  readonly sendLogged: (message: LoggedSend) => Promise<LoggedResult>;
-  // WIP end: docs/specs/demo.md Blocks
-  /** Reads the getter parts of each table view. */
+  /** `enqueue` of a message that no table event follows. `settled` also gives the transactions of the trace. */
+  readonly enqueueLogged: (message: LoggedSend) => Promise<{ readonly settled: Promise<LoggedResult> }>;
+  /** Reads the getter parts of each table view. Keeps the view of each table in which no trace runs for `views`. */
   readonly refresh: () => Promise<void>;
   /**
    * Records the result of a `SetNextCards`. When the table accepts it, the queue copy becomes
@@ -129,36 +127,25 @@ export const createTableRegistry = (world: SimulatedWorld, blocks: Blocks = crea
     entry.view = foldEvents(entry.view, decodeEvents(result.transactions, entry.contract.address), names);
   };
 
-  // WIP not final: docs/specs/demo.md Blocks, tracked in P3 — the maintainer, the next cards and the open send at once, also with blocks
-  const sendLogged = async (message: LoggedSend): Promise<LoggedResult> =>
-    record(message, await message.send(), blocks.current(), blocks.current());
-  // WIP end: docs/specs/demo.md Blocks
-
-  const settledOf = async (message: TableSend | LoggedSend, sent: Sent): Promise<ActionResult> => {
-    const own: Waiting = { table: 'table' in message ? message.table : null, held: new Set(), stepped: false };
+  const settledOf = async (message: TableSend | LoggedSend, sent: Sent): Promise<LoggedResult> => {
+    const own: Waiting = { table: 'table' in message ? message.table : null, stepped: false, ended: false };
     waiting.set(sent, own);
     try {
       const [result, block, lastBlock] = await Promise.all([sent.settled, sent.firstBlock, sent.lastBlock]);
-      const { outcome } = record(message, result, block, lastBlock);
+      const logged = record(message, result, block, lastBlock);
       if (own.table !== null && !own.stepped) {
         fold(entryOf(own.table), result);
       }
 
-      return outcome;
+      return logged;
     } finally {
       waiting.delete(sent);
     }
   };
 
-  // The `seq` of each history entry of `table` that waits for the last block of its trace.
-  const heldOf = (table: string): ReadonlySet<number> =>
-    new Set([...waiting.values()].filter((own) => own.table === table).flatMap(({ held }) => [...held]));
-
-  const shown = (address: string, view: TableView): TableView => {
-    const held = heldOf(address);
-
-    return held.size === 0 ? view : { ...view, history: view.history.filter(({ seq }) => !held.has(seq)) };
-  };
+  // True while a trace of `table` runs: from its first block up to and with its last block.
+  const tracing = (table: string): boolean =>
+    [...waiting.values()].some((own) => own.table === table && own.stepped && !own.ended);
 
   const foldBlock = (steps: readonly BlockStep[]): void => {
     const owned = steps.flatMap(({ sent, transactions, last }) => {
@@ -169,50 +156,43 @@ export const createTableRegistry = (world: SimulatedWorld, blocks: Blocks = crea
     new Set(owned.map(({ table }) => table)).forEach((table) => {
       const entry = entryOf(table);
       const ofTable = owned.filter((step) => step.table === table);
-      const folded = foldEachGroup(
+      entry.view = foldEventGroups(
         entry.view,
         ofTable.map(({ transactions }) => decodeEvents(transactions, entry.contract.address)),
         names,
       );
-      folded.forEach((view, index) => {
-        const before = index === 0 ? entry.view : folded[index - 1];
-        const seen = new Set((before?.history ?? []).map(({ seq }) => seq));
-        view.history.filter(({ seq }) => !seen.has(seq)).forEach(({ seq }) => ofTable[index]?.own.held.add(seq));
-      });
-      entry.view = folded.at(-1) ?? entry.view;
       ofTable.forEach(({ own }) => {
         own.stepped = true;
       });
     });
-    // The snapshot that this block reads at its end holds the history of each trace that ends in this block.
-    owned.filter(({ last }) => last).forEach(({ own }) => own.held.clear());
+    owned.filter(({ last }) => last).forEach(({ own }) => {
+      own.ended = true;
+    });
   };
 
   return {
     add: async (contract, identity) => {
-      entries.set(contract.address.toRawString(), { contract, view: await openTableView(contract, identity, names) });
+      const view = await openTableView(contract, identity, names);
+      entries.set(contract.address.toRawString(), { contract, view, shown: view });
     },
     has: (table) => entries.has(table),
     view: (table) => entryOf(table).view,
     contract: (table) => entryOf(table).contract,
-    views: () => [...entries.entries()].map(([address, { view }]) => shown(address, view)),
+    views: () => [...entries.values()].map(({ shown }) => shown),
     foldBlock,
-    enqueue: async (message) => ({ settled: settledOf(message, await blocks.enqueue(message.send)) }),
-    // WIP not final: docs/specs/demo.md Blocks, tracked in P3 — the maintainer, the next cards and the open send at once, also with blocks
-    send: async ({ table, ...message }) => {
-      const entry = entryOf(table);
-      const { result, outcome } = await sendLogged(message);
-      fold(entry, result);
+    enqueue: async (message) => {
+      const settled = settledOf(message, await blocks.enqueue(message.send, message.stopAfter));
 
-      return outcome;
+      return { settled: settled.then(({ outcome }) => outcome) };
     },
-    sendOther: async (message) => (await sendLogged(message)).outcome,
-    sendLogged,
-    // WIP end: docs/specs/demo.md Blocks
+    enqueueLogged: async (message) => ({ settled: settledOf(message, await blocks.enqueue(message.send, message.stopAfter)) }),
     refresh: async () => {
       await Promise.all(
-        [...entries.values()].map(async (entry) => {
+        [...entries.entries()].map(async ([address, entry]) => {
           entry.view = await readTableView(entry.contract, entry.view, names);
+          if (!tracing(address)) {
+            entry.shown = entry.view;
+          }
         }),
       );
     },

@@ -19,7 +19,7 @@ const MINT = 'MintNewJettons';
  * `operator` on the list of the next block. It waits for the result outside the job and logs the
  * message (`demo.md` *Blocks*). The maintainer faucet only adds TON to the maintainer wallet.
  *
- * @param context - The world, the table registry, the serial runner and the publish step.
+ * @param context - The world, the table registry, the serial runner and the step after a send.
  */
 export const createFaucets = (context: ActionContext): Faucets => {
   const { world, tables, run, afterSend } = context;

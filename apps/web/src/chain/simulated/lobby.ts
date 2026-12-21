@@ -1,7 +1,5 @@
-import { external, internal } from '@ton/core';
-import type { Address, Cell, Message, Transaction } from '@ton/core';
-import type { BlockchainTransaction, SendMessageResult } from '@ton/sandbox';
-import { errorName, GameLobby, gameLobby, minTon, TestGameTable } from '@stdg/contracts-ts';
+import type { Address, Message, Transaction } from '@ton/core';
+import { errorName, gameLobby, minTon, TestGameTable } from '@stdg/contracts-ts';
 import type { ActionResult, ConsoleRefusal, OpenLogEntry, OpenTableResult, PendingOpen, TableParamsInput } from '../types';
 import { tableParamsOf } from '../open-params';
 import { OPEN_BOUNCE_WINDOW_S } from './open-window';
@@ -17,18 +15,26 @@ export interface LobbyContext {
 }
 
 /**
- * A sent open. `settled` gives its log entry when its result is known: at once, or at its expiry time
- * with `C8 OpenNoReply`. It also gives the console refusal of an open that was not sent. The object
- * holds the promise, so that the serial job of the send does not wait for the expiry time.
+ * A sent open. `settled` gives its log entry when its result is known: at the finality block of its
+ * trace, or at its expiry time with `C8 OpenNoReply`. It also gives the console refusal of an open
+ * that was not sent. `traced` resolves at the finality block of the trace. The object holds the
+ * promises, so that the serial job of the send waits for no block and no expiry time.
  */
 export interface SentOpen {
   readonly settled: Promise<OpenLogEntry | ConsoleRefusal>;
+  readonly traced: Promise<unknown>;
 }
 
 /** The open of a table through GameLobby and the open log. */
 export interface Lobby {
-  /** Sends one open. The caller runs it on the serial runner and publishes after it. */
+  /** Puts one open on the list of the next block. The caller runs it on the serial runner. */
   readonly openTable: (opener: string, params: TableParamsInput) => Promise<SentOpen>;
+  /**
+   * Adds each new lobby table to the table registry. It reads the lobby table list while an open
+   * waits for its result, and one time after that result. The caller runs it in each serial job
+   * that reads the chain.
+   */
+  readonly addNewTables: () => Promise<void>;
   /** Each open with a result, newest first. */
   readonly openLog: () => readonly OpenLogEntry[];
   /** The last open while it waits for its result, or `null`. */
@@ -148,9 +154,10 @@ const lobbyTimeOf = (transactions: readonly Transaction[], lobby: Address): numb
  * Creates the open of a table (`demo.md` *Open a table form*, `contracts/lobby.md` *Open a table*).
  * An open sends `OpenTable` from the opener with the open minimum at the fee prices of the chain.
  * The query ids count from 1. When the wallet of the opener cannot pay for the open, the open gives
- * `C5 WalletTonLow` and sends nothing. After each send, the lobby table list is read again, and each
- * new lobby table goes to the table registry after the test table, in table index order. An open
- * whose send holds no result waits until its expiry time, then gets `C8 OpenNoReply`.
+ * `C5 WalletTonLow` and sends nothing. During the trace of an open, the lobby table list is read in
+ * each check, and each new lobby table goes to the table registry after the test table, in table
+ * index order. An open whose trace holds no result waits until its expiry time, then gets
+ * `C8 OpenNoReply`.
  *
  * @param context - The world and the table registry.
  */
@@ -161,6 +168,9 @@ export const createLobby = (context: LobbyContext): Lobby => {
   let waiting: Waiting[] = [];
   let lastQueryId = 0n;
   let repliesStopped = false;
+  // The opens whose trace has no result yet, and a read of the table list that is still due after a result.
+  let opening = 0;
+  let readDue = false;
 
   const walletOf = (player: string): SimulatedWallet => {
     const found = world.players.find(({ name }) => name === player);
@@ -173,6 +183,10 @@ export const createLobby = (context: LobbyContext): Lobby => {
 
   // The table list of contracts/lobby.md, Table list. A table that the registry does not hold yet goes to it.
   const addNewTables = async (): Promise<void> => {
+    if (opening === 0 && !readDue) {
+      return;
+    }
+    readDue = false;
     const listed = await readLobbyTables(world);
     await listed.reduce(async (previous, { index, address }) => {
       await previous;
@@ -186,52 +200,45 @@ export const createLobby = (context: LobbyContext): Lobby => {
     }, Promise.resolve());
   };
 
-  // The transactions of an open whose replies stop: each message after the deploy transaction of the table drops.
-  const sendUntilDeploy = async (wallet: SimulatedWallet, openTon: bigint, body: Cell): Promise<SendMessageResult> => {
-    const transfer = wallet.createTransfer({ messages: [internal({ to: lobby.address, value: openTon, body })] });
-    // A queue of its own: the messages that the stop drops never reach the queue of a later send.
-    const steps = await blockchain.sendMessageIter(external({ to: wallet.address, body: transfer }), { allowParallel: true });
-    const transactions: BlockchainTransaction[] = [];
-    for await (const transaction of steps) {
-      transactions.push(transaction);
-      if (isDeployFrom(transaction, lobby.address)) {
-        break;
-      }
-    }
-
-    return {
-      transactions,
-      events: transactions.flatMap(({ events }) => events),
-      externals: transactions.flatMap(({ externals }) => externals),
-    };
-  };
-
-  const open = async (opener: string, params: TableParamsInput, queryId: bigint, openTon: bigint): Promise<SendResult> => {
+  const open = async (opener: string, params: TableParamsInput, queryId: bigint, openTon: bigint): Promise<{ readonly traced: Promise<SendResult> }> => {
     const wallet = walletOf(opener);
     const openTable = { queryId, params: tableParamsOf(params) };
     const stopped = repliesStopped;
     repliesStopped = false;
-    // WIP not final: docs/specs/demo.md Blocks, tracked in P3 — the open sends at once inside its serial job, also with blocks
-    const { result, outcome } = await tables.sendLogged({
+    // The stop of misuse case 42: the trace ends after the deploy transaction of the table.
+    const stopAfter = stopped ? (transaction: Transaction) => isDeployFrom(transaction, lobby.address) : undefined;
+    opening += 1;
+    const { settled } = await tables.enqueueLogged({
       from: opener,
       to: lobby.address,
       op: 'OpenTable',
-      send: () =>
-        stopped
-          ? sendUntilDeploy(wallet, openTon, GameLobby.createCellOfOpenTable(openTable))
-          : lobby.sendOpenTable(wallet.getSender(), openTon, openTable),
+      send: () => lobby.sendOpenTable(wallet.getSender(), openTon, openTable),
+      ...(stopAfter === undefined ? {} : { stopAfter }),
     });
-    // WIP end: docs/specs/demo.md Blocks
-    await addNewTables();
-    const found = openResultOf(result.transactions, outcome, { lobby: lobby.address, opener: wallet.address, queryId });
-    if (found !== null) {
-      return { result: found };
-    }
-    if (!outcome.ok) {
-      return { result: outcome };
-    }
+    const ended = (): void => {
+      opening -= 1;
+      readDue = true;
+    };
+    const traced = settled.then(
+      ({ result, outcome }): SendResult => {
+        ended();
+        const found = openResultOf(result.transactions, outcome, { lobby: lobby.address, opener: wallet.address, queryId });
+        if (found !== null) {
+          return { result: found };
+        }
+        if (!outcome.ok) {
+          return { result: outcome };
+        }
 
-    return { openedAt: lobbyTimeOf(result.transactions, lobby.address) };
+        return { openedAt: lobbyTimeOf(result.transactions, lobby.address) };
+      },
+      (error: unknown) => {
+        ended();
+        throw error;
+      },
+    );
+
+    return { traced };
   };
 
   const record = (sent: Waiting['sent'], result: OpenTableResult): OpenLogEntry => {
@@ -247,22 +254,26 @@ export const createLobby = (context: LobbyContext): Lobby => {
       const openTon = minTon('OpenTable', world.feePrices());
       const tonLow = await walletTonRefusal(world, walletOf(opener).address, openTon);
       if (tonLow !== null) {
-        return { settled: Promise.resolve(tonLow) };
+        return { settled: Promise.resolve(tonLow), traced: Promise.resolve() };
       }
       lastQueryId += 1n;
       const queryId = lastQueryId;
       const sent = { queryId, opener, params };
-      const sendResult = await open(opener, params, queryId, openTon);
-      if ('result' in sendResult) {
-        return { settled: Promise.resolve(record(sent, sendResult.result)) };
-      }
-      const { openedAt } = sendResult;
-      const settled = new Promise<OpenLogEntry>((resolve) => {
-        waiting.push({ sent, openedAt, expiresAt: openedAt + OPEN_BOUNCE_WINDOW_S, resolve });
+      const { traced } = await open(opener, params, queryId, openTon);
+      const settled = traced.then((sendResult) => {
+        if ('result' in sendResult) {
+          return record(sent, sendResult.result);
+        }
+        const { openedAt } = sendResult;
+
+        return new Promise<OpenLogEntry>((resolve) => {
+          waiting.push({ sent, openedAt, expiresAt: openedAt + OPEN_BOUNCE_WINDOW_S, resolve });
+        });
       });
 
-      return { settled };
+      return { settled, traced };
     },
+    addNewTables,
     openLog: () => [...log],
     pendingOpen: () => {
       const last = waiting.find(({ sent }) => sent.queryId === lastQueryId);

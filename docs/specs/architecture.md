@@ -58,7 +58,7 @@ This spec sets how the system splits the work between the contracts, the backend
 - **Console message:** a message that the console object sends to each browser through the console channel (see *Console object*).
 - **Failed Timeout:** a Timeout that reached the table, whose transaction in the table failed with an exit code. It changed nothing (principle 6).
 - **Refused transaction:** a transaction of a table that failed with an exit code, whose incoming message came from a player. It changed nothing (principle 6).
-- **Recent events:** the latest events of a table that its table object folded (see *State message*).
+- **Recent events:** the last 50 events of a table that its table object folded (see *State message*).
 
 ### Components
 
@@ -335,8 +335,8 @@ Each state message holds these values:
 - The version of the table: MAJOR, MINOR and PATCH of `get_version()`. The table object reads it at its first start. The version is null while the table is not ready. An out-of-date table keeps its version, and its config is null.
 - The block time of the last read.
 - The fee prices of the basechain: config parameters 21 and 25 of the chain. The console computes the minimum TON of each message from them (`contracts/table.md`, *Gas and fees*). The table object reads them at most one time each 60 s, and keeps the last values.
-- The recent events of the table, in the order of their `lt`. The console reads the round history of the table page from them in testnet mode (`demo.md`, *Round area*, intent 7).
-- The refused transactions of the table. Each one holds its sender, its exit code and the hash of its message. For a message that the relay sent, the hash is the hash that the relay returned. The table object finds the transaction of the table in the trace of that message (*Chain reads*, time 2). The console matches a refused transaction to the action that sent it by this hash (`demo.md`, *Reactions*).
+- The recent events of the table: the last 50 events, in the order of their `lt`. An older event drops from the list. Each event holds the hash of the message of its transaction. For a message that the relay sent, the hash is the hash that the relay returned (*Chain reads*, time 2). The console reads the round history of the table page from the events in testnet mode (`demo.md`, *Round area*, intent 7). It also matches an event to the action that sent it by this hash (`demo.md`, *Reactions*).
+- The refused transactions of the table: the last 10, in the order of their `lt`. An older refused transaction drops from the list. Each one holds its sender, its exit code and the hash of its message. For a message that the relay sent, the hash is the hash that the relay returned. The table object finds the transaction of the table in the trace of that message (*Chain reads*, time 2). The console matches a refused transaction to the action that sent it by this hash (`demo.md`, *Reactions*).
 - The maintainer field.
 
 The maintainer field holds only the values of this table:
@@ -501,6 +501,8 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test starts a table object for a ready table. Each state message holds the config of `get_config()` and the version of `get_version()`. The fake TON HTTP API gets one `get_config()` request from that table object. For an out-of-date table, the state message holds the version and a null config. (intent 4)
 - [ ] A backend test connects a table WebSocket to a table whose `get_version()` gives 0.0.0. The browser gets the hello message and one state message with a null version and a null config, and the WebSocket closes with code 4000. When the read of `get_version()` fails, the WebSocket closes with code 4001. (intent 4)
 - [ ] A backend test folds a table transaction with the events of a round. The next state message holds these events in the order of their `lt`. (intent 4, `demo.md` intent 7)
+- [ ] A backend test folds 51 events and 11 refused transactions of one table. The next state message holds the last 50 events and the last 10 refused transactions. (intent 4)
+- [ ] A backend test relays a Join that the table accepts. Each event of the transaction of the Join in the next state message holds the hash that the relay returned. (intent 4, `demo.md` intent 8)
 - [ ] A backend test relays a Join that the table refuses with exit code 1203. The next state message holds a refused transaction with the sender of the Join, the exit code 1203 and the hash that the relay returned. (intent 4, `demo.md` intent 8)
 - [ ] A backend test sends a Timeout. The fake TON HTTP API advances the seqno of the maintainer wallet, and the trace of the message holds no transaction of the table. The last Timeout of the state message stays sent. When the trace holds the successful transaction of the table, the last Timeout becomes confirmed. (intent 2)
 - [ ] A backend test sets the address of GameLobby and the address of the jetton master in the environment of the backend. Each console message holds both addresses in the raw form. (intent 4)

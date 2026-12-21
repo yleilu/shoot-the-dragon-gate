@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import type { PlayerView, ReadyTableView, SeatView, TableView } from '@/chain/types';
+import { PendingMark } from '@/components/PendingMark';
 import { PlayerName } from '@/components/PlayerName';
 import { StaleValue } from '@/components/StaleValue';
 import { formatDgs, formatDgsOrDash, playerLabel } from '@/game/format';
+import { pendingHint, ringPending, shownBalance, shownSeats, shownTurn } from '@/game/prediction';
 import { cn } from '@/lib/utils';
 
 // The pill of the mockup: a 264 × 150 box, a straight part of 2 × 66 px and a radius of 46 px.
@@ -54,7 +56,7 @@ interface SeatDetailProps {
 
 const SeatDetail = ({ seat, place, table, player, names, below, tableStale, consoleStale }: SeatDetailProps): React.JSX.Element => {
   // The player balance comes from the state of the table, also for a player whose key is not in this browser (demo.md **Unknown player**).
-  const balance = table.balances.get(player === undefined ? seat.player : player.address) ?? 0n;
+  const balance = shownBalance(table, player === undefined ? seat.player : player.address);
 
   return (
     <div
@@ -69,7 +71,7 @@ const SeatDetail = ({ seat, place, table, player, names, below, tableStale, cons
         <PlayerName player={seat.player} names={names} />
       </b>{' '}
       <span className="text-muted-foreground">
-        · {place} of {table.seats.length} in seat order
+        · {place} of {shownSeats(table).length} in seat order
       </span>
       <br />
       <span className="font-mono">
@@ -109,7 +111,10 @@ interface SeatRingProps {
  */
 export const SeatRing = ({ table, players, names, tableStale, consoleStale }: SeatRingProps): React.JSX.Element => {
   const [shown, setShown] = useState<string | null>(null);
-  const { seats, turn, config } = table;
+  const { config } = table;
+  const seats = shownSeats(table);
+  const turnNow = shownTurn(table);
+  const turnPlayer = turnNow === null ? null : turnNow.kind === 'confirmed' ? turnNow.turn.player : turnNow.player;
 
   return (
     <div className="relative flex-[0_0_264px] self-center" style={{ height: HEIGHT }}>
@@ -129,11 +134,16 @@ export const SeatRing = ({ table, players, names, tableStale, consoleStale }: Se
           {seats.length} / {config.maxSeats}
         </span>
         <span className="text-[10px] text-muted-foreground">seated · min {config.minPlayers}</span>
+        {ringPending(table) ? (
+          <span className="pointer-events-auto">
+            <PendingMark hint={pendingHint(table)} stale={tableStale} testId="pending-ring" />
+          </span>
+        ) : null}
       </div>
       <div data-testid="seat-ring" aria-label="Seats in seat order" className="absolute inset-0">
         {seats.map((seat, index) => {
           const [x, y] = pointAt((PERIMETER * index) / seats.length);
-          const onTurn = turn !== null && turn.player === seat.player;
+          const onTurn = turnPlayer === seat.player;
           const below = y < CENTER_Y;
           const place = seats.indexOf(seat) + 1;
 

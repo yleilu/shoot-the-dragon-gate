@@ -11,9 +11,10 @@ import { TestControls } from '@/components/TestControls';
 import { Spinner } from '@/components/ui/spinner';
 import { lagLine, pendingNotice, waitLabel } from '@/game/card-wait';
 import { isOffline } from '@/game/channel';
-import { turnCountdown } from '@/game/countdown';
+import { estimatedCountdown, turnCountdown } from '@/game/countdown';
 import { ERROR_TEXTS, FALLBACK_TEXT, fillSlots, refusedReaction } from '@/game/error-texts';
-import { shortAddress } from '@/game/format';
+import { playerNames, shortAddress } from '@/game/format';
+import { pendingHint, pendingPlayers, shownSeats, shownTurn } from '@/game/prediction';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { TableActionInput } from '@/game/reactions';
 import { ackAtom, actionReactionsAtom, cardKey, chainAtom, pendingKey, pressAtom, pressResultAtom, snapshotAtom, trackPendingAtom } from '@/state/atoms';
@@ -27,7 +28,7 @@ interface SeatedPlayer {
 }
 
 const seatedPlayers = (table: TableView, players: readonly PlayerView[]): readonly SeatedPlayer[] =>
-  table.seats.map((seat): SeatedPlayer => {
+  shownSeats(table).map((seat): SeatedPlayer => {
     const player = players.find(({ name }) => name === seat.player);
 
     // The table view names a seated player with no wallet here by its raw address (demo.md **Unknown player**).
@@ -106,9 +107,14 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   // The one countdown of this render: the row, the Next step line and the turn screen read it (demo.md **Turn countdown**).
   const tableStale = isOffline(tableChannel);
   const consoleStale = isOffline(snapshot.consoleChannel);
-  const countdown = turnCountdown(table.turn, snapshot.chainTime, tableStale);
+  // The shown turn: the confirmed turn, or the predicted turn with its estimated deadline (demo.md *Predictions*, **Shown copy**).
+  const shown = shownTurn(table);
+  const countdown =
+    shown === null ? null : shown.kind === 'confirmed' ? turnCountdown(shown.turn, snapshot.chainTime, tableStale) : estimatedCountdown(shown.deadline, snapshot.chainTime, tableStale);
+  const pending = pendingPlayers(table, playerNames(snapshot.players));
+  const hintOfPending = pendingHint(table);
   const seated = seatedPlayers(table, snapshot.players);
-  const bench = snapshot.players.filter(({ name }) => !table.seats.some((seat) => seat.player === name));
+  const bench = snapshot.players.filter(({ name }) => !shownSeats(table).some((seat) => seat.player === name));
   const rowKey = (player: string): string => pendingKey('row', address, player);
   const record = ({ input, reaction }: RowReaction): void => {
     press(rowKey(input.player), input, reaction);
@@ -174,6 +180,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       consoleStale={consoleStale}
       shownCardKey={shownCardKey}
       unknown={unknown}
+      pendingHint={pending.has(player.name) ? hintOfPending : null}
     />
   );
 
@@ -187,7 +194,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
           Seated players{' '}
           {ready === null ? null : (
             <span className="text-[13px] font-normal text-muted-foreground">
-              {ready.seats.length} of {ready.config.maxSeats} seats · min {ready.config.minPlayers}
+              {shownSeats(ready).length} of {ready.config.maxSeats} seats · min {ready.config.minPlayers}
             </span>
           )}
         </h2>

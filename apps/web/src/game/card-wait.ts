@@ -1,4 +1,4 @@
-import type { HistoryEntry, MaintainerStatus, RemovalEntry, RoundEntry, TurnView } from '../chain/types';
+import type { HistoryEntry, MaintainerStatus, Mode, RemovalEntry, RoundEntry, TurnView } from '../chain/types';
 
 /** The state of the Timeout overlay of the on-turn card (demo.md *On-turn card*, **Timeout overlay**). */
 export type OverlayState = 'none' | 'waiting' | 'stuck' | 'timedOut';
@@ -44,25 +44,15 @@ export const pendingNotice = (history: readonly HistoryEntry[], acked: number): 
   waitingScreens(history, acked)[0] ?? null;
 
 /**
- * The next player on turn that a waiting screen names: the player of the screen that the click shows
- * next. That is the player of the next waiting screen when one waits after `notice`, else the player
- * on turn on the chain.
- *
- * @param history - The round history of the table, newest first.
- * @param notice - The waiting screen that the card shows.
- * @param turn - The turn on the chain, or `null`.
- * @returns The player name, or `null` when no screen waits and no turn runs.
- */
-export const overlayNextPlayer = (history: readonly HistoryEntry[], notice: WaitingScreen, turn: TurnView | null): string | null =>
-  pendingNotice(history, notice.seq)?.player ?? turn?.player ?? null;
-
-/**
- * The state of the Timeout overlay. A Timeout notice gives `timedOut`. An expired turn gives
- * `stuck` when the maintainer cannot pay for the Timeout, else `waiting`.
+ * The state of the Timeout overlay (demo.md *On-turn card*, **Timeout overlay**). A Timeout notice
+ * gives `timedOut`. Each other notice gives `none`: a waiting screen never gets the overlay of a
+ * different turn. On the turn screen, an expired turn gives `stuck` when the maintainer sends no
+ * Timeout (state too low, or the state Timeout failing of the table), else `waiting`.
  *
  * @param turn - The turn on the chain, or `null`.
  * @param chainTime - The chain time in Unix seconds.
  * @param maintainer - The maintainer status.
+ * @param timeoutFailing - The state Timeout failing of the table, or `null`.
  * @param notice - The notice of `pendingNotice`.
  * @returns The overlay state.
  */
@@ -70,16 +60,17 @@ export const overlayState = (
   turn: TurnView | null,
   chainTime: number,
   maintainer: MaintainerStatus,
+  timeoutFailing: { readonly exitCode: number } | null,
   notice: WaitingScreen | null,
 ): OverlayState => {
-  if (notice !== null && notice.kind === 'round' && notice.outcome === 'timeout') {
-    return 'timedOut';
+  if (notice !== null) {
+    return notice.kind === 'round' && notice.outcome === 'timeout' ? 'timedOut' : 'none';
   }
   if (turn === null || chainTime < turn.deadline) {
     return 'none';
   }
 
-  return maintainer.state === 'too low' ? 'stuck' : 'waiting';
+  return maintainer.state === 'too low' || timeoutFailing !== null ? 'stuck' : 'waiting';
 };
 
 /** The label of the button that acknowledges a notice, or `null` with no notice. */
@@ -116,3 +107,30 @@ export const lagLine = (history: readonly HistoryEntry[], acked: number, roundId
 /** The text of the lag line: "Chain is at round <N>, <K> screens left". */
 export const lagText = ({ roundId, left }: LagLine): string =>
   `Chain is at round ${roundId}, ${left} ${left === 1 ? 'screen' : 'screens'} left`;
+
+/**
+ * The Timeout sentence of the Next step line (demo.md *Round area*, rule 2).
+ *
+ * @param mode - The mode of the console.
+ * @param maintainer - The maintainer status.
+ * @param timeoutFailing - The state Timeout failing of the table, or `null`.
+ */
+export const timeoutSentence = (
+  mode: Mode,
+  maintainer: MaintainerStatus,
+  timeoutFailing: { readonly exitCode: number } | null,
+): string => {
+  if (maintainer.state === 'too low') {
+    return mode === 'simulated'
+      ? 'The maintainer TON is too low. Press "Faucet +10 TON" in the status bar.'
+      : 'The maintainer TON is too low, so no Timeout comes. The backend operator must fund the maintainer wallet.';
+  }
+  if (mode === 'testnet' && timeoutFailing !== null) {
+    return `The Timeouts of this round fail with exit code ${timeoutFailing.exitCode}. Report it as a defect, with the code.`;
+  }
+
+  return 'Wait for the Timeout. The maintainer sends it.';
+};
+
+/** The reason text of the Stuck state of the Timeout overlay. It is the Timeout sentence of the Next step line. */
+export const stuckText = timeoutSentence;

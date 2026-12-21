@@ -5,7 +5,8 @@ import type { LoggedMessage } from '../../src/chain/simulated/chain';
 import { messageLog } from './console';
 import { closeNextCards, openNextCards, selectRank, sendFromPopover } from './next-cards';
 import type { Preset } from './next-cards';
-import { deposit, rowAction } from './table';
+import { cardShoot } from './scenarios';
+import { deposit, openTestTable, rowAction } from './table';
 
 /** Reads the state of `table` through `window.__stdgSim`. The read writes nothing. */
 export const tableState = async (page: Page, table: string): Promise<HandleTable> => {
@@ -200,3 +201,33 @@ export const hasEntry =
   (kind: 'round' | 'skip' | 'removal', player: string) =>
   ({ history }: HandleTable): boolean =>
     history.some((entry) => entry.kind === kind && entry.player === player);
+
+// A balance of 0 can have no ledger entry.
+export const balanceOf = async (page: Page, table: string, name: string): Promise<string> =>
+  (await tableState(page, table)).balances[name] ?? '0';
+
+/**
+ * Seats Carol, Bob and Alice in this order, with the Post preset before the first Join. Carol
+ * deposits 3 blinds and pays the blind at her first turn. Her Shoot of one blind hits a post and
+ * loses 2 blinds, so her balance is 0. Gives the table address.
+ */
+export const carolLosesHerBalance = async (page: Page): Promise<string> => {
+  const table = await openTestTable(page);
+  await deposit(page, 'Carol', '3');
+  await deposit(page, 'Bob', '50');
+  await deposit(page, 'Alice', '50');
+  await sendPreset(page, 'Post');
+  await rowAction(page, 'Carol', 'Join');
+  await rowAction(page, 'Bob', 'Join');
+  await rowAction(page, 'Alice', 'Join');
+  await expect(page.getByTestId('turn-player')).toHaveText('Carol');
+  await expect(page.getByTestId('bet-amount')).toHaveText('1.00');
+
+  await cardShoot(page);
+
+  await expect.poll(() => balanceOf(page, table, 'Carol')).toBe('0');
+  // The gates of the next round come from random(). They can be adjacent, so the card can wait.
+  await clickScreensUntil(page);
+
+  return table;
+};

@@ -8,23 +8,32 @@ import type { RowReaction } from '@/components/PlayerRow';
 import { ReactionLines } from '@/components/ReactionLines';
 import { RoundArea } from '@/components/RoundArea';
 import { TestControls } from '@/components/TestControls';
+import { Spinner } from '@/components/ui/spinner';
 import { lagLine, pendingNotice, waitLabel } from '@/game/card-wait';
+import { isOffline } from '@/game/channel';
+import { turnCountdown } from '@/game/countdown';
 import { ERROR_TEXTS, FALLBACK_TEXT, fillSlots, refusedReaction } from '@/game/error-texts';
+import { shortAddress } from '@/game/format';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { TableActionInput } from '@/game/reactions';
-import { ackAtom, actionReactionsAtom, chainAtom, pendingKey, pressAtom, pressResultAtom, snapshotAtom, trackPendingAtom } from '@/state/atoms';
+import { ackAtom, actionReactionsAtom, cardKey, chainAtom, pendingKey, pressAtom, pressResultAtom, snapshotAtom, trackPendingAtom } from '@/state/atoms';
 import { CLIENT_VERSION, majorMinor } from '@/version';
 
 interface SeatedPlayer {
   readonly seat: SeatView;
   readonly player: PlayerView;
+  /** True when no wallet of this browser has the key of the seated player. */
+  readonly unknown: boolean;
 }
 
 const seatedPlayers = (table: TableView, players: readonly PlayerView[]): readonly SeatedPlayer[] =>
-  table.seats.flatMap((seat) => {
+  table.seats.map((seat): SeatedPlayer => {
     const player = players.find(({ name }) => name === seat.player);
 
-    return player === undefined ? [] : [{ seat, player }];
+    // The table view names a seated player with no wallet here by its raw address (demo.md **Unknown player**).
+    return player === undefined
+      ? { seat, player: { name: seat.player, address: seat.player, ton: null, dgs: null }, unknown: true }
+      : { seat, player, unknown: false };
   });
 
 // WIP not final: docs/specs/demo.md Version mismatch, tracked in M5+ — the page of an out-of-date table shows the mismatch, not the table state
@@ -35,7 +44,19 @@ const mismatchText = (tableVersion: string): string =>
 // WIP end: docs/specs/demo.md Version mismatch
 
 // demo.md *Reactions*, **Table read failure**: the reaction of a table WebSocket that the backend closed with 4001.
-const READ_FAILED_REACTION = refusedReaction('R4', 'TableReadFailed', {});
+const READ_FAILED_REACTION = refusedReaction('R4', 'TableReadFailed', {}, 'testnet');
+
+// The lines of R4 TableReadFailed, or nothing while the last read of the table did not fail.
+const readFailedLines = ({ readFailed }: TableView): React.JSX.Element | null =>
+  readFailed ? <ReactionLines reaction={READ_FAILED_REACTION} testId="table-read-failed" className="rounded-lg border border-dashed px-4 py-3" /> : null;
+
+// demo.md *Page layout*, **Table page before its first state**: the page of a table that the console did not read yet.
+const ReadingTable = ({ address }: { readonly address: string }): React.JSX.Element => (
+  <p data-testid="table-reading" className="flex items-center gap-2 text-sm text-muted-foreground">
+    <Spinner aria-hidden="true" role={undefined} aria-label={undefined} />
+    Reading table {shortAddress(address)}…
+  </p>
+);
 
 // The seq of the newest history entry, or 0 before the first entry.
 const newestSeq = ({ history }: TableView): number => history[0]?.seq ?? 0;
@@ -66,11 +87,26 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
     }
   }, [acked, address, newest, setAcks]);
 
+  // The chain has no such table only after the first lobby table list: before it, the table can still come.
   if (table === undefined) {
-    return <p className="text-sm text-muted-foreground">⚠ The chain has no table at {address}.</p>;
+    return snapshot.connecting ? <ReadingTable address={address} /> : <p className="text-sm text-muted-foreground">⚠ The chain has no table at {address}.</p>;
+  }
+  if (table.read === 'reading') {
+    return (
+      <>
+        {readFailedLines(table)}
+        <ReadingTable address={address} />
+      </>
+    );
   }
   const notice = acked === undefined ? null : pendingNotice(table.history, acked);
   const lag = acked === undefined ? null : lagLine(table.history, acked, table.roundId);
+  // The table channel of this render. The countdown and the Next step line both read it, so they agree on an offline table.
+  const tableChannel = snapshot.tableChannels.get(address) ?? null;
+  // The one countdown of this render: the row, the Next step line and the turn screen read it (demo.md **Turn countdown**).
+  const tableStale = isOffline(tableChannel);
+  const consoleStale = isOffline(snapshot.consoleChannel);
+  const countdown = turnCountdown(table.turn, snapshot.chainTime, tableStale);
   const seated = seatedPlayers(table, snapshot.players);
   const bench = snapshot.players.filter(({ name }) => !table.seats.some((seat) => seat.player === name));
   const rowKey = (player: string): string => pendingKey('row', address, player);
@@ -91,6 +127,8 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
     );
   };
   const ready = isReady(table) ? table : null;
+  // The card shows a turn screen only when no waiting screen shows. Then the row shows no reaction of that screen.
+  const shownCardKey = notice === null && ready !== null && ready.turn !== null ? cardKey(address, ready.roundId, ready.turn.player) : null;
   const stateArea =
     ready === null ? (
       <p data-testid="table-state" className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
@@ -98,10 +136,13 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       </p>
     ) : (
       <div className="flex flex-wrap items-stretch gap-5">
-        <RoundArea table={ready} snapshot={snapshot} waitLabel={waitLabel(notice)} />
+        <RoundArea table={ready} snapshot={snapshot} countdown={countdown} tableChannel={tableChannel} waitLabel={waitLabel(notice)} screensAfter={lag?.left ?? 0} />
         <OnTurnCard
           table={table}
           snapshot={snapshot}
+          countdown={countdown}
+          tableStale={tableStale}
+          consoleStale={consoleStale}
           notice={notice}
           lag={lag}
           onAcknowledge={acknowledge}
@@ -119,10 +160,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
     );
   const tableArea = mismatch !== null ? mismatch : stateArea;
   // WIP end: docs/specs/demo.md Version mismatch
-  const readFailed = table.readFailed ? (
-    <ReactionLines reaction={READ_FAILED_REACTION} testId="table-read-failed" className="rounded-lg border border-dashed px-4 py-3" />
-  ) : null;
-  const rowOf = (player: PlayerView, seat: SeatView | null): React.JSX.Element => (
+  const rowOf = (player: PlayerView, seat: SeatView | null, unknown = false): React.JSX.Element => (
     <PlayerRow
       key={player.name}
       player={player}
@@ -131,13 +169,18 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       reaction={reactions.get(rowKey(player.name)) ?? null}
       onAction={onAction}
       onRefuse={record}
+      countdown={countdown}
+      tableStale={tableStale}
+      consoleStale={consoleStale}
+      shownCardKey={shownCardKey}
+      unknown={unknown}
     />
   );
 
   return (
     <>
       <TestControls table={table} />
-      {readFailed}
+      {readFailedLines(table)}
       {tableArea}
       <section aria-labelledby="seated-heading" className="flex flex-col gap-2">
         <h2 id="seated-heading" className="text-base font-semibold">
@@ -148,7 +191,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
             </span>
           )}
         </h2>
-        {seated.map(({ seat, player }) => rowOf(player, seat))}
+        {seated.map(({ seat, player, unknown }) => rowOf(player, seat, unknown))}
         <h2 className="mt-4 text-base font-semibold">Bench players</h2>
         {bench.map((player) => rowOf(player, null))}
       </section>

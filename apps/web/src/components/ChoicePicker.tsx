@@ -36,9 +36,8 @@ export const ChoicePicker = ({ gateRank, choice, locked, onChoice }: ChoicePicke
     <RadioGroup
       aria-label="High or Low"
       value={choice}
-      disabled={locked}
       onValueChange={(value) => {
-        if (isChoice(value)) {
+        if (!locked && isChoice(value)) {
           onChoice(value);
         }
       }}
@@ -49,9 +48,10 @@ export const ChoicePicker = ({ gateRank, choice, locked, onChoice }: ChoicePicke
           <RadioGroupPrimitive.Item
             value={value}
             aria-label={label}
+            aria-disabled={locked ? true : undefined}
             className={cn(
               'flex h-10 flex-auto flex-col items-center justify-center gap-0.5 leading-none',
-              'hover:enabled:bg-[#202024] disabled:cursor-not-allowed disabled:text-[var(--dim)]',
+              'not-aria-disabled:hover:bg-[#202024] aria-disabled:cursor-not-allowed aria-disabled:text-[var(--dim)]',
               'data-[state=checked]:bg-[var(--acc-soft)] data-[state=checked]:text-[var(--acc)]',
               'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acc)]',
             )}

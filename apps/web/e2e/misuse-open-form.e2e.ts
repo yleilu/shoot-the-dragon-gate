@@ -138,12 +138,14 @@ test('demo#8 case 37: each stepper button at the end of its range is disabled, a
       stepper(page, label).getByRole('button', { name: 'Decrease' }),
       `${label} stops at ${min}, one step outside the values that the lobby accepts. Press the other button of the stepper.`,
     );
+    await expect(stepper(page, label).locator('output')).toHaveText(String(min));
     await setStepper(page, label, max);
     await expectHint(
       page,
       stepper(page, label).getByRole('button', { name: 'Increase' }),
       `${label} stops at ${max}, one step outside the values that the lobby accepts. Press the other button of the stepper.`,
     );
+    await expect(stepper(page, label).locator('output')).toHaveText(String(max));
   }, Promise.resolve());
 });
 
@@ -159,7 +161,7 @@ test('demo#8 the open button is disabled while an open waits for the reply of th
     button.click();
     await Promise.resolve();
 
-    return button.disabled;
+    return button.getAttribute('aria-disabled') === 'true';
   });
 
   expect(disabled).toBe(true);

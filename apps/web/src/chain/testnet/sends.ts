@@ -109,6 +109,32 @@ export const openMessage =
     return { messageTon, message: { to: lobby, value: messageTon, body: GameLobby.createCellOfOpenTable({ queryId, params: tableParamsOf(params) }) } };
   };
 
+/** The pending card actions: the keys `<table>|<roundId>` of the Shoot and the Pass of the card that wait for their end state (`demo.md` *Chain connection*, step 3). */
+export interface PendingCards {
+  readonly has: (table: string, roundId: bigint) => boolean;
+  /** Marks the card action of the table and the round as pending. */
+  readonly add: (table: string, roundId: bigint) => void;
+  /** Frees the table and the round at the end state of the card action. */
+  readonly remove: (table: string, roundId: bigint) => void;
+}
+
+const pendingKey = (table: string, roundId: bigint): string => `${table}|${roundId.toString()}`;
+
+/** Creates the set of the pending card actions. */
+export const createPendingCards = (): PendingCards => {
+  const keys = new Set<string>();
+
+  return {
+    has: (table, roundId) => keys.has(pendingKey(table, roundId)),
+    add: (table, roundId) => {
+      keys.add(pendingKey(table, roundId));
+    },
+    remove: (table, roundId) => {
+      keys.delete(pendingKey(table, roundId));
+    },
+  };
+};
+
 export interface WalletSenderContext {
   readonly wallets: readonly TestWallet[];
   readonly clock: Clock;
@@ -134,7 +160,8 @@ export type WalletSender = (player: string, build: BuildOutgoing) => Promise<Acc
  * `C5 WalletTonLow` and sends nothing. Else the sender signs the message with the seqno of
  * `nextSeqno` and sends it through the relay. A message that the relay accepts gives `ok`. A message
  * that the relay refuses gives `R1 RelayRefused` with the reason of the relay, and a failed request
- * gives `R2 BackendUnreachable`. Neither counts as sent. The `ok` result holds the hash that the relay
+ * gives `R2 BackendUnreachable`. A relay with no answer at its time limit (`createRelay`) gives the same
+ * result, so a hung request holds the send slot for the limit only. Neither counts as sent. The `ok` result holds the hash that the relay
  * returned, which matches the message to its event or its refused transaction, and the expiry time of
  * the message (`demo.md` *Reactions*).
  *

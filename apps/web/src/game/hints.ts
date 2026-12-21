@@ -17,7 +17,17 @@ export const DISABLED_HINTS = {
   connecting: 'Connecting to the backend. The first console message enables this control.',
   notReady: 'The table is not ready yet.',
   pending: 'The action of this button waits for its result. The result enables the button.',
+  unknownPlayer: 'This browser has no key for <onTurn>. The browser that holds the key can act for this player.',
+  unreadableKeys: 'The test keys in this browser are unreadable. Press "Clear keys" in the Test keys panel.',
 } as const;
+
+/** The hint of the time readout of the on-turn card in testnet mode (demo.md *On-turn card*, **Readouts**). */
+export const TIME_READOUT_HINT =
+  'A message reaches the chain some seconds after the press. A Shoot or a Pass close to the turn deadline can get 1302 TurnExpired.';
+
+/** The hint of the turn time choice 5 s in testnet mode (demo.md *Open a table form*). */
+export const SHORT_TURN_TIME_HINT =
+  '5 s is too short in testnet mode. A waiting screen on the on-turn card can leave the next player too little time to act.';
 
 export type DisabledControl = keyof typeof DISABLED_HINTS;
 

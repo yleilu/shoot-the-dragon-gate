@@ -2,7 +2,7 @@ import { Address } from '@ton/core';
 import type { ConsoleMessage, StateMessage } from '@stdg/backend-api';
 import { CLIENT_VERSION, majorMinor } from '../../version';
 import type { Clock, Timer } from '../clock';
-import type { ChainConnection, ChainSnapshot, PlayerResult, TestKeysControl } from '../types';
+import type { ChainConnection, ChainSnapshot, ChannelState, PlayerResult, TestKeysControl } from '../types';
 import { browserConnect } from './channel';
 import type { Connect } from './channel';
 import { openConsoleChannel } from './console-channel';
@@ -12,10 +12,10 @@ import { createOpenTracker } from './opens';
 import { createOutcomes } from './outcomes';
 import { createRelay } from './relay-client';
 import type { Fetch } from './relay-client';
-import { createWalletSender, depositMessage, openMessage, tableMessages } from './sends';
+import { createPendingCards, createWalletSender, depositMessage, openMessage, tableMessages } from './sends';
 import type { BuildOutgoing } from './sends';
 import { withNewEvents, withRefusals } from './recent';
-import { mismatchedBackend, NEW_TABLE_CHANNEL, outOfDateVersion, tableViewOf, testnetSnapshot } from './snapshot';
+import { mismatchedBackend, NEW_TABLE_CHANNEL, outOfDateVersion, secondsOf, tableViewOf, testnetSnapshot } from './snapshot';
 import type { TableChannelState, TestnetState } from './snapshot';
 import { openTableChannel } from './table-channel';
 
@@ -91,10 +91,14 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
   const testWallets = keys === 'unreadable' ? [] : keys.wallets;
   const opens = createOpenTracker();
   const outcomes = createOutcomes();
+  // The card actions that wait for their end state, and the round of each accepted one by its relay hash.
+  const pendingCards = createPendingCards();
+  const cardRounds = new Map<string, { readonly table: string; readonly roundId: bigint }>();
   let state: TestnetState = {
     wallets: testWallets.map(({ name, address }) => ({ name, address: address.toRawString() })),
     consoleVersion: null,
     console: null,
+    consoleChannel: null,
     noConsoleMessage: false,
     tables: new Map(),
   };
@@ -116,7 +120,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
   // accepted message whose event, refused transaction or expiry time came.
   const publish = (): void => {
     const now = chainNow();
-    opens.expire(Math.floor(now / MS_PER_SECOND));
+    opens.expire(Math.floor(now / MS_PER_SECOND), clock.now() / MS_PER_SECOND);
     outcomes.check(state, clock.now());
     current = testnetSnapshot(state, now, opens);
     listeners.forEach((listener) => listener(current));
@@ -162,12 +166,14 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
           events: withNewEvents(events, message.events),
           refusals: withRefusals(refusals, message.refused),
           readFailed: false,
+          channel: { live: true, lastUpdate: secondsOf(message.blockTime) },
         }));
       },
       onClose: (code) => {
-        if (code === READ_FAILED_CODE) {
-          updateTable(table, () => ({ readFailed: true }));
-        }
+        updateTable(table, ({ readFailed, channel }) => ({
+          readFailed: readFailed || code === READ_FAILED_CODE,
+          channel: { live: false, lastUpdate: channel === null ? null : channel.lastUpdate },
+        }));
       },
     });
   };
@@ -181,7 +187,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
       tables.map((table): [string, TableChannelState] => [table, state.tables.get(table) ?? NEW_TABLE_CHANNEL]),
     );
     opens.read(message.openResults);
-    update({ ...state, console: message, noConsoleMessage: false, tables: channels });
+    update({ ...state, console: message, consoleChannel: { live: true, lastUpdate: secondsOf(message.blockTime) }, noConsoleMessage: false, tables: channels });
     added.forEach(openTable);
   };
 
@@ -202,20 +208,20 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     // object*). A close before the first console message also gives lost contact at once. After a
     // console message, each other close leaves the state to the 10 s rule.
     onClose: (code) => {
-      if (code === READ_FAILED_CODE || state.console === null) {
-        update({ ...state, noConsoleMessage: true });
-      }
+      const consoleChannel: ChannelState = { live: false, lastUpdate: state.consoleChannel === null ? null : state.consoleChannel.lastUpdate };
+      update({ ...state, consoleChannel, noConsoleMessage: state.noConsoleMessage || code === READ_FAILED_CODE || state.console === null });
     },
   });
 
   timer.every(CHAIN_TIME_STEP_MS, publish);
 
-  const sender = createWalletSender({ wallets: testWallets, clock, relay: createRelay(backendUrl, send), lastConsole: () => state.console });
+  const sender = createWalletSender({ wallets: testWallets, clock, relay: createRelay(backendUrl, send, timer), lastConsole: () => state.console });
 
   // The checks of each action of a player wallet before its send: first the version check (`demo.md`
   // *Version mismatch*, `versioning.md` *Checks of the web client*): the backend of the channels and
   // then the table. Then the round id of the screen of a Shoot or a Pass against the round id of the
-  // last state (`demo.md` *Reactions*, kind 3). The sender then checks the wallet TON.
+  // last state (`demo.md` *Reactions*, kind 3), and against the card action of the same table and round
+  // that waits for its result. The sender then checks the wallet TON.
   const sendAction = async (player: string, table: string, build: BuildOutgoing, shownRound?: bigint): Promise<PlayerResult> => {
     const consoleVersion = majorMinor(CLIENT_VERSION);
     const backendVersion = mismatchedBackend(state, table);
@@ -227,15 +233,34 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
       return { ok: false, code: '-1', name: 'VersionMismatch', tableVersion, consoleVersion };
     }
     const { roundId } = tableViewOf(state, table, '');
-    if (shownRound !== undefined && shownRound !== roundId) {
+    if (shownRound !== undefined && (shownRound !== roundId || pendingCards.has(table, shownRound))) {
       return { ok: false, code: 'C6', name: 'StaleScreen', shown: shownRound, round: roundId };
     }
+    if (shownRound !== undefined) {
+      pendingCards.add(table, shownRound);
+    }
 
-    const sent = await sender(player, build);
+    let sent: Awaited<ReturnType<typeof sender>>;
+    try {
+      sent = await sender(player, build);
+    } catch (error) {
+      // The sender throws for an unknown player or for a console with no console message.
+      if (shownRound !== undefined) {
+        pendingCards.remove(table, shownRound);
+      }
+      throw error;
+    }
     if (!sent.ok) {
+      if (shownRound !== undefined) {
+        pendingCards.remove(table, shownRound);
+      }
+
       return sent;
     }
     outcomes.accepted(sent.hash, sent.expiresAt);
+    if (shownRound !== undefined) {
+      cardRounds.set(sent.hash, { table, roundId: shownRound });
+    }
 
     return { ok: true, hash: sent.hash };
   };
@@ -282,12 +307,23 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
       if (!sent.ok) {
         return sent;
       }
-      const settled = opens.add({ queryId, opener, params });
+      const settled = opens.add({ queryId, opener, params }, sent.expiresAt);
       publish();
 
       return settled;
     },
-    settle: (table, result) => outcomes.settle(table, result, state, clock.now()),
+    settle: async (table, result) => {
+      const settled = await outcomes.settle(table, result, state, clock.now());
+      // The end state of a card action frees its table and round, also for a result with no hash.
+      const hash = result.ok ? result.hash : undefined;
+      const card = hash === undefined ? undefined : cardRounds.get(hash);
+      if (hash !== undefined && card !== undefined) {
+        cardRounds.delete(hash);
+        pendingCards.remove(card.table, card.roundId);
+      }
+
+      return settled;
+    },
     testControls: null,
     chainName: localDemo === undefined ? null : LOCAL_CHAIN_NAME,
     testKeys,

@@ -211,6 +211,7 @@ export const createLobby = (context: LobbyContext): Lobby => {
     const openTable = { queryId, params: tableParamsOf(params) };
     const stopped = repliesStopped;
     repliesStopped = false;
+    // WIP not final: docs/specs/demo.md Blocks, tracked in P3 — the open sends at once inside its serial job, also with blocks
     const { result, outcome } = await tables.sendLogged({
       from: opener,
       to: lobby.address,
@@ -220,6 +221,7 @@ export const createLobby = (context: LobbyContext): Lobby => {
           ? sendUntilDeploy(wallet, openTon, GameLobby.createCellOfOpenTable(openTable))
           : lobby.sendOpenTable(wallet.getSender(), openTon, openTable),
     });
+    // WIP end: docs/specs/demo.md Blocks
     await addNewTables();
     const found = openResultOf(result.transactions, outcome, { lobby: lobby.address, opener: wallet.address, queryId });
     if (found !== null) {

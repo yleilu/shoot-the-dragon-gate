@@ -87,8 +87,10 @@ export type PlayerResult = ActionResult | ConsoleRefusal;
 export interface PlayerView {
   readonly name: string;
   readonly address: string;
-  readonly ton: bigint;
-  readonly dgs: bigint;
+  /** `null` in testnet mode until the console read the balance (demo.md *Page layout*, area 4). */
+  readonly ton: bigint | null;
+  /** `null` in testnet mode until the console read the balance (demo.md *Page layout*, area 4). */
+  readonly dgs: bigint | null;
 }
 
 export interface MaintainerStatus {
@@ -163,10 +165,23 @@ export interface LastTimeout {
   readonly state: 'sent' | 'confirmed';
 }
 
+/** The table channel of a table in testnet mode (demo.md *Terms*, **Table channel**). */
+export interface ChannelState {
+  /** True while the WebSocket of the table is open. */
+  readonly live: boolean;
+  /** The time of the last state message, in Unix seconds. `null` before the first message. */
+  readonly lastUpdate: number | null;
+}
+
 export interface TableView {
   readonly address: string;
   readonly isTestTable: boolean;
   readonly label: string;
+  /**
+   * `'reading'` in testnet mode until the console read a state message of the table, also while each read fails.
+   * Otherwise `'ready'` (demo.md *Page layout*, area 1).
+   */
+  readonly read: 'reading' | 'ready';
   /** False when `get_version()` gives 0.0.0: the table holds no config yet (`demo.md` *Table not ready*). */
   readonly ready: boolean;
   /** `null` while the table is not ready. */
@@ -226,13 +241,15 @@ export interface TableParamsInput {
 /**
  * The result of a sent open: the table of a `TableOpened` event, the exit code of a
  * `TableOpenRefused` or a `TableDeployBounced`, or `C8 OpenNoReply` when no result came before the
- * expiry time of the open (demo.md *Open a table form*). `expiry` is that time, in Unix seconds.
+ * expiry time of the open, or `R3 MessageExpired` when no lobby transaction came before 10 s after the expiry time of its
+ * message (demo.md *Open a table form*). `expiry` is that time, in Unix seconds.
  */
 export type OpenTableResult =
   | { readonly ok: true; readonly table: string }
   | { readonly ok: false; readonly exitCode: number; readonly name: string }
   | { readonly ok: false; readonly exitCode: null; readonly name: 'TableDeployBounced' }
-  | { readonly ok: false; readonly code: 'C8'; readonly name: 'OpenNoReply'; readonly expiry: number };
+  | { readonly ok: false; readonly code: 'C8'; readonly name: 'OpenNoReply'; readonly expiry: number }
+  | { readonly ok: false; readonly code: 'R3'; readonly name: 'MessageExpired'; readonly expiry: number };
 
 /** A sent open with its result. The open log gets it when the result is known. */
 export interface OpenLogEntry {
@@ -244,11 +261,12 @@ export interface OpenLogEntry {
 
 /**
  * The last open of the console while it waits for its result. `openedAt` is the block time of the
- * lobby transaction of the open. `expiresAt` is `openedAt` plus the open bounce window, in Unix seconds.
+ * lobby transaction of the open, or `null` before it. `expiresAt` is `openedAt` plus the open bounce window, or 10 s after the
+ * expiry time of the message of the open when `openedAt` is `null`, in Unix seconds.
  */
 export interface PendingOpen {
   readonly queryId: bigint;
-  readonly openedAt: number;
+  readonly openedAt: number | null;
   readonly expiresAt: number;
 }
 
@@ -264,6 +282,16 @@ export interface ChainSnapshot {
   readonly pendingOpen: PendingOpen | null;
   /** Testnet mode: true until the first console message, which gives the seqnos and the fee prices of the sends. */
   readonly connecting: boolean;
+  /**
+   * Testnet mode: the state of the console channel, or `null` before its first console message and
+   * its first close. Simulated mode: `null`.
+   */
+  readonly consoleChannel: ChannelState | null;
+  /**
+   * Testnet mode: the state of the channel of each table, by raw table address. A table has an entry
+   * after its first state message or its first close. Simulated mode: an empty map.
+   */
+  readonly tableChannels: ReadonlyMap<string, ChannelState>;
 }
 
 export interface TestControls {

@@ -26,7 +26,10 @@ export interface HandleTable {
  * through it. It has no access to the maintainer wallet.
  */
 export interface SimulatedTestHandle {
+  /** The message log. Each message holds the block of its first and of its last transaction. */
   readonly messageLog: () => readonly LoggedMessage[];
+  /** The number of the current block (demo.md *Blocks*). */
+  readonly blockNumber: () => number;
   readonly chainTime: () => ChainSnapshot['chainTime'];
   /** Reads the state of the table `table`, or `null` when the chain has no such table. It writes nothing. */
   readonly table: (table: string) => HandleTable | null;
@@ -81,6 +84,7 @@ const readTable = (chain: SimulatedChain, address: string): HandleTable | null =
 export const installTestHandle = (chain: SimulatedChain): void => {
   window.__stdgSim = {
     messageLog: () => chain.messageLog(),
+    blockNumber: () => chain.blockNumber(),
     chainTime: () => chain.snapshot().chainTime,
     table: (table) => readTable(chain, table),
     setNextCards: (table, values) => chain.testControls.setNextCards(table, values),

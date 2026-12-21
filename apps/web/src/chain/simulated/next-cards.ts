@@ -47,6 +47,7 @@ export const createSendList =
       count: BigInt(values.length),
       values: beginCell().storeUint(packValues(values), QUEUE_BITS).endCell().beginParse(),
     });
+    // WIP not final: docs/specs/demo.md Blocks, tracked in P3 — the SetNextCards sends at once inside its serial job, also with blocks
     const result = await tables.send({
       table,
       from: 'operator',
@@ -55,6 +56,7 @@ export const createSendList =
       cards: values,
       send: () => contract.sendSetNextCards(world.operator.getSender(), minTon('SetNextCards', world.feePrices()), { cards: { ref: nextCards } }),
     });
+    // WIP end: docs/specs/demo.md Blocks
     tables.recordNextCards(table, values, filler, result);
 
     return result;

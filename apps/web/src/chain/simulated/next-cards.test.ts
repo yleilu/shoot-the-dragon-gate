@@ -17,8 +17,8 @@ describe('next cards', () => {
     expect(cleared).toEqual({ ok: true });
     expect(testTableOf(chain).queueCopy).toEqual([]);
     expect(chain.messageLog().filter(({ op }) => op === 'SetNextCards')).toEqual([
-      { from: 'operator', to: address, op: 'SetNextCards', cards: [5, 18, 31], roundId: null, ok: true },
-      { from: 'operator', to: address, op: 'SetNextCards', cards: [], roundId: null, ok: true },
+      { from: 'operator', to: address, op: 'SetNextCards', cards: [5, 18, 31], roundId: null, ok: true, block: 0, lastBlock: 0 },
+      { from: 'operator', to: address, op: 'SetNextCards', cards: [], roundId: null, ok: true, block: 0, lastBlock: 0 },
     ]);
   });
 

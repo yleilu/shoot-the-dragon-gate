@@ -1,5 +1,5 @@
 import { isReady } from '../chain/ready';
-import type { ActionResult, ChainSnapshot, ConsoleRefusal, OpenLogEntry, PlayerResult, ReadyTableView, TableView } from '../chain/types';
+import type { ActionResult, ChainSnapshot, ConsoleRefusal, Mode, OpenLogEntry, PlayerResult, ReadyTableView, TableView } from '../chain/types';
 import type { AmountRefusal } from './amount-text';
 import { maxBet } from './bet';
 import { RANK_NAMES, rankOf } from './cards';
@@ -100,7 +100,7 @@ const tableSlots = (input: TableActionInput, snapshot: ChainSnapshot, table: Rea
     player,
     action,
     balance: formatDgs(balance),
-    wallet: wallet === undefined ? '0.00' : formatDgs(wallet.dgs),
+    wallet: wallet === undefined || wallet.dgs === null ? '0.00' : formatDgs(wallet.dgs),
     amount: formatDgs(amount),
     short: formatDgs(positive(short)),
     blind: formatDgs(config.blind),
@@ -139,7 +139,7 @@ export const tableActionReaction = (
   const code = codeOf(result);
   const slots = table === undefined || !isReady(table) ? { player: input.player, action: input.action } : tableSlots(input, snapshot, table, code);
 
-  return refusedReaction(code, result.name, 'exitCode' in result ? slots : { ...slots, ...consoleSlots(result) });
+  return refusedReaction(code, result.name, 'exitCode' in result ? slots : { ...slots, ...consoleSlots(result) }, snapshot.mode);
 };
 
 /**
@@ -147,13 +147,19 @@ export const tableActionReaction = (
  *
  * @param refusal - The refusal of `checkAmountText`.
  * @param action - The name of the action of the field.
+ * @param mode - The mode of the console.
  */
-export const amountReaction = (refusal: AmountRefusal, action: string): RefusedReaction =>
-  refusedReaction(refusal.code, refusal.name, {
-    text: refusal.text,
-    decimals: refusal.code === 'C3' ? String(refusal.decimals) : undefined,
-    action,
-  });
+export const amountReaction = (refusal: AmountRefusal, action: string, mode: Mode): RefusedReaction =>
+  refusedReaction(
+    refusal.code,
+    refusal.name,
+    {
+      text: refusal.text,
+      decimals: refusal.code === 'C3' ? String(refusal.decimals) : undefined,
+      action,
+    },
+    mode,
+  );
 
 /**
  * The reaction to an open of the Open a table form: ok, a refusal of the lobby with the values of
@@ -161,28 +167,34 @@ export const amountReaction = (refusal: AmountRefusal, action: string): RefusedR
  *
  * @param sent - The log entry of the open, or the console refusal.
  * @param opener - The player name of the opener.
+ * @param mode - The mode of the console.
  */
-export const openReaction = (sent: OpenLogEntry | ConsoleRefusal, opener: string): Reaction => {
+export const openReaction = (sent: OpenLogEntry | ConsoleRefusal, opener: string, mode: Mode): Reaction => {
   if (!('result' in sent)) {
-    return refusedReaction(sent.code, sent.name, { ...consoleSlots(sent), action: 'open', player: opener });
+    return refusedReaction(sent.code, sent.name, { ...consoleSlots(sent), action: 'open', player: opener }, mode);
   }
   const { result, params } = sent;
   if (result.ok) {
     return { kind: 'ok' };
   }
   if ('code' in result) {
-    return refusedReaction(result.code, result.name, { expiry: formatClock(result.expiry) });
+    return refusedReaction(result.code, result.name, { expiry: formatClock(result.expiry), action: 'open' }, mode);
   }
   if (result.exitCode === null) {
     return { kind: 'refused', head: result.name, why: `Why: ${BOUNCE_NO_CODE_TEXT.why}`, fix: `Fix: ${BOUNCE_NO_CODE_TEXT.fix}` };
   }
 
-  return refusedReaction(String(result.exitCode), result.name, {
-    player: opener,
-    deckCount: String(params.deckCount),
-    minPlayers: String(params.minPlayers),
-    maxSeats: String(params.maxSeats),
-  });
+  return refusedReaction(
+    String(result.exitCode),
+    result.name,
+    {
+      player: opener,
+      deckCount: String(params.deckCount),
+      minPlayers: String(params.minPlayers),
+      maxSeats: String(params.maxSeats),
+    },
+    mode,
+  );
 };
 
 /** The first rank of `ranks` that the shoe copy no longer holds, with the earlier ranks of the list counted as removed. */
@@ -207,12 +219,13 @@ const missingRank = (ranks: readonly number[], shoeCopy: readonly number[]): num
  * @param result - The result of the `SetNextCards`.
  * @param ranks - The ranks (A = 0) that the popover sent, in the order of the draws.
  * @param shoeCopy - The shoe copy after the result.
+ * @param mode - The mode of the console.
  */
-export const nextCardsReaction = (result: ActionResult, ranks: readonly number[], shoeCopy: readonly number[]): Reaction => {
+export const nextCardsReaction = (result: ActionResult, ranks: readonly number[], shoeCopy: readonly number[], mode: Mode): Reaction => {
   if (result.ok) {
     return { kind: 'ok', text: 'accepted' };
   }
   const rank = missingRank(ranks, shoeCopy);
 
-  return refusedReaction(String(result.exitCode), result.name, { rank: rank === null ? undefined : RANK_NAMES[rank] });
+  return refusedReaction(String(result.exitCode), result.name, { rank: rank === null ? undefined : RANK_NAMES[rank] }, mode);
 };

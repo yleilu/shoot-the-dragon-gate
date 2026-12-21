@@ -8,6 +8,8 @@ export const START_TIME = new Date('2026-12-19T12:00:00Z');
 const ONE_SECOND_MS = 1000;
 
 export interface OpenConsoleOptions {
+  /** The block interval in milliseconds. The default is 0 (demo.md *Blocks*, Block interval rule 5). */
+  readonly blockMs?: number;
   readonly maintainerTon?: string;
   /** The start TON of one player wallet, for example `{ player: 'Carol', ton: '0.05' }`. */
   readonly playerTon?: { readonly player: string; readonly ton: string };
@@ -22,8 +24,8 @@ export interface OpenConsoleOptions {
  * The fake time never moves by itself, only through `tick`.
  */
 export const openConsole = async (page: Page, options: OpenConsoleOptions = {}): Promise<void> => {
-  const { maintainerTon, playerTon, testTableVersion, testTableReady } = options;
-  const search = new URLSearchParams();
+  const { blockMs = 0, maintainerTon, playerTon, testTableVersion, testTableReady } = options;
+  const search = new URLSearchParams({ blockMs: String(blockMs) });
   if (maintainerTon !== undefined) {
     search.set('maintainerTon', maintainerTon);
   }
@@ -36,8 +38,7 @@ export const openConsole = async (page: Page, options: OpenConsoleOptions = {}):
   if (testTableReady === false) {
     search.set('testTableReady', '0');
   }
-  const query = search.toString();
-  const path = query === '' ? '/' : `/?${query}`;
+  const path = `/?${search.toString()}`;
 
   await page.clock.install({ time: new Date(START_TIME.getTime() - ONE_SECOND_MS) });
   await page.clock.pauseAt(START_TIME);

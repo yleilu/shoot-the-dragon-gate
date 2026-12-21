@@ -1,23 +1,26 @@
 import { useAtom, useAtomValue } from 'jotai';
-import { useState } from 'react';
 import type { ConsoleRefusal, OpenLogEntry, PendingOpen } from '@/chain/types';
 import { Hint } from '@/components/Hint';
 import { openedTableLabel } from '@/components/OpenLog';
 import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
+import { StaleValue } from '@/components/StaleValue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { WalletValue } from '@/components/WalletValue';
 import { checkAmountText } from '@/game/amount-text';
-import { formatClock, formatTon } from '@/game/format';
-import { hintOf } from '@/game/hints';
+import { isOffline } from '@/game/channel';
+import { formatClock, formatTonOrDash } from '@/game/format';
+import { SHORT_TURN_TIME_HINT, hintOf } from '@/game/hints';
 import { amountReaction, openReaction, sendingReaction } from '@/game/reactions';
 import { cn } from '@/lib/utils';
-import { chainAtom, openResultAtom, snapshotAtom } from '@/state/atoms';
-import type { OpenResult } from '@/state/atoms';
+import { chainAtom, openFormAtom, openResultAtom, snapshotAtom } from '@/state/atoms';
+import type { OpenFormValues, OpenResult } from '@/state/atoms';
 
 // Design values of the console (demo.md *Open a table form*).
 const TURN_TIMES = [5, 15, 30, 60] as const;
+const SHORT_TURN_TIME = 5;
 
 // The stepper bounds go one step past the contract range, so that the lobby can refuse a value.
 const STEPPERS = [
@@ -25,14 +28,6 @@ const STEPPERS = [
   { key: 'minPlayers', label: 'Min players', min: 1, max: 11 },
   { key: 'maxSeats', label: 'Max seats', min: 1, max: 11 },
 ] as const;
-
-type StepperKey = (typeof STEPPERS)[number]['key'];
-
-const DEFAULT_COUNTS: Readonly<Record<StepperKey, number>> = { deckCount: 1, minPlayers: 2, maxSeats: 6 };
-
-const DEFAULT_BLIND = '1';
-
-const DEFAULT_TURN_TIME = 30;
 
 const LABEL = 'text-[13px] text-muted-foreground';
 
@@ -44,7 +39,7 @@ interface StepperProps {
   readonly onChange: (value: number) => void;
 }
 
-// A stepper button at the end of its range is disabled, and its hint tells why (demo.md *Disabled controls*).
+// A stepper button at the end of its range is disabled (`aria-disabled`), and its hint tells why (demo.md *Disabled controls*).
 const stepperHint = (label: string, value: number, atEnd: boolean): string | null =>
   atEnd ? hintOf('stepper', { label, value: String(value) }) : null;
 
@@ -58,7 +53,7 @@ const Stepper = ({ label, value, min, max, onChange }: StepperProps): React.JSX.
           size="icon-sm"
           className="flex-auto rounded-none"
           aria-label="Decrease"
-          disabled={value <= min}
+          aria-disabled={value <= min ? true : undefined}
           onClick={() => onChange(value - 1)}
         >
           −
@@ -71,7 +66,7 @@ const Stepper = ({ label, value, min, max, onChange }: StepperProps): React.JSX.
           size="icon-sm"
           className="flex-auto rounded-none"
           aria-label="Increase"
-          disabled={value >= max}
+          aria-disabled={value >= max ? true : undefined}
           onClick={() => onChange(value + 1)}
         >
           +
@@ -81,16 +76,28 @@ const Stepper = ({ label, value, min, max, onChange }: StepperProps): React.JSX.
   </div>
 );
 
-/** The result line of the form: the reaction to the last open, and the query id of a sent open. */
-const OpenResultLine = ({ reaction, queryId, lead }: OpenResult): React.JSX.Element => (
-  <div className="flex items-baseline gap-2.5 text-[13px]">
-    <ReactionLines reaction={reaction} testId="open-result" lead={lead} />
-    {queryId === null ? null : <span className="ml-auto text-muted-foreground">query {queryId.toString()}</span>}
+/**
+ * The result line of the form: the reaction to the last open, and the query id of a sent open. The
+ * reaction area stays in the page before the first open, so that a screen reader sees its changes.
+ * With no open it takes no room.
+ */
+const OpenResultLine = ({ open }: { readonly open: OpenResult | null }): React.JSX.Element => (
+  <div className={open === null ? 'absolute' : 'flex flex-col gap-1 text-[13px]'}>
+    <div className="flex items-baseline gap-2.5">
+      <ReactionLines reaction={open === null ? null : open.reaction} testId="open-result" lead={open?.lead} />
+      {open === null || open.queryId === null ? null : <span className="ml-auto text-muted-foreground">query {open.queryId.toString()}</span>}
+    </div>
+    {open === null ? null : (
+      <span data-testid="open-result-params" className="font-mono text-xs text-muted-foreground">
+        Sent: deck count {open.params.counts.deckCount} · min players {open.params.counts.minPlayers} · max seats {open.params.counts.maxSeats} · blind{' '}
+        {open.params.blindText} · turn time {open.params.turnTime} s
+      </span>
+    )}
   </div>
 );
 
 // The hint of the open button holds the expiry time of the open, so it shows when that time is known (demo.md *Disabled controls*).
-// WIP not final: docs/specs/demo.md Disabled controls, open button, tracked in M5+ — the hint pending, not the hint of the open button, while the open is sent, before its lobby transaction gives the expiry time
+// WIP not final: docs/specs/demo.md Disabled controls, open button, tracked in M5+ — no hint of the open button while the relay has not accepted the open, before the expiry time of its message is known
 const openButtonHint = (pendingOpen: PendingOpen | null): string | null =>
   pendingOpen === null ? null : hintOf('openButton', { expiry: formatClock(pendingOpen.expiresAt) });
 // WIP end: docs/specs/demo.md Disabled controls, open button
@@ -101,43 +108,47 @@ const openButtonHint = (pendingOpen: PendingOpen | null): string | null =>
  */
 export const OpenTableForm = (): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
-  const { players, pendingOpen, connecting } = useAtomValue(snapshotAtom);
-  const [opener, setOpener] = useState(() => (players.length === 0 ? '' : players[0].name));
-  const [blindText, setBlindText] = useState(DEFAULT_BLIND);
-  const [turnTime, setTurnTime] = useState(DEFAULT_TURN_TIME);
-  const [counts, setCounts] = useState(DEFAULT_COUNTS);
+  const { players, pendingOpen, connecting, consoleChannel, mode } = useAtomValue(snapshotAtom);
+  const [values, setValues] = useAtom(openFormAtom);
+  const { blindText, turnTime, counts } = values;
+  const opener = values.opener === '' && players.length > 0 ? players[0].name : values.opener;
+  const setOpener = (name: string): void => setValues((previous) => ({ ...previous, opener: name }));
+  const setBlindText = (text: string): void => setValues((previous) => ({ ...previous, blindText: text }));
+  const setTurnTime = (seconds: number): void => setValues((previous) => ({ ...previous, turnTime: seconds }));
   const [open, setOpen] = useAtom(openResultAtom);
   const sending = open !== null && open.reaction.kind === 'sending';
-  const openHint = connecting ? hintOf('connecting') : sending ? openButtonHint(pendingOpen) : null;
+  const keysUnreadable = chain.testKeys?.unreadable === true;
+  const openHint = keysUnreadable ? hintOf('unreadableKeys') : connecting ? hintOf('connecting') : sending ? openButtonHint(pendingOpen) : null;
 
-  const resultOf = (sent: OpenLogEntry | ConsoleRefusal): OpenResult => {
+  const resultOf = (sent: OpenLogEntry | ConsoleRefusal, shown: OpenFormValues): OpenResult => {
     if ('result' in sent && sent.result.ok) {
       const label = openedTableLabel(sent.result.table, chain.snapshot().tables);
 
-      return { reaction: { kind: 'ok', text: `${label} is open` }, queryId: sent.queryId };
+      return { reaction: { kind: 'ok', text: `${label} is open` }, params: shown, queryId: sent.queryId };
     }
 
     if (!('result' in sent)) {
-      return { reaction: openReaction(sent, opener), queryId: null };
+      return { reaction: openReaction(sent, opener, mode), params: shown, queryId: null };
     }
     // C8 OpenNoReply has no TableOpenRefused, because the lobby sent no message (demo.md *Reaction layout*).
     const lead = 'exitCode' in sent.result && sent.result.exitCode !== null ? 'TableOpenRefused ·' : undefined;
 
-    return { reaction: openReaction(sent, opener), queryId: sent.queryId, lead };
+    return { reaction: openReaction(sent, opener, mode), params: shown, queryId: sent.queryId, lead };
   };
 
   // The blind field follows the amount rules of demo.md *Reactions*, with no zero check.
   const send = (): void => {
     const blind = checkAmountText(blindText, { zeroCheck: false });
     if (!blind.ok) {
-      setOpen({ reaction: amountReaction(blind, 'open'), queryId: null });
+      setOpen({ reaction: amountReaction(blind, 'open', mode), params: { ...values, opener }, queryId: null });
 
       return;
     }
     const params = { blind: blind.amount, turnTime, ...counts };
-    setOpen({ reaction: sendingReaction(), queryId: null, waiting: { opener, params } });
+    const shown = { ...values, opener };
+    setOpen({ reaction: sendingReaction(), params: shown, queryId: null, waiting: { opener, params } });
     chain.openTable(opener, params).then(
-      (sent) => setOpen(resultOf(sent)),
+      (sent) => setOpen(resultOf(sent, shown)),
       (error: unknown) => {
         setOpen(null);
         console.error('The open of a table failed: %o', error);
@@ -169,7 +180,10 @@ export const OpenTableForm = (): React.JSX.Element => {
             <SelectContent>
               {players.map(({ name, ton }) => (
                 <SelectItem key={name} value={name}>
-                  {name} <span className="font-mono text-muted-foreground">· {formatTon(ton, 2)} TON</span>
+                  {name}{' '}
+                  <span className="font-mono text-muted-foreground">
+                    · <WalletValue text={formatTonOrDash(ton, 2)} reading={ton === null} stale={isOffline(consoleChannel)} /> TON
+                  </span>
                 </SelectItem>
               ))}
             </SelectContent>
@@ -198,19 +212,25 @@ export const OpenTableForm = (): React.JSX.Element => {
             className="grid grid-cols-4 overflow-hidden rounded-md border border-input bg-secondary"
           >
             {TURN_TIMES.map((seconds) => (
-              <Button
+              // In testnet mode, the choice 5 s has a hint (demo.md *Open a table form*).
+              <Hint
                 key={seconds}
-                variant="ghost"
-                size="sm"
-                aria-pressed={turnTime === seconds}
-                className={cn(
-                  'rounded-none border-r border-input last:border-r-0',
-                  turnTime === seconds ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground' : '',
-                )}
-                onClick={() => setTurnTime(seconds)}
+                text={mode === 'testnet' && seconds === SHORT_TURN_TIME ? SHORT_TURN_TIME_HINT : null}
+                className="border-r border-input last:border-r-0"
               >
-                {seconds} s
-              </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={turnTime === seconds}
+                  className={cn(
+                    'w-full rounded-none',
+                    turnTime === seconds ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground' : '',
+                  )}
+                  onClick={() => setTurnTime(seconds)}
+                >
+                  {seconds} s
+                </Button>
+              </Hint>
             ))}
           </div>
         </div>
@@ -221,13 +241,13 @@ export const OpenTableForm = (): React.JSX.Element => {
             value={counts[key]}
             min={min}
             max={max}
-            onChange={(value) => setCounts((previous) => ({ ...previous, [key]: value }))}
+            onChange={(value) => setValues((previous) => ({ ...previous, counts: { ...previous.counts, [key]: value } }))}
           />
         ))}
         <p className="text-xs text-muted-foreground">
           The console sends each value as it is. The lobby checks it and refuses a bad value with its code.
         </p>
-        {open === null ? null : <OpenResultLine {...open} />}
+        <OpenResultLine open={open} />
         <div className="mt-auto pt-1">
           {/* The open button shows a spinner until the reply of the lobby (demo.md *Reactions*, **Pending actions**). */}
           <PendingButton size="lg" className="w-full font-semibold" hintClassName="flex w-full" pending={sending} hint={openHint} onClick={send}>

@@ -69,5 +69,7 @@ export const readSnapshot = async (
     openLog,
     pendingOpen,
     connecting: false,
+    consoleChannel: null,
+    tableChannels: new Map(),
   };
 };

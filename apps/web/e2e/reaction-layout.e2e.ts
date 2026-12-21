@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { openConsole } from './support/console';
 import { openTable, openTablePage } from './support/lobby';
+import { nextCardsButton } from './support/next-cards';
 import { expectReaction, settledReaction } from './support/reaction';
 import { deposit, openTestTable, playerRow, rowAction } from './support/table';
 import { expect, test } from './support/test';
@@ -153,4 +154,30 @@ test('demo#8 an amount longer than the amount slot shows shortened, and the hint
     'ellipsis',
   ]);
   expect((await boxOf(trigger)).width).toBe((await boxOf(page.getByTestId('wallet-balance-Dave'))).width);
+});
+
+/** Gives the value of `aria-live` of the nearest region of the reaction with the `data-testid` `testId`. */
+const liveOf = (scope: Page | Locator, testId: string): Promise<string | null> =>
+  scope.getByTestId(testId).evaluate((line) => line.closest('[aria-live]')?.getAttribute('aria-live') ?? null);
+
+test('demo#8 live regions: each reaction area is a polite live region, before and after its reaction', async ({ page }) => {
+  await openConsole(page);
+  const form = page.getByTestId('open-form');
+  expect(await liveOf(form, 'open-result')).toBe('polite');
+  await form.getByLabel('Blind (DGS)').fill('0');
+  await openTable(page);
+  await settledReaction(form, 'open-result');
+  expect(await liveOf(form, 'open-result')).toBe('polite');
+
+  await openTestTable(page);
+  expect(await liveOf(page, 'row-result-Dave')).toBe('polite');
+  await page.getByTestId('wallet-balance-Dave').click();
+  expect(await liveOf(page, 'popover-result')).toBe('polite');
+  await page.keyboard.press('Escape');
+  await rowAction(page, 'Dave', 'Join');
+  await settledReaction(page, 'row-result-Dave');
+  expect(await liveOf(page, 'row-result-Dave')).toBe('polite');
+
+  await nextCardsButton(page).click();
+  expect(await liveOf(page, 'next-cards-message')).toBe('polite');
 });

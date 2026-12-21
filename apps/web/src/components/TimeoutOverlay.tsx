@@ -1,3 +1,5 @@
+import { StaleValue } from '@/components/StaleValue';
+import { WaitingHeader } from '@/components/WaitingHeader';
 import { Button } from '@/components/ui/button';
 import type { OverlayState } from '@/game/card-wait';
 
@@ -7,18 +9,26 @@ interface TimeoutOverlayProps {
   readonly player: string;
   /** True when the Timeout removed the seat of the player (the second Timeout in a row). */
   readonly seatRemoved: boolean;
-  /** The player of the screen that the click shows next (`overlayNextPlayer`), or `null` with none. */
-  readonly nextPlayer: string | null;
+  /** The round id of the timed-out round, or `null` with none. */
+  readonly roundId: bigint | null;
+  /** The reason text of the Stuck state (`stuckText`). */
+  readonly stuck: string;
+  /** True while the table channel is offline: the states Waiting and Stuck can be old. */
+  readonly stale: boolean;
   readonly onNext: () => void;
 }
 
-const Waiting = ({ player, children }: { readonly player: string; readonly children: React.ReactNode }): React.JSX.Element => (
+const Waiting = ({ player, stale, children }: { readonly player: string; readonly stale: boolean; readonly children: React.ReactNode }): React.JSX.Element => (
   <>
     <p className="font-semibold">
-      <span aria-hidden="true">⚠ </span>
-      {player}&apos;s turn is expired.
+      <StaleValue stale={stale}>
+        <span aria-hidden="true">⚠ </span>
+        {player}&apos;s turn is expired.
+      </StaleValue>
     </p>
-    <p className="text-[13px] text-muted-foreground">{children}</p>
+    <p className="text-[13px] text-muted-foreground">
+      <StaleValue stale={stale}>{children}</StaleValue>
+    </p>
   </>
 );
 
@@ -26,25 +36,23 @@ const Waiting = ({ player, children }: { readonly player: string; readonly child
  * The dim overlay over the on-turn card when the turn is expired (demo.md *On-turn card*,
  * **Timeout overlay**). Only the state "timed out" has a button. The button sends no message.
  */
-export const TimeoutOverlay = ({ state, player, seatRemoved, nextPlayer, onNext }: TimeoutOverlayProps): React.JSX.Element => (
+export const TimeoutOverlay = ({ state, player, seatRemoved, roundId, stuck, stale, onNext }: TimeoutOverlayProps): React.JSX.Element => (
   <div
     data-testid="timeout-overlay"
     role="status"
     className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-background/85 px-8 text-center"
   >
-    {state === 'waiting' ? <Waiting player={player}>The console waits for the Timeout of the maintainer.</Waiting> : null}
+    {state === 'waiting' ? <Waiting player={player} stale={stale}>The console waits for the Timeout of the maintainer.</Waiting> : null}
     {state === 'stuck' ? (
-      <Waiting player={player}>
-        The maintainer TON is too low, so the maintainer sends no Timeout. Press &quot;Faucet +10 TON&quot; in the status bar.
-      </Waiting>
+      <Waiting player={player} stale={stale}>{stuck}</Waiting>
     ) : null}
     {state === 'timedOut' ? (
       <>
+        <div className="absolute inset-x-0 top-0">
+          <WaitingHeader name={player} roundId={roundId} outcome="timeout" />
+        </div>
         <p className="text-base font-semibold">{player} has timed out</p>
         {seatRemoved ? <p className="text-[13px]">{player} leaves the seat</p> : null}
-        <p className="text-[13px] text-muted-foreground">
-          Next on turn: <span className="text-foreground">{nextPlayer ?? 'no player'}</span>
-        </p>
         <Button size="lg" className="mt-2 font-semibold" onClick={onNext}>
           Timed out, next round
         </Button>

@@ -1,5 +1,6 @@
-import { chainTime } from './support/console';
-import { deposit, openTestTable, playerRow, rowAction, seatTwo } from './support/table';
+import { chainTime, setNextCards } from './support/console';
+import { cardButton } from './support/scenarios';
+import { deposit, openTestTable, playerRow, rowAction, seatTwo, tableOfPage } from './support/table';
 import { expect, test } from './support/test';
 
 const PLAYERS = ['Alice', 'Bob', 'Carol', 'Dave', 'Erin'] as const;
@@ -89,4 +90,43 @@ test('demo#1 a refused row action shows the exit code', async ({ page }) => {
   await rowAction(page, 'Alice', 'Pass');
 
   await expect(page.getByTestId('row-result-Alice')).toHaveText('1301 NotOnTurn');
+});
+
+test('demo#1 the seat ring keeps its places', async ({ page }) => {
+  await openTestTable(page);
+  const table = await tableOfPage(page);
+  const seats = page.getByTestId('seat-ring').locator('[data-testid^="ring-seat-"]');
+  const placeOf = (name: string) => page.getByTestId(`ring-seat-${name}`).getAttribute('style');
+  const outlined = (name: string) =>
+    page.getByTestId(`ring-seat-${name}`).locator('div.shadow-\\[0_0_0_2px_var\\(--panel\\)\\,0_0_0_4px_var\\(--acc\\)\\]');
+  expect(await setNextCards(page, table, [2, 8, 3, 9, 4, 10, 5, 11])).toEqual({ ok: true });
+  for (const name of ['Alice', 'Bob', 'Carol']) {
+    await deposit(page, name, '50');
+    await rowAction(page, name, 'Join');
+    await expect(page.getByTestId(`seated-row-${name}`)).toBeVisible();
+  }
+  const places = [await placeOf('Alice'), await placeOf('Bob'), await placeOf('Carol')];
+  expect(new Set(places).size).toBe(3);
+  await expect(page.getByTestId('seat-ring')).toHaveAccessibleName('Seats in seat order');
+  await expect(page.getByText(/^seated · min \d+$/)).toBeVisible();
+
+  for (const onTurn of ['Alice', 'Bob', 'Carol']) {
+    await expect(page.getByTestId('turn-player')).toHaveText(onTurn);
+    await expect(seats.first()).toHaveAttribute('data-testid', 'ring-seat-Alice');
+    await expect(outlined(onTurn)).toHaveCount(1);
+    await expect(page.locator('[data-testid^="ring-seat-"] div.shadow-\\[0_0_0_2px_var\\(--panel\\)\\,0_0_0_4px_var\\(--acc\\)\\]')).toHaveCount(1);
+    expect([await placeOf('Alice'), await placeOf('Bob'), await placeOf('Carol')]).toEqual(places);
+    await cardButton(page, 'Pass').click();
+  }
+
+  await deposit(page, 'Dave', '50');
+  await rowAction(page, 'Dave', 'Join');
+  await expect(seats).toHaveCount(4);
+  await expect(seats.first()).toHaveAttribute('data-testid', 'ring-seat-Alice');
+  expect(await seats.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-testid')))).toEqual([
+    'ring-seat-Alice',
+    'ring-seat-Bob',
+    'ring-seat-Carol',
+    'ring-seat-Dave',
+  ]);
 });

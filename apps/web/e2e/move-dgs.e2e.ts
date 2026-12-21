@@ -123,3 +123,37 @@ test('demo#1 the 1203 fix button opens the popover in Deposit with the short amo
   await expect(popover.getByRole('textbox')).toHaveValue('0.000000001');
   expect((await messageLog(page)).length).toBe(sent);
 });
+
+test('demo#1 a row button after the 1203 fix button opens with an empty field, and a second fix press sets the short amount again', async ({ page }) => {
+  await openTestTable(page);
+  await deposit(page, 'Carol', '0.999999999');
+  await rowAction(page, 'Carol', 'Join');
+  const popover = page.getByRole('dialog');
+  const direction = popover.getByRole('radiogroup', { name: 'Direction' });
+  const amount = popover.getByRole('textbox');
+  const fix = page.getByRole('button', { name: 'Deposit 0.000000001 DGS', exact: true });
+
+  await fix.click();
+  await expect(amount).toHaveValue('0.000000001');
+
+  await page.getByTestId('move-withdraw-Carol').click();
+  await expect(direction.getByRole('radio', { name: 'Withdraw' })).toBeChecked();
+  await expect(amount).toHaveValue('');
+
+  await fix.click();
+  await expect(direction.getByRole('radio', { name: 'Deposit' })).toBeChecked();
+  await expect(amount).toHaveValue('0.000000001');
+});
+
+test('demo#1 the 1203 fix button sets the short amount while the popover is open in Deposit', async ({ page }) => {
+  await openTestTable(page);
+  await deposit(page, 'Carol', '0.999999999');
+  await rowAction(page, 'Carol', 'Join');
+  const amount = page.getByRole('dialog').getByRole('textbox');
+
+  await page.getByTestId('move-deposit-Carol').click();
+  await amount.fill('7');
+  await page.getByRole('button', { name: 'Deposit 0.000000001 DGS', exact: true }).click();
+
+  await expect(amount).toHaveValue('0.000000001');
+});

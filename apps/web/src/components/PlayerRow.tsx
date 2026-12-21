@@ -171,10 +171,9 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
               reaction={popoverReaction()}
               open={moveOpen}
               onOpenChange={(next) => {
+                // Each open by a row button or a close clears the preset (demo.md *Move DGS popover*).
+                setFixPreset(null);
                 setMoveOpen(next);
-                if (next === null) {
-                  setFixPreset(null);
-                }
               }}
               preset={fixPreset}
               onSend={(direction, amount) =>

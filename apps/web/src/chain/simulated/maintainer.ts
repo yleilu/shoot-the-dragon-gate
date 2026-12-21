@@ -58,14 +58,23 @@ export const createMaintainer = (context: MaintainerContext): Maintainer => {
     lastTimeouts.set(table, { roundId, state: 'sent' });
     inFlight.add(key);
     sent += 1;
-    const restore = (): void => {
-      if (previous === undefined) {
+    let ended = false;
+    // Runs in the last block of the trace, so the snapshot of the finality block holds the last Timeout.
+    const end = (confirmed: boolean): void => {
+      if (ended) {
+        return;
+      }
+      ended = true;
+      inFlight.delete(key);
+      if (confirmed) {
+        lastTimeouts.set(table, { roundId, state: 'confirmed' });
+      } else if (previous === undefined) {
         lastTimeouts.delete(table);
       } else {
         lastTimeouts.set(table, previous);
       }
     };
-    const { settled } = await fillerGuard(table, null, () =>
+    const { settled, finished } = await fillerGuard(table, null, () =>
       tables.enqueue({
         table,
         from: 'maintainer',
@@ -73,24 +82,17 @@ export const createMaintainer = (context: MaintainerContext): Maintainer => {
         op: 'Timeout',
         roundId,
         send: () => contract.sendTimeout(maintainer.getSender(), minTon('Timeout', world.feePrices()), { roundId }),
+        onEnded: ({ outcome }) => end(outcome.ok),
       }),
     );
-    const applied = settled.then(
-      (result) => {
-        inFlight.delete(key);
-        if (result.ok) {
-          lastTimeouts.set(table, { roundId, state: 'confirmed' });
-        } else {
-          restore();
-        }
-      },
-      (error: unknown) => {
-        inFlight.delete(key);
-        restore();
+    // `finished` rejects only with the error of `settled`, and `settleInJob` reports that error.
+    finished.catch(() => undefined);
+    await settleInJob(
+      settled.catch((error: unknown) => {
+        end(false);
         throw error;
-      },
+      }),
     );
-    await settleInJob(applied);
   };
 
   return {

@@ -39,10 +39,10 @@ const packValues = (values: readonly number[]): bigint =>
 
 /**
  * Creates the send of one `SetNextCards` from `operator` with the minimum TON of a
- * `SetNextCards` at the fee prices of the chain. At its result, it logs the
- * message with its cards and records its result on the table view. When the table accepts it, the
- * queue copy becomes `values`, with the filler mark when `filler` is true (`demo.md` *Queue copy*,
- * step 1). It runs inside a serial job, waits for no block and publishes nothing.
+ * `SetNextCards` at the fee prices of the chain. When the table accepts it, the queue copy becomes
+ * `values` at the transaction of the table, with the filler mark when `filler` is true (`demo.md`
+ * *Queue copy*, step 1). At its result, it logs the message with its cards and records a refusal on
+ * the table view. It runs inside a serial job, waits for no block and publishes nothing.
  *
  * @param world - The simulated world with the operator wallet.
  * @param tables - The table registry.
@@ -62,11 +62,16 @@ export const createSendList =
       op: 'SetNextCards',
       cards: values,
       send: () => contract.sendSetNextCards(world.operator.getSender(), minTon('SetNextCards', world.feePrices()), { cards: { ref: nextCards } }),
+      // demo.md *Queue copy*, step 1, at the transaction of the table, so a later draw removes a card of this list.
+      atTable: (view, accepted) =>
+        accepted ? { ...view, queueCopy: [...values], queueFiller: filler && values.length > 0, nextCardsResult: { ok: true } } : view,
     });
 
     return {
       settled: settled.then((result) => {
-        tables.recordNextCards(table, values, filler, result);
+        if (!result.ok) {
+          tables.recordNextCardsRefusal(table, result);
+        }
 
         return result;
       }),
@@ -83,33 +88,46 @@ export interface Guarded extends Settling {
  * a Leave of the player on turn (`demo.md` *Next cards control*, **A waiting turn with no hit
  * draw**). When the first card of the queue copy is the filler, the guard first puts the queue copy
  * less its first card on the list of the next block, then the message. It runs inside a serial job,
- * so both messages go on the list of one block. When the table refuses the message, a new serial job
- * puts the earlier list on the list of the next block.
+ * so both messages go on the list of one block. When the table refuses the message and the turn of
+ * that player in that round still waits, a new serial job puts the earlier list on the list of the
+ * next block. When the turn ended, for example with a Timeout, the next round already drew its cards,
+ * so the guard sends nothing more.
  *
  * @param sendList - The send of one `SetNextCards`.
- * @param context - The table registry, the serial runner and the step at the end of the job of a send.
+ * @param context - The table registry, the serial runner, the step at the end of the job of a send and
+ *   the error handler of a message whose result no caller waits for.
  * @returns The guard: `onTurn` is the sender of a Pass or a Leave, or `null` for a Timeout.
  */
 export const createFillerGuard =
-  (sendList: SendList, context: Pick<NextCardsContext, 'tables' | 'run' | 'afterSend'>) =>
+  (sendList: SendList, context: Pick<NextCardsContext, 'tables' | 'run' | 'afterSend'> & { readonly onError: (error: unknown) => void }) =>
   async (table: string, onTurn: string | null, send: () => Promise<Settling>): Promise<Guarded> => {
-    const { tables, run, afterSend } = context;
-    const { queueCopy, queueFiller, turn } = tables.view(table);
+    const { tables, run, afterSend, onError } = context;
+    const { queueCopy, queueFiller, turn, roundId } = tables.view(table);
     const playerOnTurn = turn !== null && (onTurn === null || turn.player === onTurn);
-    if (!queueFiller || !playerOnTurn) {
+    if (!queueFiller || turn === null || !playerOnTurn) {
       const { settled } = await send();
 
       return { settled, finished: settled };
     }
     const earlier = [...queueCopy];
-    await sendList(table, earlier.slice(1), false);
+    const dropped = await sendList(table, earlier.slice(1), false);
+    dropped.settled.catch(onError);
     const { settled } = await send();
+    // True while the turn of the guarded player in the round of the guarded message still waits.
+    const turnWaits = (): boolean => {
+      const now = tables.view(table);
+
+      return now.roundId === roundId && now.turn !== null && now.turn.player === turn.player;
+    };
     const finished = settled.then(async (result) => {
       if (!result.ok) {
         await run(async () => {
+          if (!turnWaits()) {
+            return;
+          }
           const again = await sendList(table, earlier, true);
-          await afterSend(again.settled);
-        });
+          await afterSend(again.settled.catch(onError));
+        }).catch(onError);
       }
 
       return result;

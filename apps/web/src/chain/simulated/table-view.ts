@@ -186,9 +186,14 @@ export const foldEvents = (view: TableView, events: readonly TableEvent[], names
  * @param view - The table view before the first message.
  * @param groups - The events of each message, in order.
  * @param names - The player names by raw address.
+ * @param after - An optional change of the view after the events of the message `index`.
  */
-export const foldEventGroups = (view: TableView, groups: readonly (readonly TableEvent[])[], names: PlayerNames): TableView =>
-  foldEachGroup(view, groups, names).at(-1) ?? view;
+export const foldEventGroups = (
+  view: TableView,
+  groups: readonly (readonly TableEvent[])[],
+  names: PlayerNames,
+  after?: (index: number, view: TableView) => TableView,
+): TableView => foldEachGroup(view, groups, names, after).at(-1) ?? view;
 
 /**
  * Folds the events of several messages, in order, as `foldEventGroups` does. Gives the view after
@@ -197,17 +202,20 @@ export const foldEventGroups = (view: TableView, groups: readonly (readonly Tabl
  * @param view - The table view before the first message.
  * @param groups - The events of each message, in order.
  * @param names - The player names by raw address.
+ * @param after - An optional change of the view after the events of the message `index`.
  */
 export const foldEachGroup = (
   view: TableView,
   groups: readonly (readonly TableEvent[])[],
   names: PlayerNames,
+  after?: (index: number, view: TableView) => TableView,
 ): readonly TableView[] =>
   groups
-    .reduce<readonly Fold[]>((folds, events) => {
+    .reduce<readonly Fold[]>((folds, events, index) => {
       const outer = folds.at(-1) ?? { view, gates: new Map(), pot: view.pot };
+      const folded = events.reduce<Fold>((fold, event) => foldEvent(fold, event, events, names), outer);
 
-      return [...folds, events.reduce<Fold>((fold, event) => foldEvent(fold, event, events, names), outer)];
+      return [...folds, after === undefined ? folded : { ...folded, view: after(index, folded.view) }];
     }, [])
     .map((fold) => fold.view);
 

@@ -154,19 +154,27 @@ describe('open a table through the lobby', () => {
     const { chain, world } = test;
     const hops = recordHops(test);
     const opens = () => chain.messageLog().filter(({ op }) => op === 'OpenTable');
+    let published: ChainSnapshot | null = null;
+    chain.subscribe((snapshot) => {
+      published = snapshot;
+    });
 
     const seen = watch(chain.openTable('Carol', createParams()));
     await jobsDone(test.run);
     let resultBlock = -1;
+    let shownLog: ChainSnapshot['openLog'] = [];
     for (let blocks = 0; seen.result === null && blocks < 30; blocks += 1) {
       await nextBlock(test, blockMs);
       resultBlock = chain.blockNumber();
+      shownLog = (published as ChainSnapshot | null)?.openLog ?? [];
     }
 
     const [opened] = opens();
     expect(seen.result).toMatchObject({ queryId: 1n, result: { ok: true } });
     expect(opened?.lastBlock).toBeGreaterThan(opened?.block ?? 0);
     expect(resultBlock).toBe((opened?.lastBlock ?? 0) + 1);
+    // The snapshot that the page gets at the finality block holds the open log entry.
+    expect(shownLog).toEqual([expect.objectContaining({ queryId: 1n, result: expect.objectContaining({ ok: true }) })]);
 
     chain.stopOpenReplies();
     void chain.openTable('Dave', createParams());

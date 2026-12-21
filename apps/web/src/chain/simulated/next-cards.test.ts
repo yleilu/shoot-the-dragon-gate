@@ -216,4 +216,31 @@ describe('demo#4 Send of the next cards control during a waiting turn', () => {
     expect(again?.block).toBe((pass?.lastBlock ?? 0) + 2);
     expect(testTableOf(chain)).toMatchObject({ queueCopy: earlier, queueFiller: true });
   });
+
+  test('demo#4 demo#2 after a Timeout ends the round, a refused Pass sends the earlier list no more', async () => {
+    const blockMs = 400;
+    const test = await startTestChain({ blockMs });
+    const { chain } = test;
+    const settle = inBlocks(test, blockMs);
+    const address = await seatPlayers(chain, false, settle);
+    expectOk('send', await settle(chain.testControls.sendNextCards(address, POST)));
+    const earlier = chain.messageLog().at(-1)?.cards ?? [];
+    const { roundId, turn } = testTableOf(chain);
+    // The Pass goes on the list before the turn deadline, and it reaches the table after the deadline.
+    test.clock.set((turn?.deadline ?? 0) * 1e3 - blockMs);
+    const start = chain.messageLog().length;
+
+    expect(await settle(chain.pass('Bob', address))).toEqual({ ok: false, exitCode: 1302, name: 'TurnExpired' });
+    await jobsDone(test.run);
+    for (let blocks = 0; blocks < 5; blocks += 1) {
+      await nextBlock(test, blockMs);
+    }
+
+    const messages = chain.messageLog().slice(start);
+    expect(messages.filter(({ op }) => op === 'Timeout')).toEqual([expect.objectContaining({ roundId, ok: true })]);
+    expect(messages.filter(({ op, cards }) => op === 'SetNextCards' && cards?.length === earlier.length)).toEqual([]);
+    expect(testTableOf(chain).roundId).toBe(roundId + 1n);
+    expect(turnRanks(chain)).toEqual([2, 8]);
+    expect(testTableOf(chain)).toMatchObject({ queueCopy: earlier.slice(3), queueFiller: false });
+  });
 });

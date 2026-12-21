@@ -102,7 +102,8 @@ const captureExternal = async (blockchain: Blockchain, send: () => Promise<SendM
   return message;
 };
 
-const resultOf = (transactions: readonly BlockchainTransaction[]): SendMessageResult => ({
+/** The result of a send from the transactions of its trace. */
+export const resultOf = (transactions: readonly BlockchainTransaction[]): SendMessageResult => ({
   transactions: [...transactions],
   events: transactions.flatMap(({ events }) => events),
   externals: transactions.flatMap(({ externals }) => externals),

@@ -6,7 +6,7 @@ import { OPEN_BOUNCE_WINDOW_S } from './open-window';
 import { isTo } from './start';
 import type { SimulatedWorld } from './start';
 import { readLobbyTables } from './table-list';
-import type { TableRegistry } from './tables';
+import type { LoggedResult, TableRegistry } from './tables';
 import { walletTonRefusal } from './wallet-ton';
 
 export interface LobbyContext {
@@ -200,13 +200,50 @@ export const createLobby = (context: LobbyContext): Lobby => {
     }, Promise.resolve());
   };
 
-  const open = async (opener: string, params: TableParamsInput, queryId: bigint, openTon: bigint): Promise<{ readonly traced: Promise<SendResult> }> => {
+  const record = (sent: Waiting['sent'], result: OpenTableResult): OpenLogEntry => {
+    const entry: OpenLogEntry = { ...sent, result };
+    log.unshift(entry);
+
+    return entry;
+  };
+
+  // The result of an open from the transactions of its trace.
+  const sendResultOf = ({ result, outcome }: LoggedResult, opener: Address, queryId: bigint): SendResult => {
+    const found = openResultOf(result.transactions, outcome, { lobby: lobby.address, opener, queryId });
+    if (found !== null) {
+      return { result: found };
+    }
+    if (!outcome.ok) {
+      return { result: outcome };
+    }
+
+    return { openedAt: lobbyTimeOf(result.transactions, lobby.address) };
+  };
+
+  /**
+   * Puts the open on the list of the next block. When its trace ends, in its last block, the open log
+   * gets its entry, or the open waits for its expiry time. `traced` resolves at the finality block.
+   */
+  const open = async (sent: Waiting['sent'], openTon: bigint): Promise<SentOpen> => {
+    const { opener, params, queryId } = sent;
     const wallet = walletOf(opener);
     const openTable = { queryId, params: tableParamsOf(params) };
     const stopped = repliesStopped;
     repliesStopped = false;
     // The stop of misuse case 42: the trace ends after the deploy transaction of the table.
     const stopAfter = stopped ? (transaction: Transaction) => isDeployFrom(transaction, lobby.address) : undefined;
+    let ended = false;
+    const end = (): void => {
+      if (!ended) {
+        ended = true;
+        opening -= 1;
+        readDue = true;
+      }
+    };
+    let resolveEntry: (entry: OpenLogEntry) => void = () => undefined;
+    const entry = new Promise<OpenLogEntry>((resolve) => {
+      resolveEntry = resolve;
+    });
     opening += 1;
     const { settled } = await tables.enqueueLogged({
       from: opener,
@@ -214,38 +251,23 @@ export const createLobby = (context: LobbyContext): Lobby => {
       op: 'OpenTable',
       send: () => lobby.sendOpenTable(wallet.getSender(), openTon, openTable),
       ...(stopAfter === undefined ? {} : { stopAfter }),
+      onEnded: (logged) => {
+        end();
+        const sendResult = sendResultOf(logged, wallet.address, queryId);
+        if ('result' in sendResult) {
+          resolveEntry(record(sent, sendResult.result));
+        } else {
+          const { openedAt } = sendResult;
+          waiting.push({ sent, openedAt, expiresAt: openedAt + OPEN_BOUNCE_WINDOW_S, resolve: resolveEntry });
+        }
+      },
     });
-    const ended = (): void => {
-      opening -= 1;
-      readDue = true;
-    };
-    const traced = settled.then(
-      ({ result, outcome }): SendResult => {
-        ended();
-        const found = openResultOf(result.transactions, outcome, { lobby: lobby.address, opener: wallet.address, queryId });
-        if (found !== null) {
-          return { result: found };
-        }
-        if (!outcome.ok) {
-          return { result: outcome };
-        }
+    const traced = settled.catch((error: unknown) => {
+      end();
+      throw error;
+    });
 
-        return { openedAt: lobbyTimeOf(result.transactions, lobby.address) };
-      },
-      (error: unknown) => {
-        ended();
-        throw error;
-      },
-    );
-
-    return { traced };
-  };
-
-  const record = (sent: Waiting['sent'], result: OpenTableResult): OpenLogEntry => {
-    const entry: OpenLogEntry = { ...sent, result };
-    log.unshift(entry);
-
-    return entry;
+    return { settled: traced.then(() => entry), traced };
   };
 
   return {
@@ -258,20 +280,7 @@ export const createLobby = (context: LobbyContext): Lobby => {
       }
       lastQueryId += 1n;
       const queryId = lastQueryId;
-      const sent = { queryId, opener, params };
-      const { traced } = await open(opener, params, queryId, openTon);
-      const settled = traced.then((sendResult) => {
-        if ('result' in sendResult) {
-          return record(sent, sendResult.result);
-        }
-        const { openedAt } = sendResult;
-
-        return new Promise<OpenLogEntry>((resolve) => {
-          waiting.push({ sent, openedAt, expiresAt: openedAt + OPEN_BOUNCE_WINDOW_S, resolve });
-        });
-      });
-
-      return { settled, traced };
+      return open({ queryId, opener, params }, openTon);
     },
     addNewTables,
     openLog: () => [...log],

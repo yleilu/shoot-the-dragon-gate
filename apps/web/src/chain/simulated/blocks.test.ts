@@ -147,6 +147,30 @@ describe('blocks of the simulated chain', () => {
     expect(firstBlock).toEqual([walletOf(test.world, 'Bob').address.toString(), walletOf(test.world, 'Alice').address.toString()]);
   });
 
+  test('demo#2 a trace shows its state at its last block, also while a different trace of the table runs', async () => {
+    const test = await startSeated();
+    const deposit = watch(test.chain.deposit('Alice', test.address, UNIT));
+    await jobsDone(test.run);
+    await nextBlock(test);
+    const pass = watch(test.chain.pass('Bob', test.address));
+    await jobsDone(test.run);
+    const rounds = (): number => testTableOf(test.chain).history.filter((entry) => entry.kind === 'round').length;
+    const roundsBefore = rounds();
+    const shown = new Map<number, { readonly player: string | null; readonly rounds: number }>();
+
+    for (let blocks = 0; (pass.result === null || deposit.result === null) && blocks < MAX_BLOCKS; blocks += 1) {
+      await nextBlock(test);
+      shown.set(test.chain.blockNumber(), { player: testTableOf(test.chain).turn?.player ?? null, rounds: rounds() - roundsBefore });
+    }
+
+    expect(pass.result).toEqual({ ok: true });
+    expect(deposit.result).toEqual({ ok: true });
+    const passEntry = lastEntry(test.chain, 'Pass');
+    expect(lastEntry(test.chain, 'AskToTransfer').lastBlock).toBeGreaterThan(passEntry.lastBlock);
+    expect(shown.get(passEntry.lastBlock - 1)).toEqual({ player: 'Bob', rounds: 0 });
+    expect(shown.get(passEntry.lastBlock)).toEqual({ player: 'Alice', rounds: 1 });
+  });
+
   test('demo#2 blockMs 0 keeps the result in the send', async () => {
     const { chain, world } = await startTestChain();
     const blocks = createBlocks(world.blockchain, 0);

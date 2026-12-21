@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { LoggedMessage } from './chain';
-import type { LastTimeout } from '../types';
+import type { ChainSnapshot, LastTimeout } from '../types';
 import { expectOk, inBlocks, nextBlock, seatTwo, startTestChain, testTableOf, tickAt } from './support';
 
 const BLOCK_MS = 400;
@@ -86,6 +86,18 @@ describe('simulated maintainer', () => {
   test('demo#2 one Timeout for each round in flight', async () => {
     const test = await startTestChain({ blockMs: BLOCK_MS });
     const address = await seatTwo(test.chain, { queue: QUEUE, settle: inBlocks(test, BLOCK_MS) });
+    // The snapshot that the page got at the start of the last block.
+    let published: ChainSnapshot | null = null;
+    test.chain.subscribe((snapshot) => {
+      published = snapshot;
+    });
+    const publishedOf = (): ChainSnapshot => {
+      if (published === null) {
+        throw new Error('No snapshot was published');
+      }
+
+      return published;
+    };
     const { roundId, turn } = testTableOf(test.chain);
     test.clock.set((turn?.deadline ?? 0) * 1e3);
     await nextBlock(test, BLOCK_MS);
@@ -98,7 +110,7 @@ describe('simulated maintainer', () => {
     const states: { block: number; timeouts: number; sent: number; lastTimeout: LastTimeout | null }[] = [];
     while (timeoutsOf(test.chain.messageLog()).length === 0 && states.length < 30) {
       await nextBlock(test, BLOCK_MS);
-      const snapshot = test.chain.snapshot();
+      const snapshot = publishedOf();
       states.push({
         block: test.chain.blockNumber(),
         timeouts: timeoutsOf(test.chain.messageLog()).length,

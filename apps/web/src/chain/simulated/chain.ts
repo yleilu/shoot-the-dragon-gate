@@ -102,7 +102,7 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
       settled.catch(onError);
     }
   };
-  const fillerGuard = createFillerGuard(createSendList(world, tables), { tables, run, afterSend: (settled) => afterSend(settled) });
+  const fillerGuard = createFillerGuard(createSendList(world, tables), { tables, run, afterSend: (settled) => afterSend(settled), onError });
   const maintainer = createMaintainer({ world, tables, fillerGuard, settleInJob });
   const views = (): readonly TableView[] =>
     tables.views().map((view) => ({ ...view, lastTimeout: maintainer.lastTimeout(view.address) }));

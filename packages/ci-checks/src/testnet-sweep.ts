@@ -1,19 +1,22 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fromNano } from '@ton/core';
 import type { Address } from '@ton/core';
 
 import { oldWallet, readOldKeys, readPlan, readPlayerAddresses } from './testnet-sweep-keys';
 import type { OldKey } from './testnet-sweep-keys';
+import { addSentEntry, checkSentLog, readSentLog, sentLogPath } from './testnet-sweep-log';
+import type { SentEntry } from './testnet-sweep-log';
 import { planSweep, RESERVE } from './testnet-sweep-plan';
 import type { Source, Transfer } from './testnet-sweep-plan';
 import { createToncenter } from './testnet-sweep-toncenter';
 import type { Clock, Toncenter } from './testnet-sweep-toncenter';
-import { buildTransfer } from './testnet-sweep-transfer';
+import { buildTransfer, TRANSFER_EXPIRY_S } from './testnet-sweep-transfer';
 
 /** The time limit for the seqno of a source to increase after a send. Provisional, not measured. */
 export const SEQNO_LIMIT_MS = 120_000;
 /** The time between two reads of a seqno. Provisional, not measured. */
 const SEQNO_POLL_MS = 3_000;
+const MS_PER_SECOND = 1_000;
 
 const USAGE = 'Usage: bun run testnet:sweep -- --env <old .env> --plan <plan.local.json> [--players <key export.json>] [--send]';
 
@@ -102,20 +105,35 @@ const waitForSeqno = async (source: Source, toncenter: Toncenter, clock: Clock):
 };
 
 /**
- * Sends the transfers one at a time. After each send, it waits for the seqno of the source to increase.
+ * Sends the transfers one at a time. Before each send, it records the transfer in the sent log. After
+ * each send, it waits for the seqno of the source to increase.
  *
  * @param transfers - The planned transfers.
  * @param keys - The old keys. Each source has the key of the same name.
  * @param toncenter - The toncenter client.
  * @param clock - The clock of the waits and of the expiry time.
+ * @param record - Writes one entry to the sent log.
  */
-export const sendTransfers = async (transfers: readonly Transfer[], keys: readonly OldKey[], toncenter: Toncenter, clock: Clock): Promise<void> => {
+export const sendTransfers = async (
+  transfers: readonly Transfer[],
+  keys: readonly OldKey[],
+  toncenter: Toncenter,
+  clock: Clock,
+  record: (entry: SentEntry) => void,
+): Promise<void> => {
   for (const { source, parts } of transfers) {
     const key = keys.find(({ name }) => name === source.name);
     if (key === undefined) {
       throw new Error(`No key has the name ${source.name}`);
     }
-    await toncenter.sendBoc(buildTransfer({ wallet: oldWallet(key.publicKey), secretKey: key.secretKey, seqno: source.seqno, nowMs: clock.now(), parts }));
+    const nowMs = clock.now();
+    record({
+      source: friendly(source.address),
+      seqno: source.seqno,
+      validUntil: Math.floor(nowMs / MS_PER_SECOND) + TRANSFER_EXPIRY_S,
+      destinations: parts.map(({ address, amount }) => ({ address: friendly(address), amountTon: fromNano(amount) })),
+    });
+    await toncenter.sendBoc(buildTransfer({ wallet: oldWallet(key.publicKey), secretKey: key.secretKey, seqno: source.seqno, nowMs, parts }));
     console.log(`sent ${source.name} ${friendly(source.address)}, seqno ${source.seqno}`);
     await waitForSeqno(source, toncenter, clock);
   }
@@ -135,12 +153,22 @@ if (import.meta.main) {
   const clock: Clock = { now: () => Date.now(), wait: (ms) => Bun.sleep(ms) };
   const apiKey = process.env.TONCENTER_API_KEY;
   const toncenter = createToncenter({ fetch, clock, ...(apiKey === undefined || apiKey === '' ? {} : { apiKey }) });
-  const transfers = planSweep(await readSources(keys, toncenter), destinations);
+  const logPath = sentLogPath(args.plan);
+  const readLog = (): string | null => (existsSync(logPath) ? readFileSync(logPath, 'utf8') : null);
+  const sources = await readSources(keys, toncenter);
+  const check = checkSentLog(readSentLog(readLog()), sources, destinations, clock.now());
+  if (check.note !== '') {
+    console.log(`Sent log ${logPath}:\n${check.note}`);
+  }
+  const transfers = planSweep(sources, destinations);
   console.log(formatPlan(transfers));
   if (!args.send) {
     console.log('Dry run: nothing sent. Add --send to broadcast.');
+  } else if (check.blocked) {
+    console.log('Refused: a send can pay a destination again. See the sent log note above.');
+    process.exit(1);
   } else {
-    await sendTransfers(transfers, keys, toncenter, clock);
+    await sendTransfers(transfers, keys, toncenter, clock, (entry) => writeFileSync(logPath, addSentEntry(readLog(), entry)));
     await printBalances([...transfers.map(({ source }) => source.address), ...destinations.map(({ address }) => address)], toncenter);
   }
 }

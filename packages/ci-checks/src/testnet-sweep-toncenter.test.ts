@@ -23,7 +23,7 @@ const fakeToncenter = (answer: (url: string) => unknown, latency = 0) => {
     calls.push({ url, method: init.method, headers: init.headers, body: init.body, at: now });
     now += latency;
 
-    return { ok: true, status: 200, json: async () => answer(url) };
+    return { ok: true, status: 200, json: async () => answer(url), text: async () => JSON.stringify(answer(url)) };
   };
   const clock = {
     now: () => now,
@@ -88,9 +88,21 @@ describe('testnet sweep toncenter', () => {
   });
 
   test('a response that is not ok throws with the status', async () => {
-    const fetch: ToncenterFetch = async () => ({ ok: false, status: 429, json: async () => ({ error: 'rate limit' }) });
+    const fetch: ToncenterFetch = async () => ({ ok: false, status: 429, json: async () => ({ error: 'rate limit' }), text: async () => '{"error":"rate limit"}' });
     const clock = { now: () => 0, wait: async () => {} };
 
     await expect(createToncenter({ fetch, clock }).walletState(ADDRESS)).rejects.toThrow('429');
+  });
+
+  test('a response that is not ok and has an HTML body throws with the status, not a JSON parse error', async () => {
+    const fetch: ToncenterFetch = async () => ({
+      ok: false,
+      status: 502,
+      json: async () => JSON.parse('<html>Bad Gateway</html>'),
+      text: async () => '<html>Bad Gateway</html>',
+    });
+    const clock = { now: () => 0, wait: async () => {} };
+
+    await expect(createToncenter({ fetch, clock }).walletState(ADDRESS)).rejects.toThrow('502');
   });
 });

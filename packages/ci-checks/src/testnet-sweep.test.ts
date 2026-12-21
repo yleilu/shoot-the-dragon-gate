@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { Address, Cell, toNano } from '@ton/core';
 import { keyPairFromSeed } from '@ton/crypto';
 
+import { checkSentLog } from './testnet-sweep-log';
+import type { SentEntry } from './testnet-sweep-log';
 import { oldWallet } from './testnet-sweep-keys';
 import type { OldKey } from './testnet-sweep-keys';
 import { planSweep } from './testnet-sweep-plan';
@@ -13,8 +15,9 @@ const KEYS = [keyOf(1, 'maintainer'), keyOf(2, 'player 1')];
 const addressOf = (n: number): Address => new Address(0, Buffer.alloc(32, 100 + n));
 const friendly = (address: Address): string => address.toString({ testOnly: true, bounceable: false });
 
-// A fake chain: each wallet has a state, and a sent BOC raises the seqno of its wallet after `delayPolls` reads.
-const fakeChain = (states: Map<string, WalletState>, delayPolls = 1) => {
+// A fake chain: each wallet has a state, and a sent BOC raises the seqno of its wallet after
+// `delayOf(wallet)` reads. A delay of Infinity is a transfer that never lands.
+const fakeChain = (states: Map<string, WalletState>, delayOf: (wallet: Address) => number = () => 1) => {
   const sent: Cell[] = [];
   const pending = new Map<string, number>();
   let now = 0;
@@ -35,7 +38,7 @@ const fakeChain = (states: Map<string, WalletState>, delayPolls = 1) => {
     sendBoc: async (boc) => {
       sent.push(boc);
       const dest = boc.beginParse().skip(2 + 2).loadAddress();
-      pending.set(dest.toRawString(), delayPolls);
+      pending.set(dest.toRawString(), delayOf(dest));
     },
   };
   const clock = { now: () => now, wait: async (ms: number) => void (now += ms) };
@@ -90,7 +93,7 @@ describe('testnet sweep', () => {
     const chain = fakeChain(statesOf(['3.4', '1.5']));
     const transfers = planSweep(await readSources(KEYS, chain.toncenter), [{ address: addressOf(1), amount: toNano('4') }]);
 
-    await sendTransfers(transfers, KEYS, chain.toncenter, chain.clock);
+    await sendTransfers(transfers, KEYS, chain.toncenter, chain.clock, () => {});
 
     expect(chain.sent).toHaveLength(2);
     for (const { source } of transfers) {
@@ -99,11 +102,53 @@ describe('testnet sweep', () => {
   });
 
   test('sendTransfers throws when a seqno does not increase within the time limit, and sends no later transfer', async () => {
-    const chain = fakeChain(statesOf(['3.4', '1.5']), Number.POSITIVE_INFINITY);
+    const chain = fakeChain(statesOf(['3.4', '1.5']), () => Number.POSITIVE_INFINITY);
     const transfers = planSweep(await readSources(KEYS, chain.toncenter), [{ address: addressOf(1), amount: toNano('4') }]);
 
-    await expect(sendTransfers(transfers, KEYS, chain.toncenter, chain.clock)).rejects.toThrow('seqno');
+    await expect(sendTransfers(transfers, KEYS, chain.toncenter, chain.clock, () => {})).rejects.toThrow('seqno');
     expect(chain.sent).toHaveLength(1);
     expect(chain.clock.now() >= SEQNO_LIMIT_MS).toBe(true);
+  });
+
+  test('sendTransfers records each transfer in the sent log before its send', async () => {
+    const chain = fakeChain(statesOf(['3.4', '1.5']));
+    const transfers = planSweep(await readSources(KEYS, chain.toncenter), [{ address: addressOf(1), amount: toNano('3') }]);
+    const log: Array<{ readonly entry: SentEntry; readonly sentBefore: number }> = [];
+
+    await sendTransfers(transfers, KEYS, chain.toncenter, chain.clock, (entry) => log.push({ entry, sentBefore: chain.sent.length }));
+
+    expect(log).toEqual([
+      {
+        entry: { source: friendly(oldWallet(KEYS[0]!.publicKey).address), seqno: 5, validUntil: 60, destinations: [{ address: friendly(addressOf(1)), amountTon: '3' }] },
+        sentBefore: 0,
+      },
+    ]);
+  });
+
+  test('a re-run after a partial send refuses to send, and names the paid destination', async () => {
+    const first = oldWallet(KEYS[0]!.publicKey).address;
+    const chain = fakeChain(statesOf(['3.4', '1.5']), (wallet) => (wallet.equals(first) ? 1 : Number.POSITIVE_INFINITY));
+    const destinations = [{ address: addressOf(1), amount: toNano('3') }, { address: addressOf(2), amount: toNano('1') }];
+    const transfers = planSweep(await readSources(KEYS, chain.toncenter), destinations);
+    const log: SentEntry[] = [];
+    await expect(sendTransfers(transfers, KEYS, chain.toncenter, chain.clock, (entry) => log.push(entry))).rejects.toThrow('seqno');
+
+    const check = checkSentLog(log, await readSources(KEYS, chain.toncenter), destinations, chain.clock.now());
+
+    expect(check.blocked).toBe(true);
+    expect(check.note).toContain(friendly(addressOf(1)));
+  });
+
+  test('a re-run after a send that did not land is allowed: the seqno is unchanged after the expiry', async () => {
+    const chain = fakeChain(statesOf(['3.4', '1.5']), () => Number.POSITIVE_INFINITY);
+    const destinations = [{ address: addressOf(1), amount: toNano('3') }];
+    const transfers = planSweep(await readSources(KEYS, chain.toncenter), destinations);
+    const log: SentEntry[] = [];
+    await expect(sendTransfers(transfers, KEYS, chain.toncenter, chain.clock, (entry) => log.push(entry))).rejects.toThrow('seqno');
+
+    const check = checkSentLog(log, await readSources(KEYS, chain.toncenter), destinations, chain.clock.now());
+
+    expect(log).toHaveLength(1);
+    expect(check.blocked).toBe(false);
   });
 });

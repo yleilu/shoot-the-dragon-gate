@@ -10,6 +10,8 @@ export const TONCENTER_TESTNET = 'https://testnet.toncenter.com/api/v3';
  */
 export const FREE_INTERVAL_MS = 1_100;
 
+const ERROR_TEXT_CHARS = 200;
+
 export interface ToncenterInit {
   readonly method: 'GET' | 'POST';
   readonly headers: Record<string, string>;
@@ -20,7 +22,7 @@ export interface ToncenterInit {
 export type ToncenterFetch = (
   url: string,
   init: ToncenterInit,
-) => Promise<{ readonly ok: boolean; readonly status: number; readonly json: () => Promise<unknown> }>;
+) => Promise<{ readonly ok: boolean; readonly status: number; readonly json: () => Promise<unknown>; readonly text: () => Promise<string> }>;
 
 export interface Clock {
   readonly now: () => number;
@@ -62,11 +64,14 @@ export const createToncenter = ({ fetch, clock, apiKey }: { readonly fetch: Tonc
     const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(apiKey === undefined ? {} : { 'X-API-Key': apiKey }) };
     const init: ToncenterInit = body === undefined ? { method: 'GET', headers } : { method: 'POST', headers, body: JSON.stringify(body) };
     const response = await fetch(`${TONCENTER_TESTNET}${path}`, init);
+    if (!response.ok) {
+      // The body of an error can be HTML, for example from a gateway. So it is read as text.
+      const text = await response.text();
+      last = clock.now();
+      throw new Error(`toncenter ${path.split('?')[0]} answered ${response.status}: ${text.slice(0, ERROR_TEXT_CHARS)}`);
+    }
     const json = await response.json();
     last = clock.now();
-    if (!response.ok) {
-      throw new Error(`toncenter ${path.split('?')[0]} answered ${response.status}: ${JSON.stringify(json)}`);
-    }
 
     return json;
   };

@@ -1,5 +1,4 @@
 import { useAtom, useAtomValue } from 'jotai';
-import { useState } from 'react';
 import type { ConsoleRefusal, OpenLogEntry, PendingOpen } from '@/chain/types';
 import { Hint } from '@/components/Hint';
 import { openedTableLabel } from '@/components/OpenLog';
@@ -16,8 +15,8 @@ import { formatClock, formatTonOrDash } from '@/game/format';
 import { SHORT_TURN_TIME_HINT, hintOf } from '@/game/hints';
 import { amountReaction, openReaction, sendingReaction } from '@/game/reactions';
 import { cn } from '@/lib/utils';
-import { chainAtom, openResultAtom, snapshotAtom } from '@/state/atoms';
-import type { OpenResult } from '@/state/atoms';
+import { chainAtom, openFormAtom, openResultAtom, snapshotAtom } from '@/state/atoms';
+import type { OpenFormValues, OpenResult } from '@/state/atoms';
 
 // Design values of the console (demo.md *Open a table form*).
 const TURN_TIMES = [5, 15, 30, 60] as const;
@@ -29,14 +28,6 @@ const STEPPERS = [
   { key: 'minPlayers', label: 'Min players', min: 1, max: 11 },
   { key: 'maxSeats', label: 'Max seats', min: 1, max: 11 },
 ] as const;
-
-type StepperKey = (typeof STEPPERS)[number]['key'];
-
-const DEFAULT_COUNTS: Readonly<Record<StepperKey, number>> = { deckCount: 1, minPlayers: 2, maxSeats: 6 };
-
-const DEFAULT_BLIND = '1';
-
-const DEFAULT_TURN_TIME = 30;
 
 const LABEL = 'text-[13px] text-muted-foreground';
 
@@ -86,10 +77,16 @@ const Stepper = ({ label, value, min, max, onChange }: StepperProps): React.JSX.
 );
 
 /** The result line of the form: the reaction to the last open, and the query id of a sent open. */
-const OpenResultLine = ({ reaction, queryId, lead }: OpenResult): React.JSX.Element => (
-  <div className="flex items-baseline gap-2.5 text-[13px]">
-    <ReactionLines reaction={reaction} testId="open-result" lead={lead} />
-    {queryId === null ? null : <span className="ml-auto text-muted-foreground">query {queryId.toString()}</span>}
+const OpenResultLine = ({ reaction, queryId, lead, params }: OpenResult): React.JSX.Element => (
+  <div className="flex flex-col gap-1 text-[13px]">
+    <div className="flex items-baseline gap-2.5">
+      <ReactionLines reaction={reaction} testId="open-result" lead={lead} />
+      {queryId === null ? null : <span className="ml-auto text-muted-foreground">query {queryId.toString()}</span>}
+    </div>
+    <span data-testid="open-result-params" className="font-mono text-xs text-muted-foreground">
+      Sent: deck count {params.counts.deckCount} · min players {params.counts.minPlayers} · max seats {params.counts.maxSeats} · blind{' '}
+      {params.blindText} · turn time {params.turnTime} s
+    </span>
   </div>
 );
 
@@ -106,43 +103,46 @@ const openButtonHint = (pendingOpen: PendingOpen | null): string | null =>
 export const OpenTableForm = (): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const { players, pendingOpen, connecting, consoleChannel, mode } = useAtomValue(snapshotAtom);
-  const [opener, setOpener] = useState(() => (players.length === 0 ? '' : players[0].name));
-  const [blindText, setBlindText] = useState(DEFAULT_BLIND);
-  const [turnTime, setTurnTime] = useState(DEFAULT_TURN_TIME);
-  const [counts, setCounts] = useState(DEFAULT_COUNTS);
+  const [values, setValues] = useAtom(openFormAtom);
+  const { blindText, turnTime, counts } = values;
+  const opener = values.opener === '' && players.length > 0 ? players[0].name : values.opener;
+  const setOpener = (name: string): void => setValues((previous) => ({ ...previous, opener: name }));
+  const setBlindText = (text: string): void => setValues((previous) => ({ ...previous, blindText: text }));
+  const setTurnTime = (seconds: number): void => setValues((previous) => ({ ...previous, turnTime: seconds }));
   const [open, setOpen] = useAtom(openResultAtom);
   const sending = open !== null && open.reaction.kind === 'sending';
   const keysUnreadable = chain.testKeys?.unreadable === true;
   const openHint = keysUnreadable ? hintOf('unreadableKeys') : connecting ? hintOf('connecting') : sending ? openButtonHint(pendingOpen) : null;
 
-  const resultOf = (sent: OpenLogEntry | ConsoleRefusal): OpenResult => {
+  const resultOf = (sent: OpenLogEntry | ConsoleRefusal, shown: OpenFormValues): OpenResult => {
     if ('result' in sent && sent.result.ok) {
       const label = openedTableLabel(sent.result.table, chain.snapshot().tables);
 
-      return { reaction: { kind: 'ok', text: `${label} is open` }, queryId: sent.queryId };
+      return { reaction: { kind: 'ok', text: `${label} is open` }, params: shown, queryId: sent.queryId };
     }
 
     if (!('result' in sent)) {
-      return { reaction: openReaction(sent, opener, mode), queryId: null };
+      return { reaction: openReaction(sent, opener, mode), params: shown, queryId: null };
     }
     // C8 OpenNoReply has no TableOpenRefused, because the lobby sent no message (demo.md *Reaction layout*).
     const lead = 'exitCode' in sent.result && sent.result.exitCode !== null ? 'TableOpenRefused ·' : undefined;
 
-    return { reaction: openReaction(sent, opener, mode), queryId: sent.queryId, lead };
+    return { reaction: openReaction(sent, opener, mode), params: shown, queryId: sent.queryId, lead };
   };
 
   // The blind field follows the amount rules of demo.md *Reactions*, with no zero check.
   const send = (): void => {
     const blind = checkAmountText(blindText, { zeroCheck: false });
     if (!blind.ok) {
-      setOpen({ reaction: amountReaction(blind, 'open', mode), queryId: null });
+      setOpen({ reaction: amountReaction(blind, 'open', mode), params: { ...values, opener }, queryId: null });
 
       return;
     }
     const params = { blind: blind.amount, turnTime, ...counts };
-    setOpen({ reaction: sendingReaction(), queryId: null, waiting: { opener, params } });
+    const shown = { ...values, opener };
+    setOpen({ reaction: sendingReaction(), params: shown, queryId: null, waiting: { opener, params } });
     chain.openTable(opener, params).then(
-      (sent) => setOpen(resultOf(sent)),
+      (sent) => setOpen(resultOf(sent, shown)),
       (error: unknown) => {
         setOpen(null);
         console.error('The open of a table failed: %o', error);
@@ -235,7 +235,7 @@ export const OpenTableForm = (): React.JSX.Element => {
             value={counts[key]}
             min={min}
             max={max}
-            onChange={(value) => setCounts((previous) => ({ ...previous, [key]: value }))}
+            onChange={(value) => setValues((previous) => ({ ...previous, counts: { ...previous.counts, [key]: value } }))}
           />
         ))}
         <p className="text-xs text-muted-foreground">

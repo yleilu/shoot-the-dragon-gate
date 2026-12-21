@@ -1,5 +1,5 @@
 import { openConsole } from './support/console';
-import { openTable, setStepper, tableRows } from './support/lobby';
+import { openTable, setStepper, stepper, tableRows } from './support/lobby';
 import { expect, test } from './support/test';
 
 // The TON of a wallet shows 2 decimals, so the test compares whole cents. The brief allows ± 0.01.
@@ -70,3 +70,38 @@ test('demo#1 the Open button opens the page of the table', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(/^#\/table\//);
 });
 
+
+test('form values after a page change', async ({ page }) => {
+  await openConsole(page);
+  const form = page.getByTestId('open-form');
+
+  await form.getByRole('combobox').click();
+  await page.getByRole('option', { name: /^Bob/ }).click();
+  await form.getByLabel('Blind (DGS)').fill('2.5');
+  await form.getByRole('button', { name: '15 s' }).click();
+  await setStepper(page, 'Deck count', 3);
+  await setStepper(page, 'Min players', 3);
+  await setStepper(page, 'Max seats', 8);
+  await openTable(page);
+  await expect(page.getByTestId('open-result')).toHaveText('Table #0 is open');
+  await setStepper(page, 'Max seats', 9);
+
+  await page.evaluate(() => {
+    window.location.hash = '#/table/none';
+  });
+  await expect(form).toBeHidden();
+  await page.evaluate(() => {
+    window.location.hash = '#/';
+  });
+
+  await expect(form).toBeVisible();
+  await expect(form.getByRole('combobox')).toHaveText(/^Bob/);
+  await expect(form.getByLabel('Blind (DGS)')).toHaveValue('2.5');
+  await expect(form.getByRole('button', { name: '15 s' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(stepper(page, 'Deck count').getByRole('status')).toHaveText('3');
+  await expect(stepper(page, 'Min players').getByRole('status')).toHaveText('3');
+  await expect(stepper(page, 'Max seats').getByRole('status')).toHaveText('9');
+  await expect(form.getByTestId('open-result-params')).toHaveText(
+    'Sent: deck count 3 · min players 3 · max seats 8 · blind 2.5 · turn time 15 s',
+  );
+});

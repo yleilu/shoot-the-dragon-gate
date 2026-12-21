@@ -62,9 +62,30 @@ export const routeAtom: WritableAtom<Route, [Route], void> = atom(
  */
 export const ackAtom: PrimitiveAtom<ReadonlyMap<string, number>> = atom<ReadonlyMap<string, number>>(new Map());
 
+/** The field values of the Open a table form. An empty `opener` means the first player. */
+export interface OpenFormValues {
+  readonly opener: string;
+  readonly blindText: string;
+  readonly turnTime: number;
+  readonly counts: { readonly deckCount: number; readonly minPlayers: number; readonly maxSeats: number };
+}
+
+/**
+ * The field values of the Open a table form. They live in the store, so that they stay when the
+ * tester leaves the lobby page and comes back (demo.md *Open a table form*).
+ */
+export const openFormAtom: PrimitiveAtom<OpenFormValues> = atom<OpenFormValues>({
+  opener: '',
+  blindText: '1',
+  turnTime: 30,
+  counts: { deckCount: 1, minPlayers: 2, maxSeats: 6 },
+});
+
 /** The result line of the Open a table form: the reaction to the last open, and the query id of a sent open. */
 export interface OpenResult {
   readonly reaction: Reaction;
+  /** The field values of the open that the line shows, so that the tester can tell them from the current field values. */
+  readonly params: OpenFormValues;
   /** The opener and the params of an open while it waits for its result. The open log shows it as a row with a spinner. */
   readonly waiting?: { readonly opener: string; readonly params: TableParamsInput };
   /** The query id of the sent open, or `null` for a console refusal and while it waits. */

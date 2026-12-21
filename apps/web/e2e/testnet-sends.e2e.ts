@@ -15,6 +15,8 @@ import { expect, test } from './support/test';
 const KEYS_ITEM = 'stdg.testKeys';
 const START_MS = START_TIME.getTime();
 const WARNING = 'These keys are test keys. They must never hold real money.';
+const CONFIRMATION = '⚠ Clear the 5 keys? The wallets and their TON and DGS are lost for this browser. Export the keys first to keep them.';
+const UNREADABLE_HINT = 'The test keys in this browser are unreadable. Press "Clear keys" in the Test keys panel.';
 const MESSAGE_EXPIRY_SECONDS = 60;
 const EXPIRY_GRACE_SECONDS = 10;
 const RELAY_LIMIT_SECONDS = 10;
@@ -103,12 +105,48 @@ test('demo#1 the wallet addresses stay the same after a reload, a clear empties 
     });
   }, KEYS_ITEM);
   await page.getByRole('button', { name: 'Clear keys' }).click();
+  await page.getByRole('button', { name: 'Clear the keys' }).click();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('keysAtUnload'))).toBe('null');
 
   await expect(page.getByText(WARNING)).toBeVisible();
   await expect.poll(async () => (await walletAddresses(page)).length).toBe(5);
   const second = await walletAddresses(page);
   expect(second.filter((address) => first.includes(address))).toEqual([]);
+});
+
+test('demo#1 misuse 43: one click on Clear keys keeps the 5 keys and asks, Cancel and Esc keep them, Export keys exports, Clear the keys clears', async ({ page }) => {
+  await installFakeBackend(page, { console: () => [] });
+  await openTestnetConsole(page);
+  const panel = page.getByTestId('test-keys');
+  const keysItem = (): Promise<string | null> => page.evaluate((item) => localStorage.getItem(item), KEYS_ITEM);
+  const before = await keysItem();
+  expect(before).not.toBeNull();
+
+  await page.getByRole('button', { name: 'Clear keys' }).click();
+  await expect(panel).toContainText(CONFIRMATION);
+  await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Export keys' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Clear the keys' })).toBeVisible();
+  expect(await keysItem()).toBe(before);
+
+  await page.getByRole('button', { name: 'Export keys' }).click();
+  await expect(page.getByTestId('test-keys-export')).toBeVisible();
+  await expect(panel).toContainText(CONFIRMATION);
+
+  await page.keyboard.press('Escape');
+  await expect(panel).not.toContainText(CONFIRMATION);
+  await expect(page.getByRole('button', { name: 'Clear keys' })).toBeVisible();
+  expect(await keysItem()).toBe(before);
+
+  await page.getByRole('button', { name: 'Clear keys' }).click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(panel).not.toContainText(CONFIRMATION);
+  expect(await keysItem()).toBe(before);
+
+  await page.getByRole('button', { name: 'Clear keys' }).click();
+  await page.getByRole('button', { name: 'Clear the keys' }).click();
+  await expect.poll(async () => (await walletAddresses(page)).length).toBe(5);
+  expect(await keysItem()).not.toBe(before);
 });
 
 test('demo#1 keys of an older format in localStorage show the unreadable report and the clear, and the clear gives 5 new wallets', async ({ page }) => {
@@ -123,6 +161,7 @@ test('demo#1 keys of an older format in localStorage show the unreadable report 
 
   await expect(page.getByTestId('test-keys-unreadable')).toBeVisible();
   expect(await walletAddresses(page)).toEqual([]);
+  await expectHint(page, openButton(page), UNREADABLE_HINT);
   await page.getByRole('button', { name: 'Clear keys' }).click();
 
   await expect.poll(async () => (await walletAddresses(page)).length).toBe(5);

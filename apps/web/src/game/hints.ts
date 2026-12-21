@@ -15,6 +15,7 @@ export const DISABLED_HINTS = {
   stepper: '<label> stops at <value>, one step outside the values that the lobby accepts. Press the other button of the stepper.',
   openButton: 'An open waits for the reply of the lobby. The reply enables the button. With no reply, the expiry of the open at <expiry> enables it.',
   connecting: 'Connecting to the backend. The first console message enables this control.',
+  unreadableKeys: 'The test keys in this browser are unreadable. Press "Clear keys" in the Test keys panel.',
   notReady: 'The table is not ready yet.',
   pending: 'The action of this button waits for its result. The result enables the button.',
 } as const;

@@ -97,7 +97,8 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
   const place = seat === null ? null : table.seats.indexOf(seat) + 1;
   const balance = table.balances.get(address) ?? 0n;
   // A table that is not ready takes no action of a player (demo.md *Table not ready*).
-  const hint = table.ready ? null : hintOf('notReady');
+  // In testnet mode, a player wallet with keys that the console cannot read sends nothing (demo.md *Disabled controls*).
+  const hint = chain.testKeys?.unreadable === true ? hintOf('unreadableKeys') : table.ready ? null : hintOf('notReady');
   // The popover of a wallet that the console did not read yet stays disabled, with the hint of the dash (demo.md *Page layout*, area 4).
   const walletHint = hint === null && dgs === null ? READING_WALLET_HINT : hint;
   const isPending = (action: TableActionInput['action']): boolean => pending.has(rowPendingKey(table.address, { player: name, action }));

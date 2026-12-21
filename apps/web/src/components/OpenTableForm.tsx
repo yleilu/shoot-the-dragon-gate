@@ -112,7 +112,8 @@ export const OpenTableForm = (): React.JSX.Element => {
   const [counts, setCounts] = useState(DEFAULT_COUNTS);
   const [open, setOpen] = useAtom(openResultAtom);
   const sending = open !== null && open.reaction.kind === 'sending';
-  const openHint = connecting ? hintOf('connecting') : sending ? openButtonHint(pendingOpen) : null;
+  const keysUnreadable = chain.testKeys?.unreadable === true;
+  const openHint = keysUnreadable ? hintOf('unreadableKeys') : connecting ? hintOf('connecting') : sending ? openButtonHint(pendingOpen) : null;
 
   const resultOf = (sent: OpenLogEntry | ConsoleRefusal): OpenResult => {
     if ('result' in sent && sent.result.ok) {

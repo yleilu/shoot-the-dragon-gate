@@ -341,6 +341,23 @@ test('demo#3 seated player with no key shows a row with the short address and th
   expect(backend.relayed).toEqual([]);
 });
 
+test('demo#3 the lobby state cell of a table with an unknown player on turn shows the short address, with the full address in the title', async ({ page }) => {
+  const backend = await installFakeBackend(page, { console: (addresses) => [consoleWithWallets(addresses)], tables: READY_TABLES });
+  await openTestnetConsole(page);
+  await gotoTable(page, TABLE_A);
+  const [alice = ''] = backend.addresses();
+  backend.sendState(TABLE_A, unknownOnTurn(alice, START_MS));
+  await expect(page.getByTestId('turn-player')).toHaveText(UNKNOWN_SHORT);
+
+  await page.evaluate(() => {
+    window.location.hash = '#/';
+  });
+
+  const state = page.getByTestId(`table-state-${TABLE_A}`);
+  await expect(state).toHaveText(`${UNKNOWN_SHORT} on turn`);
+  await expect(state.getByTitle(UNKNOWN)).toHaveText(UNKNOWN_SHORT);
+});
+
 test('demo#3 clear keys while a player of this browser is on turn turns that player into an unknown player with disabled Shoot and Pass', async ({
   page,
 }) => {

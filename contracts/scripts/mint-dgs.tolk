@@ -1,0 +1,64 @@
+// Mints DGS from the deploy wallet, the admin of the jetton master, to each recipient.
+//
+// Usage: acton script scripts/mint-dgs.tolk <jetton master address> <amount in DGS> "[<address 1>, … <address 5>]"
+// Acton passes the arguments against the parameters of main(), so the recipients are one array of
+// 1 to 5 addresses. With no `--net`, the mint runs in emulation only.
+
+import "@acton/fmt"
+import "@acton/io"
+import "@acton/emulation/network"
+import "@acton/emulation/scripts"
+import "@acton/testing/assert"
+import "@acton/types/array"
+import "@wrappers/JettonMinter.gen"
+import "@jetton/contracts/messages"
+
+const USAGE = "Usage: acton script scripts/mint-dgs.tolk <jetton master address> <amount in DGS> \"[<address 1>, … <address 5>]\""
+// The wallet that deployed the jetton master. It is the admin of the jetton master.
+const DEPLOY_WALLET = "deployer"
+const MAX_RECIPIENTS = 5
+// DGS has 9 decimals.
+const NANO_PER_DGS = 1000000000
+// The TON of each mint message, and the TON that a new jetton wallet keeps. The excess returns to
+// the deploy wallet. The same values as the mint of the console in simulated mode.
+const MINT_TON: coins = ton("0.2")
+const WALLET_TON: coins = ton("0.05")
+
+// An inline forward payload with no data.
+fun emptyForwardPayload(): slice {
+    return beginCell().storeUint(0, 1).endCell().beginParse();
+}
+
+fun main(jettonMaster: address, amount: int, recipients: array<address>) {
+    if (amount <= 0 || recipients.size() < 1 || recipients.size() > MAX_RECIPIENTS) {
+        Assert.fail(USAGE);
+    }
+    val deployer = scripts.wallet(DEPLOY_WALLET);
+    if (!scripts.isContractDeployed(jettonMaster)) {
+        Assert.fail(format("No contract at the jetton master address {}", jettonMaster));
+    }
+    val minter = JettonMinter.fromAddress(jettonMaster);
+    recipients.each(fun(to: address) {
+        val result = minter.sendMintNewJettons(
+            deployer.address,
+            0,
+            to,
+            WALLET_TON,
+            {
+                queryId: 0,
+                jettonAmount: amount * NANO_PER_DGS,
+                transferInitiator: null,
+                sendExcessesTo: deployer.address,
+                forwardTonAmount: 0,
+                forwardPayload: emptyForwardPayload(),
+            },
+            { value: MINT_TON },
+        );
+        val trace = result.waitForTrace();
+        val wallet = minter.getWalletAddress(to);
+        if (trace == null || trace.findTransaction({ to: wallet, success: true }) == null) {
+            Assert.fail(format("The mint to {} failed", to));
+        }
+        println("minted {} DGS to {}", amount, to);
+    });
+}

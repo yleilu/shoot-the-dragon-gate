@@ -9,6 +9,7 @@ import { ReactionLines } from '@/components/ReactionLines';
 import { RoundArea } from '@/components/RoundArea';
 import { TestControls } from '@/components/TestControls';
 import { lagLine, pendingNotice, waitLabel } from '@/game/card-wait';
+import { turnCountdown } from '@/game/countdown';
 import { ERROR_TEXTS, FALLBACK_TEXT, fillSlots, refusedReaction } from '@/game/error-texts';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { TableActionInput } from '@/game/reactions';
@@ -71,6 +72,10 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   }
   const notice = acked === undefined ? null : pendingNotice(table.history, acked);
   const lag = acked === undefined ? null : lagLine(table.history, acked, table.roundId);
+  // The one countdown of this render: the row, the Next step line and the turn screen read it (demo.md **Turn countdown**).
+  // WIP not final: docs/specs/demo.md Turn countdown, tracked in P3 — the table channel comes in a later task, so the value is never stale
+  const countdown = turnCountdown(table.turn, snapshot.chainTime, false);
+  // WIP end: docs/specs/demo.md Turn countdown
   const seated = seatedPlayers(table, snapshot.players);
   const bench = snapshot.players.filter(({ name }) => !table.seats.some((seat) => seat.player === name));
   const rowKey = (player: string): string => pendingKey('row', address, player);
@@ -98,10 +103,11 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       </p>
     ) : (
       <div className="flex flex-wrap items-stretch gap-5">
-        <RoundArea table={ready} snapshot={snapshot} waitLabel={waitLabel(notice)} screensAfter={lag?.left ?? 0} />
+        <RoundArea table={ready} snapshot={snapshot} countdown={countdown} waitLabel={waitLabel(notice)} screensAfter={lag?.left ?? 0} />
         <OnTurnCard
           table={table}
           snapshot={snapshot}
+          countdown={countdown}
           notice={notice}
           lag={lag}
           onAcknowledge={acknowledge}
@@ -131,6 +137,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       reaction={reactions.get(rowKey(player.name)) ?? null}
       onAction={onAction}
       onRefuse={record}
+      countdown={countdown}
     />
   );
 

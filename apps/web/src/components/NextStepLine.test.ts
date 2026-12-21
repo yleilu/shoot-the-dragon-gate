@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ReadyTableView, SeatView, TurnView } from '@/chain/types';
 import { UNIT } from '@/game/format';
 import type { ChannelState, MaintainerStatus } from '@/chain/types';
+import { turnCountdown } from '@/game/countdown';
 import { type NextStepInput, nextStepText } from './NextStepLine';
 
 const DEADLINE = 1000;
@@ -61,17 +62,23 @@ const createMaintainer = (state: MaintainerStatus['state'] = 'ok'): MaintainerSt
   state,
 });
 
-const createInput = (overrides: Partial<NextStepInput> = {}): NextStepInput => ({
-  table: createTable(),
-  chainTime: DEADLINE - 24,
-  mode: 'simulated',
-  maintainer: createMaintainer(),
-  shownLabel: null,
-  screensAfter: 0,
-  tableChannel: null,
-  names: new Map(),
-  ...overrides,
-});
+// The page computes the countdown once. The test does the same, with the chain time and the channel of the input.
+const createInput = ({ chainTime = DEADLINE - 24, ...overrides }: Partial<NextStepInput> & { readonly chainTime?: number } = {}): NextStepInput => {
+  const { table = createTable(), mode = 'simulated', tableChannel = null } = overrides;
+  const stale = mode === 'testnet' && tableChannel !== null && !tableChannel.live;
+
+  return {
+    table,
+    countdown: turnCountdown(table.turn, chainTime, stale),
+    mode,
+    maintainer: createMaintainer(),
+    shownLabel: null,
+    screensAfter: 0,
+    tableChannel,
+    names: new Map(),
+    ...overrides,
+  };
+};
 
 const offline = (lastUpdate: number | null): ChannelState => ({ live: false, lastUpdate });
 
@@ -90,6 +97,7 @@ describe('nextStepText', () => {
     const step = nextStepText(createInput({ shownLabel: LABEL }));
 
     expect(step.text).toBe('Bob\'s turn runs · 24 s left. Click "No move, next round" to go to it.');
+    expect(step.timer).toBe('24 s left');
     expect(step.rule).toBe(1);
     expect(step.live).toBe(true);
     expect(step.warn).toBe(false);

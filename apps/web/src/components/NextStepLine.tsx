@@ -1,12 +1,14 @@
 import type { ChannelState, MaintainerStatus, Mode, ReadyTableView } from '@/chain/types';
 import { timeoutSentence } from '@/game/card-wait';
-import { countdownText, turnCountdown } from '@/game/countdown';
+import { countdownText } from '@/game/countdown';
+import type { Countdown } from '@/game/countdown';
 import { formatClock } from '@/game/format';
 
 /** The inputs of the Next step line (demo.md *Round area*, item 1). */
 export interface NextStepInput {
   readonly table: ReadyTableView;
-  readonly chainTime: number;
+  /** The turn countdown of the page, or `null` when no turn waits. */
+  readonly countdown: Countdown | null;
   readonly mode: Mode;
   readonly maintainer: MaintainerStatus;
   /** The label of the button of the shown waiting screen, or `null` when the turn screen shows. */
@@ -24,6 +26,8 @@ export interface NextStep {
   readonly rule: 0 | 1 | 2 | 3 | 4 | 5 | 6;
   /** The text. The mark ⚠ is in the text only. */
   readonly text: string;
+  /** The countdown text inside `text`, or `null` when `text` holds none. The line puts it in a timer. */
+  readonly timer: string | null;
   /** True while rule 1 applies and the turn deadline is in the future. */
   readonly live: boolean;
   /** True at 10 s or less in rule 1. A style flag only. */
@@ -49,25 +53,26 @@ const screensText = (screensAfter: number, label: string): string =>
  * @returns The rule, the text and the style flags.
  */
 export const nextStepText = (input: NextStepInput): NextStep => {
-  const { table, chainTime, mode, maintainer, shownLabel, screensAfter, tableChannel, names } = input;
+  const { table, countdown, mode, maintainer, shownLabel, screensAfter, tableChannel, names } = input;
   const { turn, seats, config } = table;
   const offline = mode === 'testnet' && tableChannel !== null && !tableChannel.live;
-  const countdown = turnCountdown(turn, chainTime, offline);
 
   // Rule 1 text. Rule 0 already shows the mark ⚠, so the 10 s mark is left out after it.
-  let rule1: { readonly text: string; readonly live: boolean; readonly warn: boolean } | null = null;
+  let rule1: { readonly text: string; readonly timer: string | null; readonly live: boolean; readonly warn: boolean } | null = null;
   if (shownLabel !== null && turn !== null && countdown !== null) {
     const player = names.get(turn.player) ?? turn.player;
     if (countdown.expired) {
       rule1 = {
         text: `⚠ ${player}'s turn is expired. ${timeoutSentence(mode, maintainer, table.timeoutFailing)} ${clickText(shownLabel)}`,
+        timer: null,
         live: false,
         warn: false,
       };
     } else {
       const warn = countdown.seconds <= WARN_SECONDS;
-      const fact = `${player}'s turn runs · ${countdownText(countdown)}. ${screensText(screensAfter, shownLabel)}`;
-      rule1 = { text: warn && !offline ? `⚠ ${fact}` : fact, live: true, warn };
+      const timer = countdownText(countdown);
+      const fact = `${player}'s turn runs · ${timer}. ${screensText(screensAfter, shownLabel)}`;
+      rule1 = { text: warn && !offline ? `⚠ ${fact}` : fact, timer, live: true, warn };
     }
   }
 
@@ -77,6 +82,7 @@ export const nextStepText = (input: NextStepInput): NextStep => {
     return {
       rule: 0,
       text: rule1 === null ? dropped : `${dropped} ${rule1.text}`,
+      timer: rule1?.timer ?? null,
       live: rule1?.live ?? false,
       warn: rule1?.warn ?? false,
     };
@@ -85,19 +91,19 @@ export const nextStepText = (input: NextStepInput): NextStep => {
     return { rule: 1, ...rule1 };
   }
   if (shownLabel === null && countdown?.expired === true) {
-    return { rule: 2, text: timeoutSentence(mode, maintainer, table.timeoutFailing), live: false, warn: false };
+    return { rule: 2, text: timeoutSentence(mode, maintainer, table.timeoutFailing), timer: null, live: false, warn: false };
   }
   if (shownLabel !== null && turn === null) {
-    return { rule: 3, text: clickText(shownLabel), live: false, warn: false };
+    return { rule: 3, text: clickText(shownLabel), timer: null, live: false, warn: false };
   }
   if (seats.length < config.minPlayers) {
-    return { rule: 4, text: `Join more players: ${seats.length} seated, ${config.minPlayers} needed.`, live: false, warn: false };
+    return { rule: 4, text: `Join more players: ${seats.length} seated, ${config.minPlayers} needed.`, timer: null, live: false, warn: false };
   }
   if (turn !== null) {
-    return { rule: 5, text: `Shoot or Pass for ${names.get(turn.player) ?? turn.player}.`, live: false, warn: false };
+    return { rule: 5, text: `Shoot or Pass for ${names.get(turn.player) ?? turn.player}.`, timer: null, live: false, warn: false };
   }
 
-  return { rule: 6, text: 'Wait for the next round.', live: false, warn: false };
+  return { rule: 6, text: 'Wait for the next round.', timer: null, live: false, warn: false };
 };
 
 interface NextStepLineProps {
@@ -105,11 +111,24 @@ interface NextStepLineProps {
 }
 
 /** The next step line at the top of the round area (demo.md *Round area*). */
-export const NextStepLine = ({ step }: NextStepLineProps): React.JSX.Element => (
-  <div className="flex items-center gap-2.5 rounded-md border bg-secondary px-3 py-2.5">
-    <span className="text-xs font-semibold text-muted-foreground">Next step</span>
-    <span data-testid="next-step" className={`text-[13px] ${step.warn ? 'font-semibold' : ''}`}>
-      {step.text}
-    </span>
-  </div>
-);
+export const NextStepLine = ({ step }: NextStepLineProps): React.JSX.Element => {
+  // The countdown text of rule 1 stands apart, in its own timer element (demo.md **Screen reader**).
+  const at = step.timer === null ? -1 : step.text.indexOf(step.timer);
+  const before = step.timer === null || at < 0 ? step.text : step.text.slice(0, at);
+  const after = step.timer === null || at < 0 ? '' : step.text.slice(at + step.timer.length);
+
+  return (
+    <div className="flex items-center gap-2.5 rounded-md border bg-secondary px-3 py-2.5">
+      <span className="text-xs font-semibold text-muted-foreground">Next step</span>
+      <span data-testid="next-step" className={`text-[13px] ${step.warn ? 'font-semibold' : ''}`}>
+        {before}
+        {step.timer === null || at < 0 ? null : (
+          <span role="timer" className="font-mono">
+            {step.timer}
+          </span>
+        )}
+        {after}
+      </span>
+    </div>
+  );
+};

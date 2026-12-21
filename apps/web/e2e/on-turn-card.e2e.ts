@@ -18,12 +18,12 @@ test('demo#1 the deadline lock disables the bet controls 2 s before the deadline
 
   await tick(page, 27);
 
-  await expect(page.getByTestId('readout-deadline')).toHaveText('3 s');
+  await expect(page.getByTestId('readout-deadline')).toHaveText('3 s left');
   await Promise.all(betControls.map((control) => expect(control).toBeEnabled()));
 
   await tick(page, 1);
 
-  await expect(page.getByTestId('readout-deadline')).toHaveText('2 s');
+  await expect(page.getByTestId('readout-deadline')).toHaveText('2 s left');
   await Promise.all(betControls.map((control) => expect(control).toBeDisabled()));
   await expect(cardButton(page, 'Pass')).toBeEnabled();
   await expect(cardButton(page, 'Shoot')).toBeEnabled();

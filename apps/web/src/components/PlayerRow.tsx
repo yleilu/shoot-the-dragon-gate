@@ -1,9 +1,11 @@
 import { useAtomValue } from 'jotai';
 import type { PlayerResult, PlayerView, SeatView, TableView } from '@/chain/types';
 import { BalancePopover } from '@/components/BalancePopover';
+import { CountdownTimer } from '@/components/CountdownTimer';
 import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
 import { rankOf } from '@/game/cards';
+import type { Countdown } from '@/game/countdown';
 import { formatDgs } from '@/game/format';
 import { hintOf } from '@/game/hints';
 import type { Reaction, TableActionInput } from '@/game/reactions';
@@ -27,6 +29,8 @@ interface PlayerRowProps {
   readonly onAction: (input: TableActionInput, run: () => Promise<PlayerResult>) => void;
   /** Records the reaction to a console refusal of a balance popover, which sends nothing. */
   readonly onRefuse: (reaction: RowReaction) => void;
+  /** The turn countdown of the table, or `null` when no turn waits. Only the row on turn shows it. */
+  readonly countdown: Countdown | null;
 }
 
 // demo.md *Reaction layout*: the result area has the same place and the same width in each row, so
@@ -68,7 +72,7 @@ const SkipMark = ({ needed }: { readonly needed: bigint }): React.JSX.Element =>
  * The row of one player on a table page: the two balance popovers and the actions Join, Leave,
  * Shoot and Pass. Each action goes to the table, and the table checks it (principle 1).
  */
-export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse }: PlayerRowProps): React.JSX.Element => {
+export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, countdown }: PlayerRowProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const pending = useAtomValue(pendingAtom);
   const { bet, choice } = useAtomValue(turnInputAtom(table.address));
@@ -114,6 +118,11 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse }:
             blind {seat.paid ? 'paid' : 'due'} · Timeouts <span className="font-mono">{seat.timeoutCount}</span>
           </span>
         )}
+        {onTurn && countdown !== null ? (
+          <span data-testid="turn-label" className="rounded-md border border-[var(--acc-line)] px-2 py-0.5 text-xs">
+            on turn · {countdown.expired ? <span>⚠ turn expired</span> : <CountdownTimer countdown={countdown} />}
+          </span>
+        ) : null}
         {seat !== null && table.config !== null && table.skipMarks.has(name) ? <SkipMark needed={table.config.blind - balance} /> : null}
       </div>
       <div className="flex shrink-0 items-start gap-3.5">

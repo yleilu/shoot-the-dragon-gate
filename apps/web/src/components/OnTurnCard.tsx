@@ -4,6 +4,7 @@ import type { ChainSnapshot, PlayerResult, ReadyTableView, TableView, TurnView }
 import { AdjacentNotice, NoticeRound } from '@/components/AdjacentNotice';
 import { BetControls } from '@/components/BetControls';
 import { ChoicePicker } from '@/components/ChoicePicker';
+import { CountdownTimer } from '@/components/CountdownTimer';
 import { OutcomeTiles } from '@/components/OutcomeTiles';
 import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
@@ -14,6 +15,7 @@ import { maxBet } from '@/game/bet';
 import { lagText, overlayState, stuckText } from '@/game/card-wait';
 import type { LagLine, WaitingScreen } from '@/game/card-wait';
 import { rankOf } from '@/game/cards';
+import type { Countdown } from '@/game/countdown';
 import { formatDgs } from '@/game/format';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
@@ -29,6 +31,8 @@ const LOCK_SECONDS = 2;
 interface OnTurnCardProps {
   readonly table: TableView;
   readonly snapshot: ChainSnapshot;
+  /** The turn countdown of the table, or `null` when no turn waits. */
+  readonly countdown: Countdown | null;
 }
 
 /** Runs one action of the card and records its reaction. */
@@ -53,7 +57,7 @@ const Readout = ({ label, testId, value }: { readonly label: string; readonly te
   </span>
 );
 
-const TurnBody = ({ table, snapshot, turn, reaction, onAct, covered }: TurnBodyProps): React.JSX.Element => {
+const TurnBody = ({ table, snapshot, turn, countdown, reaction, onAct, covered }: TurnBodyProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const pending = useAtomValue(pendingAtom);
   const [{ bet, choice }, setInput] = useAtom(turnInputAtom(table.address));
@@ -63,8 +67,7 @@ const TurnBody = ({ table, snapshot, turn, reaction, onAct, covered }: TurnBodyP
   const balance = player === undefined ? 0n : (table.balances.get(player.address) ?? 0n);
   const equalGates = rankOf(turn.gate1) === rankOf(turn.gate2);
   const max = maxBet(pot, balance, equalGates);
-  const secondsLeft = Math.max(0, turn.deadline - snapshot.chainTime);
-  const locked = secondsLeft <= LOCK_SECONDS;
+  const locked = countdown !== null && countdown.seconds <= LOCK_SECONDS;
   const place = seats.findIndex((seat) => seat.seatKey === turn.seatKey) + 1;
 
   return (
@@ -78,10 +81,7 @@ const TurnBody = ({ table, snapshot, turn, reaction, onAct, covered }: TurnBodyP
         </span>
         <span className="font-mono text-xs text-muted-foreground">seat {place}</span>
         <span className="flex-auto" />
-        <span className="font-mono text-[13px]">
-          <span data-testid="readout-deadline">{secondsLeft} s</span>{' '}
-          <span className="text-muted-foreground">left</span>
-        </span>
+        {countdown === null ? null : <CountdownTimer countdown={countdown} testId="readout-deadline" className="text-[13px]" />}
       </header>
       <div className="flex flex-auto flex-col gap-3.5 px-[18px] py-4">
         <div inert={covered} className="contents">
@@ -171,7 +171,7 @@ const LagBar = ({ lag, onSkipToNow }: { readonly lag: LagLine; readonly onSkipTo
  * Timeout and after a seat removal at a turn start, it waits for a click. A dim overlay covers it
  * while the turn is expired. The lag line at its top skips the waiting screens.
  */
-export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkipToNow }: OnTurnCardWaitProps): React.JSX.Element => {
+export const OnTurnCard = ({ table, snapshot, countdown, notice, lag, onAcknowledge, onSkipToNow }: OnTurnCardWaitProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const trackPending = useSetAtom(trackPendingAtom);
   const press = useSetAtom(pressAtom);
@@ -216,6 +216,7 @@ export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkip
         table={table}
         snapshot={snapshot}
         turn={turn}
+        countdown={countdown}
         reaction={reaction}
         onAct={act}
         covered={overlay !== 'none'}

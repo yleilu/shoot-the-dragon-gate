@@ -188,7 +188,7 @@ test('demo#8 cases 15 and 18: the deadline lock disables the bet controls with a
   await Promise.all([...betControls, ...sides].map((control) => expect(control).toBeEnabled()));
 
   await tick(page);
-  await expect(page.getByTestId('readout-deadline')).toHaveText(`${LOCK_SECONDS} s`);
+  await expect(page.getByTestId('readout-deadline')).toHaveText(`${LOCK_SECONDS} s left`);
   const bet = await page.getByTestId('bet-amount').textContent();
   await [...betControls, ...sides, onTurnCard(page).getByRole('slider')].reduce(async (previous, control) => {
     await previous;

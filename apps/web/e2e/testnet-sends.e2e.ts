@@ -114,7 +114,7 @@ test('demo#1 the wallet addresses stay the same after a reload, a clear empties 
   expect(second.filter((address) => first.includes(address))).toEqual([]);
 });
 
-test('demo#1 misuse 43: one click on Clear keys keeps the 5 keys and asks, Cancel and Esc keep them, Export keys exports, Clear the keys clears', async ({ page }) => {
+test('demo#1 demo#8 case 43: one click on Clear keys keeps the 5 keys and asks, Cancel and Esc keep them, Export keys exports, Clear the keys clears', async ({ page }) => {
   await installFakeBackend(page, { console: () => [] });
   await openTestnetConsole(page);
   const panel = page.getByTestId('test-keys');
@@ -168,7 +168,7 @@ test('demo#1 keys of an older format in localStorage show the unreadable report 
   await expect(page.getByTestId('test-keys-unreadable')).toHaveCount(0);
 });
 
-test('demo#1 with unreadable stored keys, Shoot and Pass of the card for a player with no key show the unreadable-keys hint, and the row has no action', async ({ page }) => {
+test('demo#1 demo#8 case 45: with unreadable stored keys, Shoot and Pass of the card for a player with no key show the unreadable-keys hint, and the row has no action', async ({ page }) => {
   const stranger = `0:${'1'.repeat(64)}`;
   await page.addInitScript((item) => {
     if (sessionStorage.getItem('olderKeysSet') === null) {

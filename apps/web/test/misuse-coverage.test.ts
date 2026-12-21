@@ -10,9 +10,12 @@ import { specTableRows } from './spec-tables';
 
 const E2E = join(import.meta.dir, '../e2e');
 
+// Cases 43 and 45 need the fake backend and the stored test keys, so their tests sit with the testnet sends.
+const TEST_KEYS_SOURCE = 'testnet-sends.e2e.ts';
+
 const misuseSources = (): readonly string[] =>
   readdirSync(E2E)
-    .filter((name) => name.startsWith('misuse-') && name.endsWith('.e2e.ts'))
+    .filter((name) => (name.startsWith('misuse-') && name.endsWith('.e2e.ts')) || name === TEST_KEYS_SOURCE)
     .map((name) => readFileSync(join(E2E, name), 'utf8'));
 
 /** The code and name of each `code: '<code> <Name>'` literal in the sources. */
@@ -66,7 +69,7 @@ describe('demo#8 the misuse browser tests cover the spec tables', () => {
     const covered = coveredCases(misuseSources());
     const cases = misuseCases();
 
-    expect(cases).toHaveLength(42);
+    expect(cases).toHaveLength(45);
     expect(cases.filter((number) => !covered.has(number))).toEqual([]);
   });
 });

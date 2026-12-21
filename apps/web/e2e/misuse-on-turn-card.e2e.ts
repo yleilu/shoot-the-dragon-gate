@@ -221,6 +221,11 @@ test('demo#8 cases 15 and 18: the deadline lock disables the bet controls with a
     await previous;
     await expectHint(page, control, DEADLINE_LOCK_HINT);
   }, Promise.resolve());
+  // The locked slider looks dim: its root and its thumb have aria-disabled and an opacity below 1.
+  for (const part of [onTurnCard(page).locator('[data-slot="slider"]'), onTurnCard(page).locator('[data-slot="slider-thumb"]')]) {
+    await expect(part).toHaveAttribute('aria-disabled', 'true');
+    expect(Number(await part.evaluate((element) => getComputedStyle(element).opacity))).toBeLessThan(1);
+  }
   // The keys of the keyboard change neither the bet nor the choice of the locked controls.
   await onTurnCard(page).getByRole('slider').press('ArrowRight');
   await expect(page.getByTestId('bet-amount')).toHaveText(bet ?? '');

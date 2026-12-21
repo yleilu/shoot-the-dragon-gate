@@ -13,5 +13,5 @@
     "baseUrl": ".",
     "paths": { "@/*": ["src/*"] }
   },
-  "include": ["src", "e2e", "e2e-fullstack", "test", "vite.config.ts", "playwright.config.ts", "playwright.fullstack.config.ts"]
+  "include": ["src", "e2e", "e2e-fullstack", "e2e-demo", "test", "vite.config.ts", "playwright.config.ts", "playwright.fullstack.config.ts", "playwright.demo.config.ts"]
 }

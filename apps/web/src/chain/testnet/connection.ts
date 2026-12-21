@@ -6,7 +6,7 @@ import type { ChainConnection, ChainSnapshot, ChannelState, PlayerResult, TestKe
 import { browserConnect } from './channel';
 import type { Connect } from './channel';
 import { openConsoleChannel } from './console-channel';
-import { clearTestKeys, createTestKeys, exportTestKeys, loadTestKeys } from './keys';
+import { clearTestKeys, createTestKeys, exportTestKeys, loadTestKeys, storeFixedTestKeys } from './keys';
 import type { TestKeys } from './keys';
 import { createOpenTracker } from './opens';
 import { createOutcomes } from './outcomes';
@@ -19,12 +19,23 @@ import { mismatchedBackend, NEW_TABLE_CHANNEL, outOfDateVersion, secondsOf, tabl
 import type { TableChannelState, TestnetState } from './snapshot';
 import { openTableChannel } from './table-channel';
 
+/** The values of the console build of the local demo (`demo.md` *Local demo*). */
+export interface LocalDemo {
+  /** The 5 secret keys of the fixed test keys as hex, in the order of the player names. */
+  readonly fixedKeys: readonly string[];
+}
+
+/** The chain name of the status bar in the local demo (`demo.md` *Status bar*). */
+export const LOCAL_CHAIN_NAME = 'local sandbox';
+
 export interface TestnetOptions {
   readonly backendUrl: string;
   readonly clock: Clock;
   readonly timer: Timer;
   /** The storage of the keys of the test player wallets (`demo.md` *Wallets*). */
   readonly storage: Storage;
+  /** The values of the local demo. Only the console build of the local demo has them. */
+  readonly localDemo?: LocalDemo;
   /** The WebSocket source. A test passes fake sockets. The default is the WebSocket of the browser. */
   readonly connect?: Connect;
   /** The HTTP source of the relay. A test passes a fake. The default is the `fetch` of the browser. */
@@ -49,11 +60,17 @@ const reloadPage = (): void => {
   window.location.reload();
 };
 
-/** The keys of the storage. With no keys, the console creates 5 new test player wallets. */
-const keysOf = (storage: Storage): TestKeys | 'unreadable' => {
+/**
+ * The keys of the storage. With no keys, the local demo writes the fixed test keys, and each other
+ * console creates 5 new test player wallets.
+ */
+const keysOf = (storage: Storage, localDemo: LocalDemo | undefined): TestKeys | 'unreadable' => {
   const loaded = loadTestKeys(storage);
+  if (loaded !== null) {
+    return loaded;
+  }
 
-  return loaded === null ? createTestKeys(storage) : loaded;
+  return localDemo === undefined ? createTestKeys(storage) : storeFixedTestKeys(storage, localDemo.fixedKeys);
 };
 
 /** The close code of a table WebSocket after a failed read of the backend (`architecture.md`, *Backend messages*). */
@@ -68,9 +85,9 @@ const READ_FAILED_CODE = 4001;
  * @param options - The backend URL, the browser clock and timer, the storage of the keys and an optional WebSocket source.
  */
 export const createTestnetChain = async (options: TestnetOptions): Promise<ChainConnection> => {
-  const { backendUrl, clock, timer, storage, connect = browserConnect, fetch: send = browserFetch, reload = reloadPage } = options;
+  const { backendUrl, clock, timer, storage, localDemo, connect = browserConnect, fetch: send = browserFetch, reload = reloadPage } = options;
   const listeners = new Set<(snapshot: ChainSnapshot) => void>();
-  const keys = keysOf(storage);
+  const keys = keysOf(storage, localDemo);
   const testWallets = keys === 'unreadable' ? [] : keys.wallets;
   const opens = createOpenTracker();
   const outcomes = createOutcomes();
@@ -308,6 +325,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
       return settled;
     },
     testControls: null,
+    chainName: localDemo === undefined ? null : LOCAL_CHAIN_NAME,
     testKeys,
   };
 };

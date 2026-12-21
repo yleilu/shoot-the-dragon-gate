@@ -30,6 +30,7 @@ This spec sets the web test console. With the console, one person plays a whole 
 6. The lobby page and each table page must show the status of the maintainer: its TON balance and whether it can pay for a Timeout. In simulated mode, the tester can add TON to the maintainer wallet with a faucet.
 7. Each table event that changes a seat or a turn (a skip, a seat removal, a Timeout and a round with adjacent gates) must leave a trace in the console that the tester can see.
 8. Each unexpected result of an action of the tester should show a reaction on the page, so that the tester understands that the action is wrong. Preferably, the reaction also tells the tester why. Automated tests must check the unpredicted uses of the console and their behavior.
+9. One script must start all the local services, and after that the viewer must be able to start to play.
 10. The on-turn card must show one player only: the player of its shown screen. The card never shows a state or a message of a different player. Examples are the countdown, the expired turn and the Timeout of the player on turn on the chain.
 11. The player on turn on the chain must never get a Timeout because a waiting screen shows on the on-turn card. While a waiting screen shows, the console must show the countdown of that turn outside the card.
 12. The console must handle each state of each control and each data area: loading, empty, error, pending, offline and ideal. No state shows a blank page, a false value or a control with no end state.
@@ -46,7 +47,11 @@ This spec sets the web test console. With the console, one person plays a whole 
 - **Console:** the web test console of this spec.
 - **Chain connection:** the one module of the console that sends messages to a chain and reads the state from it.
 - **Simulated mode:** the console with the chain connection to `@ton/sandbox` in the browser.
-- **Testnet mode:** the console with the chain connection to TON testnet and the backend.
+- **Testnet mode:** the console with the chain connection to a TON chain and the backend. The chain is TON testnet, or the sandbox chain of the local demo.
+- **Local demo:** testnet mode with the backend, a `@ton/sandbox` chain and the console on the local machine. One command starts all three (see *Local demo*).
+- **Sandbox chain:** the `@ton/sandbox` chain of the local demo. The toncenter adapter of `packages/sandbox-toncenter` answers for it as the TON HTTP API (`architecture.md`).
+- **Fixed test keys:** the keys of `packages/sandbox-toncenter/test-keys.json`: 5 player keys and one maintainer key. They are fixed test values in the repo, and they hold no real funds.
+- **Viewer:** a person who runs the local demo from a clone of the repo. In the console, a viewer is a tester.
 - **Custodial test wallet:** a wallet whose key the console holds. The console signs each message of that wallet.
 - **Bench player:** a player wallet of the console that has no seat at the table.
 - **Simulated maintainer:** a part of the chain connection of simulated mode that acts as the backend does. It holds the maintainer wallet of the simulated chain and sends each Timeout. The page cannot reach it.
@@ -99,7 +104,7 @@ Serves intent 1.
 
 ### Chain connection
 
-Serves intents 2, 3, 5, 6 and 12.
+Serves intents 2, 3, 5, 6, 9 and 12.
 
 - Each part of the console sends messages and reads state only through the chain connection.
 - The chain connection has two versions: one for simulated mode and one for testnet mode. A change of mode changes only the chain connection.
@@ -114,6 +119,7 @@ Serves intents 2, 3, 5, 6 and 12.
 - The testnet mode version signs each player message in the browser and sends the signed BOC to the relay of the backend (`architecture.md`, *Player message relay*). It uses production GameTable contracts only (principle 3).
 - The testnet mode version reads the data of a table from the state messages of the table object of that table (`architecture.md`, *State message*), as `architecture.md` sets for a client. This includes the two Timeout values of the table (see *Timeout status*). From the maintainer field, it reads only the last Timeout of the table and the state Timeout failing. It reads the other parts of the maintainer status only from the console messages. From the recent events of the state messages, it reads the round history of the table page (*Round area*). From the refused transactions of the state messages, it reads the refusals of the actions of the console (see *Reactions*).
 - The testnet mode version reads the lobby table list, the open results, the maintainer status and the data of each player wallet (its seqno, its TON balance and its DGS balance) from the console messages (`architecture.md`, *Console object*). It opens the console channel when the console opens, and keeps it open on each page. It reads the address of GameLobby and the address of the jetton master only from the console messages. The console build holds no value for these two addresses.
+- The local demo uses the testnet mode version with no change. The console build gets the URL of the local backend. The sandbox chain is a different chain from TON testnet, but the chain connection sees no difference.
 - The testnet mode version signs each message of a player wallet with the seqno of that wallet from the last console message, and with an expiry time 60 s after the signing. After a send, until the expiry time of the sent message passes, it uses the larger of that seqno and the seqno of the sent message plus 1.
 - The testnet mode version gives each request to the relay a time limit of 10 s. When the relay gives no answer within the limit, the chain connection ends the request and returns `R2 BackendUnreachable`. So a relay with no answer holds the send slot for at most 10 s, and the next send of each player can go. The 10 s is a design value of the console.
 - The testnet mode version keeps the round id of each Shoot and each Pass of the on-turn card that waits for its result (*Reactions*, kind 3 of **Console refusals**).
@@ -229,7 +235,9 @@ When the simulated chain does not start, the page shows the same frame with the 
 
 ### Status bar
 
-Serves intents 1 and 6.
+Serves intents 1, 6 and 9.
+
+In the local demo, the status bar names the chain "local sandbox". So the tester can see that the console does not run on TON testnet.
 
 The status bar of the lobby page and of each table page is one line high: each item of the bar is in the same row. These rules keep it one line high:
 
@@ -635,7 +643,9 @@ Serves intent 1.
 - Each player wallet of the console is a custodial test wallet.
 - In simulated mode, the console keeps the keys of the custodial test wallets only in memory. It writes no key to the storage of the browser or to a file.
 - In simulated mode, the maintainer wallet is a wallet of the simulated chain. Only the simulated maintainer sends messages from it. The page has no access to it. A TON transfer into the wallet, for example from the maintainer faucet, is not access to it.
-- In testnet mode, the console stores the private keys of the 5 test player wallets in the `localStorage` of the browser. After a reload, the console reads the keys again, so the wallets stay the same. The tester sends testnet TON to each wallet one time.
+- In testnet mode, the console stores the private keys of the 5 test player wallets in the `localStorage` of the browser. After a reload, the console reads the keys again, so the wallets stay the same. On TON testnet, the tester sends testnet TON to each wallet one time.
+- In the local demo, the console uses the fixed test keys. When `localStorage` holds no keys, the console of the local demo writes the fixed test keys to `localStorage` in place of 5 new keys. This also applies after a clear of the keys. The sandbox chain funds these wallets when it starts, so the viewer creates no wallet and sends no TON and no DGS.
+- Only the console build of the local demo holds the fixed test keys. The console build for TON testnet holds no fixed key.
 - In testnet mode, the lobby page shows a warning: these keys are test keys, and they must never hold real money. The lobby page also has an export of the keys and a clear of the keys. A clear removes the keys from `localStorage`. The console then creates 5 new test player wallets.
 - The clear asks for a confirmation in the Test keys panel. No modal opens:
   1. The first click on "Clear keys" changes the button row to the text "⚠ Clear the 5 keys? The wallets and their TON and DGS are lost for this browser. Export the keys first to keep them." and three buttons: "Export keys", "Clear the keys" and "Cancel". The focus moves to "Cancel".
@@ -652,7 +662,21 @@ The test keys in `localStorage` are a known security limit. The README has a hea
 
 Serves intent 1.
 
-The console is a static app on Cloudflare Workers Static Assets.
+The console is a static app on Cloudflare Workers Static Assets. The local demo serves the console build from the local machine (see *Local demo*).
+
+### Local demo
+
+Serves intent 9.
+
+1. The command `bun run demo:local` at the repo root starts the local demo. Before it, the viewer runs `bun install`.
+2. When `contracts/build` holds no output of the Acton build, the command runs `acton build` first.
+3. The command starts three parts in this order: the toncenter adapter with the sandbox chain, the backend, and the console build in testnet mode. The backend runs with `cf dev --mode fullstack`, and the console with `vite preview`. Each part starts after the part before it is ready.
+4. The backend runs on the local machine (`architecture.md`, *Backend platform*, *Local run*).
+5. The adapter deploys the jetton and GameLobby on the sandbox chain. It funds the maintainer wallet and the wallets of the fixed test keys (see *Wallets*). It writes the bindings of the backend to `apps/backend/.env.fullstack`.
+6. When the console is ready, the command prints its URL.
+7. The command uses its own fixed ports. They are different from the ports of the full-stack test, so the local demo and the full-stack test can run at the same time.
+8. On SIGINT (Ctrl-C) or SIGTERM, the command stops all three parts. No process of the three parts runs after the command exits.
+9. The chain time of the sandbox chain follows the wall clock at each request to the adapter. So a turn expires in real time, and the backend sends the Timeout from the maintainer wallet, as on TON testnet. As in each testnet mode, the console has no chain-time control and no next-cards control.
 
 ### Visual style
 
@@ -898,7 +922,7 @@ Each acceptance criterion for simulated mode runs with no human step. It is an a
 
 The one exception in simulated mode is the visual layout and the look of the pages (*Page layout*, *Visual style*). A human checks them, because a test cannot judge whether a layout reads well. The rules of *Status bar* are not a part of this exception. An automated browser test checks them.
 
-A game in testnet mode needs testnet TON and a deployed backend. The operator must send TON to the wallets of the console one time, and to the maintainer wallet of the backend. So this check cannot run with no human step. The full-stack test of *Acceptance criteria* runs the testnet chain connection against a local backend and a sandbox chain with no human step. It does not replace the game on testnet.
+A game on TON testnet needs testnet TON and a deployed backend. The operator must send TON to the wallets of the console one time, and to the maintainer wallet of the backend. So this check cannot run with no human step. The full-stack test of *Acceptance criteria* and the smoke check of the local demo need no human step. They run the testnet chain connection against a local backend and a sandbox chain. They do not replace the game on TON testnet.
 
 ## Acceptance criteria
 
@@ -990,6 +1014,10 @@ A game in testnet mode needs testnet TON and a deployed backend. The operator mu
 - [ ] A bun test reads the codes of the table of *Error texts* from this spec and the codes that the misuse tests check. It fails when a code of the table has no misuse test that shows it. (intent 8)
 - [ ] A full-stack test runs three parts on the local machine: the console in testnet mode, the backend of `apps/backend`, and the contracts of the Acton build on a `@ton/sandbox` chain. An adapter in front of the sandbox chain answers as toncenter. The test opens a table through the Open a table form, seats players and plays rounds. Then it lets one turn expire. The status bar shows the last Timeout as "sent" and then as "confirmed", and the turn moves to the next player. CI runs this test. The sandbox chain uses a fixed random seed, so the results repeat (principle 5). The test can use the real clock. (intent 3)
 - [ ] The same full-stack test checks that the round history of the table page shows an entry for each round that it plays, and that one action that the table refuses shows the reaction of its exit code in place of "ok". (intents 3, 7 and 8)
+- [ ] A CI smoke check runs `bun run demo:local` after `bun install`, in a checkout with no output of the Acton build. The command runs `acton build`. The check reads the printed URL, opens it, and presses Deposit for one player. The row shows "ok". Then the check sends SIGINT. The command exits, and no process listens on the ports of the three parts. (intent 9)
+- [ ] In the local demo, on a new browser profile, the lobby page shows a TON balance above 0 for each of the 5 player wallets. It shows a DGS balance above 0 for each of them too. After a clear of the keys, the wallet addresses are the addresses of the fixed test keys again. The status bar names the chain "local sandbox". (intent 9)
+- [ ] The full-stack test and the local demo run at the same time on one machine, and both start. (intent 9)
+- [ ] A search of the console build for TON testnet finds no fixed test key. (intent 9)
 - [ ] An automated browser test in testnet mode with a fake backend and a fake browser clock opens the console. Before the first console message, the status bar shows the maintainer state "connecting" with no mark ⚠. The open button is disabled, and its hint shows "Connecting to the backend. The first console message enables this control." With no console message, 10 s after the open of the console channel, the status bar shows the maintainer state "lost contact". (intent 6)
 - [ ] An automated browser test in testnet mode with a fake backend covers each row of the testnet codes of *Error texts*. The fake relay refuses a Join with a reason: the row shows `R1 RelayRefused` with that reason in the why line. The fake backend does not answer the relay: the row shows `R2 BackendUnreachable`. The hello message of the table WebSocket gives a backend version with a different MAJOR.MINOR: the row shows `-1 BackendVersionMismatch` with both versions in the why line. The chain connection records no message. Each reaction shows the code and its name, the why line and the fix line. (intent 8)
 - [ ] An automated browser test in testnet mode with a fake backend sends an open result `TableDeployBounced` with a null exit code. The result line of the form shows ⚠ `TableDeployBounced` with no code and no `TableOpenRefused`, and the why line and the fix line of *Open a table form*. The open log shows `TableDeployBounced` with no code. (intent 8)

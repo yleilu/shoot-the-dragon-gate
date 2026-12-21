@@ -56,13 +56,15 @@ const startSimulatedMode = async (): Promise<ChainConnection> => {
 };
 
 // Testnet mode reaches the backend at `VITE_STDG_BACKEND_URL`, else at the origin of the page. The
-// console messages of the backend give the addresses of GameLobby and of the jetton master.
+// console messages of the backend give the addresses of GameLobby and of the jetton master. Only the
+// console build of the local demo holds the fixed test keys (demo.md *Wallets*).
 const startTestnetMode = (): Promise<ChainConnection> =>
   createTestnetChain({
     backendUrl: import.meta.env.VITE_STDG_BACKEND_URL ?? window.location.origin,
     clock: browserClock,
     timer: browserTimer,
     storage: window.localStorage,
+    localDemo: __STDG_LOCAL_DEMO__ ?? undefined,
   });
 
 const start = async (): Promise<ChainConnection | Error> => {

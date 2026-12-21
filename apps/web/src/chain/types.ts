@@ -342,6 +342,8 @@ export interface ChainConnection {
    */
   readonly settle: (table: string, result: PlayerResult) => Promise<PlayerResult>;
   readonly testControls: TestControls | null;
+  /** The chain name of the status bar: `local sandbox` in the local demo, else `null` (demo.md *Status bar*). */
+  readonly chainName: string | null;
   /** Testnet mode only. */
   readonly testKeys: TestKeysControl | null;
 }

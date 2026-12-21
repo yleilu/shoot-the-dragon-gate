@@ -55,6 +55,29 @@ const controlsUnderBar = (page: Page): Promise<readonly string[]> =>
     });
   });
 
+/**
+ * Puts the chain name of the local demo (`local sandbox`) in front of the bar and removes the faucet button, as the bar of the local demo renders it. The
+ * test build has no local demo, so the items are copies of the Label, the value and the Divider of the bar.
+ */
+const injectChainName = (page: Page): Promise<void> =>
+  page.getByTestId('status-bar').evaluate((bar) => {
+    const [label, value] = [...bar.children];
+    const divider = bar.querySelector('[data-orientation="vertical"]');
+    if (label === undefined || value === undefined || divider === null) {
+      throw new Error('The bar has no label, value or divider to copy.');
+    }
+    const name = value.cloneNode(true) as HTMLElement;
+    name.removeAttribute('data-testid');
+    name.textContent = 'local sandbox';
+    const nameLabel = label.cloneNode(true) as HTMLElement;
+    nameLabel.textContent = 'Chain';
+    const nameDivider = divider.cloneNode(true) as HTMLElement;
+    nameDivider.classList.remove('ml-auto');
+    bar.prepend(nameLabel, name, nameDivider);
+    // The local demo has no test controls, so its bar has no faucet button (testControls is null in testnet mode).
+    bar.querySelectorAll('button').forEach((button) => button.remove());
+  });
+
 test.use({ viewport: VIEWPORT });
 
 test('demo#1 at 1280 x 720 the lobby status bar keeps each item in one row with the longest values', async ({ page }) => {
@@ -133,4 +156,19 @@ test('demo#1 at 1280 x 720 the table status bar keeps one row with the table and
   // The channel items shorten to fit (rule 4), and their hints show the full text.
   await expect(page.getByTestId('table-channel')).toHaveAttribute('title', '⚠ table offline · last update 12:00:00');
   await expect(page.getByTestId('console-channel')).toHaveAttribute('title', '⚠ backend offline · last update 12:00:00');
+});
+
+test('demo#1 at 1280 x 720 the chain name of the local demo keeps the table status bar in one row with the longest values', async ({ page }) => {
+  await openTestTable(page, { maintainerTon: LONGEST_TON });
+  await deposit(page, 'Alice', '50');
+  await deposit(page, 'Bob', '50');
+  await rowAction(page, 'Alice', 'Join');
+  await rowAction(page, 'Bob', 'Join');
+  await expect(page.getByTestId('timeout-state')).toHaveText(/^Timeout due at \d\d:\d\d:\d\d$/);
+  await injectLongestValues(page);
+  await injectChainName(page);
+
+  await expectOneRow(page);
+  // Rule 1 holds, and each bounded value shows in full (rule 2). Only the offset text, with its hint, gives room (rule 4).
+  expect((await clippedItems(page)).filter((item) => !item.startsWith('item "offset +'))).toEqual([]);
 });

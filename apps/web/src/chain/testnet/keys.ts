@@ -98,6 +98,19 @@ export const createTestKeys = (storage: Storage): TestKeys => {
 };
 
 /**
+ * Writes the fixed test keys of the local demo to the storage (`demo.md` *Wallets*).
+ *
+ * @param storage - The storage of the browser.
+ * @param secretKeys - The 5 ed25519 secret keys as hex, in the order of the player names.
+ * @returns The keys as `loadTestKeys` reads them from the storage.
+ */
+export const storeFixedTestKeys = (storage: Storage, secretKeys: readonly string[]): TestKeys | 'unreadable' => {
+  storage.setItem(TEST_KEYS_ITEM, JSON.stringify(secretKeys));
+
+  return loadTestKeys(storage) ?? 'unreadable';
+};
+
+/**
  * Removes the keys of the test player wallets from the storage.
  *
  * @param storage - The storage of the browser.

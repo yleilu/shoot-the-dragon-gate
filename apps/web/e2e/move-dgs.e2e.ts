@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
-import { openTestTable } from './support/table';
+import { messageLog } from './support/console';
+import { deposit, openTestTable, rowAction } from './support/table';
 import { expect, test } from './support/test';
 
 // demo.md *Move DGS popover*: the buttons of the row, the direction toggle, the quick amounts and the confirming state.
@@ -103,4 +104,22 @@ test('demo#1 popover parts: the buttons of the row open one popover with a direc
 
   await expect(popover.getByTestId('popover-result')).toHaveText(`ok · Table ${table} → 10.00 DGS`);
   await expect(page.getByTestId('balance-readout-Alice')).toHaveText(`Wallet 190.00 DGS → Table 10.00 DGS`);
+});
+
+test('demo#1 the 1203 fix button opens the popover in Deposit with the short amount and sends nothing', async ({ page }) => {
+  await openTestTable(page);
+  await deposit(page, 'Carol', '0.999999999');
+  await rowAction(page, 'Carol', 'Join');
+  await expect(page.getByTestId('row-result-Carol')).toHaveText('1203 JoinBelowBlind');
+  const sent = (await messageLog(page)).length;
+  const fix = page.getByRole('button', { name: 'Deposit 0.000000001 DGS', exact: true });
+  const popover = page.getByRole('dialog');
+
+  await expect(popover).toHaveCount(0);
+  await fix.click();
+
+  await expect(popover).toBeVisible();
+  await expect(popover.getByRole('radiogroup', { name: 'Direction' }).getByRole('radio', { name: 'Deposit' })).toBeChecked();
+  await expect(popover.getByRole('textbox')).toHaveValue('0.000000001');
+  expect((await messageLog(page)).length).toBe(sent);
 });

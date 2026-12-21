@@ -48,7 +48,7 @@ test('demo#8 case 1: a Join with a player balance of one blind less 1 unit is re
 
   await expectRowRefusal(page, 'Carol', 'Join', {
     code: '1203 JoinBelowBlind',
-    why: 'The balance of Carol is 0.999999999 DGS. A Join needs one blind: 1.00 DGS.',
+    why: 'The table balance of Carol is 0.999999999 DGS. A Join needs one blind: 1.00 DGS.',
     fix: 'Deposit 0.000000001 DGS or more, then press Join.',
   });
   await expect(page.getByTestId('bench-row-Carol')).toBeVisible();
@@ -61,7 +61,7 @@ test('demo#8 case 1: a Join with no player balance is refused with 1203, and a d
 
   await expectRowRefusal(page, 'Dave', 'Join', {
     code: '1203 JoinBelowBlind',
-    why: 'The balance of Dave is 0.00 DGS. A Join needs one blind: 1.00 DGS.',
+    why: 'The table balance of Dave is 0.00 DGS. A Join needs one blind: 1.00 DGS.',
     fix: 'Deposit 1.00 DGS or more, then press Join.',
   });
 

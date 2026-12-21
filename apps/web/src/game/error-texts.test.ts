@@ -13,7 +13,7 @@ describe('refusedReaction', () => {
     expect(reaction).toEqual({
       kind: 'refused',
       head: '1203 JoinBelowBlind',
-      why: 'Why: The balance of Carol is 0.999999999 DGS. A Join needs one blind: 1.00 DGS.',
+      why: 'Why: The table balance of Carol is 0.999999999 DGS. A Join needs one blind: 1.00 DGS.',
       fix: 'Fix: Deposit 0.000000001 DGS or more, then press Join.',
     });
   });

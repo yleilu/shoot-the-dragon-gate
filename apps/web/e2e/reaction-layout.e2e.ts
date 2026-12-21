@@ -75,7 +75,7 @@ test('demo#8 a long refusal and balances of different lengths move no part of th
 
   await expectReaction(page, 'row-result-Dave', {
     code: '1203 JoinBelowBlind',
-    why: 'The balance of Dave is 0.00 DGS. A Join needs one blind: 1.00 DGS.',
+    why: 'The table balance of Dave is 0.00 DGS. A Join needs one blind: 1.00 DGS.',
     fix: 'Deposit 1.00 DGS or more, then press Join.',
   });
   expect(await rowPartsOf(page, 'Dave')).toEqual(before);

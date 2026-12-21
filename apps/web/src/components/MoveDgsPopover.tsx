@@ -205,7 +205,7 @@ export const MoveDgsPopover = ({ name, hint, open, onOpenChange, ...form }: Move
           }
         }}
       >
-        {open === null ? null : <MoveForm key={open} start={open} {...form} />}
+        {open === null ? null : <MoveForm key={`${open}:${form.preset === null ? '' : form.preset.amount}`} start={open} {...form} />}
       </PopoverContent>
     </Popover>
   );

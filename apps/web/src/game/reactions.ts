@@ -152,6 +152,22 @@ export const tableActionReaction = (
   return refusedReaction(code, result.name, 'exitCode' in result ? slots : { ...slots, ...consoleSlots(result) }, snapshot.mode);
 };
 
+const JOIN_SHORT_FIX = /^Fix: Deposit (.+) DGS or more, then press Join\.$/;
+
+/**
+ * The value of the slot `<short>` of a reaction with the code `1203`, read from its fix line, so
+ * that the fix button and the fix line show the same amount. It gives `null` for each other reaction.
+ *
+ * @param reaction - The reaction of a row.
+ */
+export const joinShortAmount = (reaction: Reaction): string | null => {
+  if (reaction.kind !== 'refused' || !reaction.head.startsWith('1203 ')) {
+    return null;
+  }
+
+  return JOIN_SHORT_FIX.exec(reaction.fix)?.[1] ?? null;
+};
+
 /**
  * The reaction to an amount text that no message can carry (demo.md *Console refusals*, kind 1).
  *

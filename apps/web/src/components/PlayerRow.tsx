@@ -8,10 +8,12 @@ import type { Direction } from '@/components/MoveDgsPopover';
 import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
 import { StaleValue } from '@/components/StaleValue';
+import { Button } from '@/components/ui/button';
 import { rankOf } from '@/game/cards';
 import type { Countdown } from '@/game/countdown';
 import { formatDgs, shortAddress } from '@/game/format';
 import { hintOf } from '@/game/hints';
+import { joinShortAmount } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
 import { cn } from '@/lib/utils';
 import { actionReactionsAtom, cardReactionsOf, chainAtom, pendingAtom, pendingKey, turnInputAtom } from '@/state/atoms';
@@ -105,6 +107,9 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
   const label = unknown ? shortAddress(name) : name;
   const hint = chain.testKeys?.unreadable === true ? hintOf('unreadableKeys') : table.ready ? null : hintOf('notReady');
   const [moveOpen, setMoveOpen] = useState<Direction | null>(null);
+  // The fix button of 1203 opens the popover in Deposit with the short amount, and sends nothing.
+  const short = reaction === null ? null : joinShortAmount(reaction.reaction);
+  const [fixPreset, setFixPreset] = useState<{ readonly direction: Direction; readonly amount: string } | null>(null);
   const isPending = (action: TableActionInput['action']): boolean => pending.has(rowPendingKey(table.address, { player: name, action }));
 
   return (
@@ -165,8 +170,13 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
               pending={{ Deposit: isPending('Deposit'), Withdraw: isPending('Withdraw') }}
               reaction={popoverReaction()}
               open={moveOpen}
-              onOpenChange={setMoveOpen}
-              preset={null}
+              onOpenChange={(next) => {
+                setMoveOpen(next);
+                if (next === null) {
+                  setFixPreset(null);
+                }
+              }}
+              preset={fixPreset}
               onSend={(direction, amount) =>
                 run({ action: direction, amount, before: balance }, () => (direction === 'Deposit' ? chain.deposit(name, table.address, amount) : chain.withdraw(name, table.address, amount)))
               }
@@ -218,6 +228,20 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
             testId={`row-result-${name}`}
             compact={reaction !== null && POPOVER_ACTIONS.has(reaction.input.action)}
           />
+          {short === null ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="self-start"
+              onClick={() => {
+                setFixPreset({ direction: 'Deposit', amount: short });
+                setMoveOpen('Deposit');
+              }}
+            >
+              Deposit {short} DGS
+            </Button>
+          )}
           {cardReactions.map((cardReaction) => (
             <div key={cardReaction.press} data-testid={`row-card-${name}`} className="flex flex-col gap-0.5">
               <span className="font-mono text-xs text-muted-foreground">{cardReaction.input.action} (card)</span>

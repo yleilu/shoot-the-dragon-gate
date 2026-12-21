@@ -80,7 +80,7 @@ export const ERROR_TEXTS: readonly ErrorText[] = [
   {
     code: '1203',
     name: 'JoinBelowBlind',
-    why: 'The balance of <player> is <balance> DGS. A Join needs one blind: <blind> DGS.',
+    why: 'The table balance of <player> is <balance> DGS. A Join needs one blind: <blind> DGS.',
     fix: 'Deposit <short> DGS or more, then press Join.',
   },
   {

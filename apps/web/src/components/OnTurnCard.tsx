@@ -83,7 +83,13 @@ const TurnBody = ({ table, snapshot, turn, countdown, tableStale, consoleStale, 
   const names = playerNames(snapshot.players);
   // A player on turn with no wallet here has a key that is not in this browser (demo.md **Unknown player**).
   // The balance comes from the state of the table for each player.
-  const unknownHint = player === undefined ? hintOf('unknownPlayer', { onTurn: playerLabel(turn.player, names) }) : null;
+  // With unreadable stored keys, the hint of the unreadable keys comes first (demo.md *Disabled controls*).
+  const unknownHint =
+    player !== undefined
+      ? null
+      : chain.testKeys?.unreadable === true
+        ? hintOf('unreadableKeys')
+        : hintOf('unknownPlayer', { onTurn: playerLabel(turn.player, names) });
   const balance = table.balances.get(player === undefined ? turn.player : player.address) ?? 0n;
   const equalGates = rankOf(turn.gate1) === rankOf(turn.gate2);
   const max = maxBet(pot, balance, equalGates);

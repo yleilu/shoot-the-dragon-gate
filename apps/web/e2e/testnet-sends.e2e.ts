@@ -168,7 +168,7 @@ test('demo#1 keys of an older format in localStorage show the unreadable report 
   await expect(page.getByTestId('test-keys-unreadable')).toHaveCount(0);
 });
 
-test('demo#1 with unreadable stored keys, Join of a seated player with no key is disabled and shows the unreadable-keys hint', async ({ page }) => {
+test('demo#1 with unreadable stored keys, Shoot and Pass of the card for a player with no key show the unreadable-keys hint, and the row has no action', async ({ page }) => {
   const stranger = `0:${'1'.repeat(64)}`;
   await page.addInitScript((item) => {
     if (sessionStorage.getItem('olderKeysSet') === null) {
@@ -180,6 +180,8 @@ test('demo#1 with unreadable stored keys, Join of a seated player with no key is
     table: tableState({
       seats: [{ seatKey: 1, player: stranger, paid: true, pendingSkip: false, timeoutCount: 0 }],
       balances: [{ player: stranger, balance: '30000000000' }],
+      pot: '1000000000',
+      turn: { seatKey: 1, player: stranger, gate1: 2, gate2: 30, deadline: START_MS + 30_000 },
     }),
   });
   const backend = await installFakeBackend(page, {
@@ -192,8 +194,10 @@ test('demo#1 with unreadable stored keys, Join of a seated player with no key is
     window.location.hash = `#/table/${address}`;
   }, TABLE_A);
 
-  const join = playerRow(page, stranger).getByRole('button', { name: 'Join', exact: true });
-  await expectHint(page, join, UNREADABLE_HINT);
+  await expect(playerRow(page, stranger).getByRole('button')).toHaveCount(0);
+  const card = page.getByTestId('on-turn-card');
+  await expectHint(page, card.getByRole('button', { name: 'Shoot', exact: true }), UNREADABLE_HINT);
+  await expectHint(page, card.getByRole('button', { name: 'Pass', exact: true }), UNREADABLE_HINT);
   expect(backend.relayed).toEqual([]);
 });
 

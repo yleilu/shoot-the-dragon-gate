@@ -100,10 +100,8 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
   const balance = table.balances.get(address) ?? 0n;
   // A table that is not ready takes no action of a player (demo.md *Table not ready*).
   // In testnet mode, a player wallet with keys that the console cannot read sends nothing (demo.md *Disabled controls*).
-  // The console cannot sign for an unknown player (demo.md **Unknown player**).
   const label = unknown ? shortAddress(name) : name;
-  const keyHint = unknown ? hintOf('unknownPlayer', { onTurn: label }) : table.ready ? null : hintOf('notReady');
-  const hint = chain.testKeys?.unreadable === true ? hintOf('unreadableKeys') : keyHint;
+  const hint = chain.testKeys?.unreadable === true ? hintOf('unreadableKeys') : table.ready ? null : hintOf('notReady');
   // The popover of a wallet that the console did not read yet stays disabled, with the hint of the dash (demo.md *Page layout*, area 4).
   const walletHint = hint === null && dgs === null ? READING_WALLET_HINT : hint;
   const isPending = (action: TableActionInput['action']): boolean => pending.has(rowPendingKey(table.address, { player: name, action }));
@@ -144,72 +142,83 @@ export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, c
         {seat !== null && table.config !== null && table.skipMarks.has(name) ? <SkipMark needed={table.config.blind - balance} /> : null}
       </div>
       <div className="flex shrink-0 items-start gap-3.5">
-        <div className={CONTROL_BAND}>
-          <StaleValue stale={consoleStale && dgs !== null}>
-            <BalancePopover
-              testId={`wallet-balance-${name}`}
-              label="wallet"
-              balance={dgs}
-              action="Deposit"
-              reaction={popoverReaction('Deposit')}
-              hint={walletHint}
-              pending={isPending('Deposit')}
-              onSend={(amount) => run({ action: 'Deposit', amount }, () => chain.deposit(name, table.address, amount))}
-              onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Deposit' }, reaction: refused })}
-            />
-          </StaleValue>
-          <StaleValue stale={tableStale}>
-            <BalancePopover
-              testId={`table-balance-${name}`}
-              label="balance"
-              balance={balance}
-              action="Withdraw"
-              reaction={popoverReaction('Withdraw')}
-              hint={hint}
-              pending={isPending('Withdraw')}
-              onSend={(amount) => run({ action: 'Withdraw', amount }, () => chain.withdraw(name, table.address, amount))}
-              onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Withdraw' }, reaction: refused })}
-            />
-          </StaleValue>
-          <div className="flex gap-1.5">
-            <PendingButton
-              variant="outline"
-              size="sm"
-              pending={isPending('Join')}
-              hint={hint}
-              onClick={() => run({ action: 'Join' }, () => chain.join(name, table.address))}
-            >
-              Join
-            </PendingButton>
-            <PendingButton
-              variant="outline"
-              size="sm"
-              pending={isPending('Leave')}
-              hint={hint}
-              onClick={() => run({ action: 'Leave' }, () => chain.leave(name, table.address))}
-            >
-              Leave
-            </PendingButton>
-            <PendingButton
-              variant="outline"
-              size="sm"
-              pending={isPending('Shoot')}
-              hint={hint}
-              onClick={() => run({ action: 'Shoot', bet }, () => chain.shoot(name, table.address, bet, equalGates ? choice : null))}
-            >
-              Shoot
-            </PendingButton>
-            <PendingButton
-              variant="outline"
-              size="sm"
-              pending={isPending('Pass')}
-              hint={hint}
-              onClick={() => run({ action: 'Pass' }, () => chain.pass(name, table.address))}
-            >
-              Pass
-            </PendingButton>
+        {unknown ? (
+          // The console cannot sign for this wallet: the row shows the player balance and no action (demo.md **Unknown player**).
+          <div className={CONTROL_BAND}>
+            <StaleValue stale={tableStale}>
+              <span className="font-mono text-[13px]">
+                <span className="text-muted-foreground">balance</span> <span data-testid={`table-balance-${name}`}>{formatDgs(balance)}</span>
+              </span>
+            </StaleValue>
           </div>
-        </div>
+        ) : (
+          <div className={CONTROL_BAND}>
+            <StaleValue stale={consoleStale && dgs !== null}>
+              <BalancePopover
+                testId={`wallet-balance-${name}`}
+                label="wallet"
+                balance={dgs}
+                action="Deposit"
+                reaction={popoverReaction('Deposit')}
+                hint={walletHint}
+                pending={isPending('Deposit')}
+                onSend={(amount) => run({ action: 'Deposit', amount }, () => chain.deposit(name, table.address, amount))}
+                onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Deposit' }, reaction: refused })}
+              />
+            </StaleValue>
+            <StaleValue stale={tableStale}>
+              <BalancePopover
+                testId={`table-balance-${name}`}
+                label="balance"
+                balance={balance}
+                action="Withdraw"
+                reaction={popoverReaction('Withdraw')}
+                hint={hint}
+                pending={isPending('Withdraw')}
+                onSend={(amount) => run({ action: 'Withdraw', amount }, () => chain.withdraw(name, table.address, amount))}
+                onRefuse={(refused) => onRefuse({ input: { player: name, action: 'Withdraw' }, reaction: refused })}
+              />
+            </StaleValue>
+            <div className="flex gap-1.5">
+              <PendingButton
+                variant="outline"
+                size="sm"
+                pending={isPending('Join')}
+                hint={hint}
+                onClick={() => run({ action: 'Join' }, () => chain.join(name, table.address))}
+              >
+                Join
+              </PendingButton>
+              <PendingButton
+                variant="outline"
+                size="sm"
+                pending={isPending('Leave')}
+                hint={hint}
+                onClick={() => run({ action: 'Leave' }, () => chain.leave(name, table.address))}
+              >
+                Leave
+              </PendingButton>
+              <PendingButton
+                variant="outline"
+                size="sm"
+                pending={isPending('Shoot')}
+                hint={hint}
+                onClick={() => run({ action: 'Shoot', bet }, () => chain.shoot(name, table.address, bet, equalGates ? choice : null))}
+              >
+                Shoot
+              </PendingButton>
+              <PendingButton
+                variant="outline"
+                size="sm"
+                pending={isPending('Pass')}
+                hint={hint}
+                onClick={() => run({ action: 'Pass' }, () => chain.pass(name, table.address))}
+              >
+                Pass
+              </PendingButton>
+            </div>
+          </div>
+        )}
         <div className={cn('flex flex-col gap-1', RESULT_AREA)}>
           <ReactionLines
             reaction={reaction === null ? null : reaction.reaction}

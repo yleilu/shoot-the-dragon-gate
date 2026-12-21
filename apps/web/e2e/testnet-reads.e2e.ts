@@ -326,9 +326,8 @@ test('demo#3 seated player with no key shows a row with the short address and th
   await expect(row).toBeVisible();
   await expect(row).toContainText(UNKNOWN_SHORT);
   await expect(row.getByTestId(`table-balance-${UNKNOWN}`)).toContainText('30.00');
-  for (const action of ['Join', 'Leave', 'Shoot', 'Pass']) {
-    await expect(row.getByRole('button', { name: action, exact: true })).toHaveAttribute('aria-disabled', 'true');
-  }
+  await expect(row.getByRole('button')).toHaveCount(0);
+  await expect(row.getByTestId(`wallet-balance-${UNKNOWN}`)).toHaveCount(0);
   await expect(page.getByTestId(`ring-seat-${UNKNOWN}`)).toContainText(UNKNOWN_SHORT);
   await expect(page.getByTestId('turn-player')).toHaveText(UNKNOWN_SHORT);
   await expect(page.getByTestId('next-step')).toContainText(`Shoot or Pass for ${UNKNOWN_SHORT}.`);

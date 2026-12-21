@@ -12,5 +12,5 @@
     "isolatedModules": true,
     "skipLibCheck": true
   },
-  "include": ["src", "test", "cloudflare.config.ts", "vitest.config.ts", ".cloudflare/types"]
+  "include": ["src", "test", "cloudflare.config.ts", "vitest.config.ts", "vite.config.ts", ".cloudflare/types"]
 }

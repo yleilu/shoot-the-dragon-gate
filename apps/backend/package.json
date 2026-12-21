@@ -14,10 +14,12 @@
     "@ton/ton": "16.3.0"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.0",
     "@cloudflare/vitest-plugin": "1.13.0",
     "@msw/cloudflare": "0.2.0",
     "cf": "1.2.0",
     "msw": "3.0.12",
+    "vite": "8.4.4",
     "vitest": "5.1.2"
   }
 }

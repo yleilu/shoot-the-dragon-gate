@@ -100,8 +100,13 @@ const tupleItemOf = (entry: StackEntry): TupleItem => {
       return { type: 'cell', cell: Cell.fromBase64(entry.value) };
     case 'slice':
       return { type: 'slice', cell: Cell.fromBase64(entry.value) };
-    case 'null':
-      return { type: 'null' };
+    // A list is a chain of pairs that ends in null. A list with no elements is a TVM null (see `StackEntry`).
+    case 'list':
+      return entry.value.reduceRight<TupleItem>((rest, item) => ({ type: 'tuple', items: [tupleItemOf(item), rest] }), {
+        type: 'null'
+      });
+    case 'tuple':
+      return { type: 'tuple', items: entry.value.map(tupleItemOf) };
   }
 };
 
@@ -117,8 +122,6 @@ const stackEntryOf = (item: TupleItem): StackEntry => {
     case 'slice':
     case 'cell':
       return { type: item.type, value: item.cell.toBoc().toString('base64') };
-    case 'null':
-      return { type: 'null' };
     default:
       throw new Error(`The getter provider sends no ${item.type} argument`);
   }

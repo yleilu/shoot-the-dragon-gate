@@ -77,6 +77,15 @@ describe('sandbox toncenter adapter', () => {
     expect(index).toBe(0n);
   });
 
+  test('demo#3 a get method that returns a TVM null gives the toncenter form of a null, a list with no elements', async () => {
+    // GameLobby has no pending open at the start, so `get_pending_opens()` returns an empty map: a TVM null.
+    const { stack } = await api.runGetMethod(adapter.lobbyAddress, 'get_pending_opens', []);
+    const opens = await GameLobby.fromAddress(Address.parse(adapter.lobbyAddress)).getPendingOpens(getterProvider(api, adapter.lobbyAddress));
+
+    expect(stack).toEqual([{ type: 'list', value: [] }]);
+    expect(opens.size).toBe(0);
+  });
+
   test('demo#3 a player wallet before its first message has seqno 0 and the TON of the start funding', async () => {
     const address = player(4).contract.address.toRawString();
 

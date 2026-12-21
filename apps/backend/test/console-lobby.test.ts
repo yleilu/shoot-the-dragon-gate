@@ -104,7 +104,7 @@ describe('console object lobby', () => {
   test('architecture#4 a table with a config and no table wallet is not in the list', async () => {
     setConsoleChain(fake, { nextIndex: 2, open: [0] });
     setOpenTable(fake, tableAt(1));
-    fake.setGetMethod(tableAt(1).toRawString(), 'get_table_wallet', [{ type: 'null' }]);
+    fake.setGetMethod(tableAt(1).toRawString(), 'get_table_wallet', [{ type: 'list', value: [] }]);
     const { first } = await connectConsole();
 
     expect(first.tables).toEqual([tableAt(0).toRawString()]);
@@ -248,7 +248,7 @@ describe('console object lobby', () => {
   test('architecture#4 isKnownOpenTable is true for a table of the getter list and for a folded TableOpened, and false for a table that waits for its TableReady', async () => {
     setConsoleChain(fake, { nextIndex: 3, open: [0, 2] });
     setOpenTable(fake, tableAt(3));
-    fake.setGetMethod(tableAt(1).toRawString(), 'get_table_wallet', [{ type: 'null' }]);
+    fake.setGetMethod(tableAt(1).toRawString(), 'get_table_wallet', [{ type: 'list', value: [] }]);
     const { socket } = await connectConsole();
     addLobbyTransaction(fake, 20n, { events: [tableOpened(0n, null, 3)] });
     await nextRead(socket);

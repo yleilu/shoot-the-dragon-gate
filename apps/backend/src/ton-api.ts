@@ -7,11 +7,20 @@ import type { RequestBudget } from './request-budget';
 
 /**
  * One entry of a TVM stack, as toncenter writes it. A number is hex text, for example `0x1f`. A cell
- * and a slice are base64 BOCs.
+ * and a slice are base64 BOCs. A get method argument is only a number, a cell or a slice: toncenter
+ * refuses each other argument type.
+ *
+ * toncenter writes no `null` type. Its stack comes from tonlib, and tonlib writes a TVM null as a
+ * `list` with no elements, and a chain of pairs that ends in null as a `list` of the first value of
+ * each pair. Each other tuple, also an empty tuple, is a `tuple`. So `{"type":"list","value":[]}` is
+ * a TVM null, and `{"type":"tuple","value":[]}` is an empty tuple. Evidence: tonlib
+ * `TonlibClient.cpp`, `is_list` and `to_tonlib_api`, and ton-index-go `index/proxy.go`,
+ * `DecodeStackEntry`. Testnet toncenter gave `[{"type":"list","value":[]}]` for `get_seats()` of a
+ * table with no seat.
  */
 export type StackEntry =
   | { readonly type: 'num' | 'cell' | 'slice'; readonly value: string }
-  | { readonly type: 'null' };
+  | { readonly type: 'list' | 'tuple'; readonly value: readonly StackEntry[] };
 
 export interface AccountState {
   readonly status: 'active' | 'uninit' | 'frozen' | 'nonexist';

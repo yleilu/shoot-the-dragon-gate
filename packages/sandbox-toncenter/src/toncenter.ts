@@ -21,7 +21,11 @@ export interface SandboxToncenterOptions {
   readonly maintainerSecretKey: string;
 }
 
-type StackEntry = { readonly type: 'num' | 'cell' | 'slice'; readonly value: string } | { readonly type: 'null' };
+// A get method argument as toncenter takes it: toncenter refuses each other argument type.
+type StackArgument = { readonly type: 'num' | 'cell' | 'slice'; readonly value: string };
+// A result entry as toncenter writes it. toncenter writes a TVM null as a list with no elements, as
+// tonlib does (see `StackEntry` in apps/backend/src/ton-api.ts).
+type StackEntry = StackArgument | { readonly type: 'list'; readonly value: readonly [] };
 
 // The exit code of a get method of an account that has no code.
 const NO_CODE_EXIT = -13;
@@ -30,15 +34,13 @@ const NOT_FOUND = 404;
 
 const numberText = (value: bigint): string => (value < 0n ? `-0x${(-value).toString(16)}` : `0x${value.toString(16)}`);
 
-const tupleItemOf = (entry: StackEntry): TupleItem => {
+const tupleItemOf = (entry: StackArgument): TupleItem => {
   switch (entry.type) {
     case 'num':
       return { type: 'int', value: entry.value.startsWith('-') ? -BigInt(entry.value.slice(1)) : BigInt(entry.value) };
     case 'cell':
     case 'slice':
       return { type: entry.type, cell: Cell.fromBase64(entry.value) };
-    case 'null':
-      return { type: 'null' };
   }
 };
 
@@ -52,7 +54,7 @@ const stackEntryOf = (item: TupleItem): StackEntry => {
     case 'builder':
       return { type: 'cell', value: item.cell.toBoc().toString('base64') };
     case 'null':
-      return { type: 'null' };
+      return { type: 'list', value: [] };
     default:
       throw new Error(`The adapter writes no ${item.type} stack entry`);
   }
@@ -71,7 +73,7 @@ const handlersOf = (chain: SandboxChain) => {
       state: accountState !== undefined && accountState.type === 'active' ? accountState.state : null,
     };
   };
-  const runGetMethod = async (address: string, method: string, stack: readonly StackEntry[]) => {
+  const runGetMethod = async (address: string, method: string, stack: readonly StackArgument[]) => {
     const { state } = await accountOf(address);
     if (state === null) {
       return { exit_code: NO_CODE_EXIT, stack: [] };
@@ -181,7 +183,7 @@ const route = async (request: Request, chain: SandboxChain, handlers: Handlers):
       return answer === null ? text(NOT_FOUND, `The config has no parameter ${one('config_id')}`) : Response.json(answer);
     }
     case 'POST /api/v3/runGetMethod': {
-      const { address, method, stack } = (await request.json()) as { address: string; method: string; stack: readonly StackEntry[] };
+      const { address, method, stack } = (await request.json()) as { address: string; method: string; stack: readonly StackArgument[] };
 
       return Response.json(await handlers.runGetMethod(address, method, stack));
     }

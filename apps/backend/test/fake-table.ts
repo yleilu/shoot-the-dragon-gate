@@ -29,7 +29,8 @@ export const FAKE_CONFIG: FakeTableConfig = { blind: 1_000_000_000n, turnTime: 3
 export const EMPTY_TABLE: FakeTableState = { seats: [], balances: [], pot: 0n, roundId: 0n, turn: null };
 
 const num = (value: bigint | number): StackEntry => ({ type: 'num', value: `0x${BigInt(value).toString(16)}` });
-const NULL: StackEntry = { type: 'null' };
+// A TVM null as toncenter writes it (see `StackEntry`).
+const NULL: StackEntry = { type: 'list', value: [] };
 const cellEntry = (cell: Cell): StackEntry => ({ type: 'cell', value: cell.toBoc().toString('base64') });
 const addressEntry = (address: Address): StackEntry => ({
   type: 'slice',

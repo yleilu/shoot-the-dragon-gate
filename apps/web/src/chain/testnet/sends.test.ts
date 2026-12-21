@@ -22,6 +22,7 @@ import {
   LOBBY,
   START_MS,
   TABLE_A,
+  TABLE_B,
   helloAddresses,
   internalOf,
   lastSocket,
@@ -93,7 +94,8 @@ describe('testnet chain connection, sends', () => {
     const testnet = await startWithSeqno7();
 
     await testnet.chain.shoot('Alice', TABLE_A, 2n * UNIT, 'high', 3n);
-    await testnet.chain.pass('Alice', TABLE_A, 3n);
+    // The Pass of a player row carries no round id, so the pending Shoot of the card does not refuse it.
+    await testnet.chain.pass('Alice', TABLE_A);
     await testnet.chain.withdraw('Alice', TABLE_A, UNIT);
 
     const [shoot, pass, withdraw] = testnet.relayed.map((boc) => internalOf(boc));
@@ -157,6 +159,57 @@ describe('testnet chain connection, sends', () => {
     expect(stale).toEqual({ ok: false, code: 'C6', name: 'StaleScreen', shown: 2n, round: 3n });
     expect(current).toEqual({ ok: true, hash: '00' });
     expect(testnet.relayed).toHaveLength(1);
+  });
+
+  test('demo#10 a second card action of the same table and round gets C6, and the relay gets one message', async () => {
+    const testnet = await startWithSeqno7();
+
+    const shoot = await testnet.chain.shoot('Alice', TABLE_A, UNIT, null, 3n);
+    const pass = await testnet.chain.pass('Bob', TABLE_A, 3n);
+
+    expect(shoot).toEqual({ ok: true, hash: '00' });
+    expect(pass).toEqual({ ok: false, code: 'C6', name: 'StaleScreen', shown: 3n, round: 3n });
+    expect(testnet.relayed).toHaveLength(1);
+  });
+
+  test('demo#10 a card action of the same round at a different table goes', async () => {
+    const testnet = await startWithSeqno7();
+    openConsoleChannel(testnet, [TABLE_A, TABLE_B], (entry, index) => (index === 0 ? { ...entry, seqno: 7 } : entry));
+    const socketB = lastSocket(testnet, `/tables/${TABLE_B}`);
+    socketB.openWith();
+    socketB.receive(stateMessage({ table: tableState({ roundId: '3' }) }));
+
+    await testnet.chain.shoot('Alice', TABLE_A, UNIT, null, 3n);
+    const other = await testnet.chain.pass('Bob', TABLE_B, 3n);
+
+    expect(other).toEqual({ ok: true, hash: '00' });
+    expect(testnet.relayed).toHaveLength(2);
+  });
+
+  test('demo#10 a card action of the same table and round goes again after the result of the first', async () => {
+    const testnet = await startWithSeqno7();
+    const first = await testnet.chain.shoot('Alice', TABLE_A, UNIT, null, 3n);
+    const lastSocketA = lastSocket(testnet, `/tables/${TABLE_A}`);
+    const settled = testnet.chain.settle(TABLE_A, first);
+    lastSocketA.receive(stateMessage({ table: tableState({ roundId: '3' }), refused: [{ sender: helloAddresses(testnet)[0] ?? '', exitCode: 1302, hash: '00' }] }));
+    await settled;
+
+    const again = await testnet.chain.pass('Bob', TABLE_A, 3n);
+
+    expect(again).toEqual({ ok: true, hash: '00' });
+    expect(testnet.relayed).toHaveLength(2);
+  });
+
+  test('demo#10 a card action whose send fails leaves the table and round free', async () => {
+    let refuse = true;
+    const testnet = await startWithSeqno7({ relayAnswer: () => (refuse ? { ok: false, error: 'no' } : { ok: true, hash: '00' }) });
+
+    const refused = await testnet.chain.shoot('Alice', TABLE_A, UNIT, null, 3n);
+    refuse = false;
+    const again = await testnet.chain.shoot('Alice', TABLE_A, UNIT, null, 3n);
+
+    expect(refused).toMatchObject({ ok: false, code: 'R1' });
+    expect(again).toEqual({ ok: true, hash: '00' });
   });
 
   test('demo#8 a message that the relay refuses gives R1 RelayRefused with the reason of the relay, and the next message uses the same seqno', async () => {

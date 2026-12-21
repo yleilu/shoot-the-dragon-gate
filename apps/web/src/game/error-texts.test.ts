@@ -40,6 +40,15 @@ describe('refusedReaction', () => {
     });
   });
 
+  test('demo#8 C6 names both causes: the chain is at another round, or a Shoot or a Pass of the shown round waits for its result', () => {
+    expect(refusedReaction('C6', 'StaleScreen', { shown: '5', round: '5' })).toEqual({
+      kind: 'refused',
+      head: 'C6 StaleScreen',
+      why: 'Why: This screen shows round 5. The chain is at round 5, or a Shoot or a Pass of round 5 waits for its result.',
+      fix: 'Fix: Read the current screen, then act again.',
+    });
+  });
+
   test('demo#8 a slot with no value stays visible as its name', () => {
     expect(refusedReaction('1201', 'NotSeated', {}).why).toBe('Why: <player> has no seat at this table.');
   });

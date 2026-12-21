@@ -327,3 +327,41 @@ test('demo#10 a Timeout between two card actions: the row of Alice keeps "Shoot 
   await expect(aliceRow.getByTestId('row-card-result-Alice')).toHaveText(/^1302 /);
   await expect(page.getByTestId('card-result')).toHaveText('sending');
 });
+
+test('demo#8 case 16 in testnet mode: a press of Pass while the Shoot of the same screen is pending sends nothing and gives C6', async ({ page }) => {
+  const backend = await openTableA(page);
+  const [alice = '', bob = ''] = backend.addresses();
+  const seats = [
+    { seatKey: 1, player: alice, paid: true, pendingSkip: false, timeoutCount: 0 },
+    { seatKey: 2, player: bob, paid: true, pendingSkip: false, timeoutCount: 0 },
+  ];
+  const balances = [
+    { player: alice, balance: '50000000000' },
+    { player: bob, balance: '50000000000' },
+  ];
+  backend.sendState(
+    TABLE_A,
+    stateMessage({
+      table: tableState({
+        seats,
+        balances,
+        pot: '2000000000',
+        roundId: '5',
+        turn: { seatKey: 1, player: alice, gate1: 2, gate2: 30, deadline: START_MS + 30_000 },
+      }),
+    }),
+  );
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+  const card = page.getByTestId('on-turn-card');
+
+  await card.getByRole('button', { name: 'Shoot', exact: true }).click();
+  await expect.poll(() => backend.relayed.length).toBe(1);
+  await card.getByRole('button', { name: 'Pass', exact: true }).click();
+
+  await expectReaction(page, 'card-result', {
+    code: 'C6 StaleScreen',
+    why: 'This screen shows round 5. The chain is at round 5, or a Shoot or a Pass of round 5 waits for its result.',
+    fix: 'Read the current screen, then act again.',
+  });
+  expect(backend.relayed).toHaveLength(1);
+});

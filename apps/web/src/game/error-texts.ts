@@ -158,7 +158,7 @@ export const ERROR_TEXTS: readonly ErrorText[] = [
   {
     code: 'C6',
     name: 'StaleScreen',
-    why: 'This screen shows round <shown>. The chain is at round <round>.',
+    why: 'This screen shows round <shown>. The chain is at round <round>, or a Shoot or a Pass of round <shown> waits for its result.',
     fix: 'Read the current screen, then act again.',
   },
   {

@@ -219,7 +219,7 @@ describe('tableActionReaction', () => {
 
     expect(tableActionReaction(result, { player: 'Bob', action: 'Shoot', bet: UNIT }, createSnapshot(), TABLE)).toMatchObject({
       head: 'C6 StaleScreen',
-      why: 'Why: This screen shows round 7. The chain is at round 8.',
+      why: 'Why: This screen shows round 7. The chain is at round 8, or a Shoot or a Pass of round 7 waits for its result.',
     });
   });
 

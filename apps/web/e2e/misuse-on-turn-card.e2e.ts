@@ -269,7 +269,7 @@ test('demo#8 case 16: a press of Pass while the Shoot of the same screen is pend
   await expect(playerRow(page, 'Bob').getByTestId('row-card-Bob')).toContainText('Pass (card)');
   await expectReaction(playerRow(page, 'Bob'), 'row-card-result-Bob', {
     code: 'C6 StaleScreen',
-    why: `This screen shows round ${shown}. The chain is at round ${round}.`,
+    why: `This screen shows round ${shown}. The chain is at round ${round}, or a Shoot or a Pass of round ${shown} waits for its result.`,
     fix: 'Read the current screen, then act again.',
   });
   await expect(page.getByTestId('card-result')).toHaveText('');

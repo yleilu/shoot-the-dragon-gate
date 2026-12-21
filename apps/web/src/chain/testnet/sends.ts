@@ -109,6 +109,32 @@ export const openMessage =
     return { messageTon, message: { to: lobby, value: messageTon, body: GameLobby.createCellOfOpenTable({ queryId, params: tableParamsOf(params) }) } };
   };
 
+/** The pending card actions: the keys `<table>|<roundId>` of the Shoot and the Pass of the card that wait for their end state (`demo.md` *Chain connection*, step 3). */
+export interface PendingCards {
+  readonly has: (table: string, roundId: bigint) => boolean;
+  /** Marks the card action of the table and the round as pending. */
+  readonly add: (table: string, roundId: bigint) => void;
+  /** Frees the table and the round at the end state of the card action. */
+  readonly remove: (table: string, roundId: bigint) => void;
+}
+
+const pendingKey = (table: string, roundId: bigint): string => `${table}|${roundId.toString()}`;
+
+/** Creates the set of the pending card actions. */
+export const createPendingCards = (): PendingCards => {
+  const keys = new Set<string>();
+
+  return {
+    has: (table, roundId) => keys.has(pendingKey(table, roundId)),
+    add: (table, roundId) => {
+      keys.add(pendingKey(table, roundId));
+    },
+    remove: (table, roundId) => {
+      keys.delete(pendingKey(table, roundId));
+    },
+  };
+};
+
 export interface WalletSenderContext {
   readonly wallets: readonly TestWallet[];
   readonly clock: Clock;

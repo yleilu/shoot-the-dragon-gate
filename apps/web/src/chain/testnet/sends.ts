@@ -10,7 +10,7 @@ import type { Choice, ConsoleRefusal, TableParamsInput } from '../types';
 import { friendlyAddress } from './keys';
 import type { TestWallet } from './keys';
 import type { Relay } from './relay-client';
-import { WALLET_EXPIRY_MS, nextSeqno, signPlayerMessage } from './signer';
+import { expiryOf, nextSeqno, signPlayerMessage } from './signer';
 import type { PlayerMessage, SentMessage } from './signer';
 
 /** The fixed prefix length of the address of a jetton wallet: `SHARD_DEPTH` of `contracts/jetton/contracts/sharding.tolk`. */
@@ -117,8 +117,15 @@ export interface WalletSenderContext {
   readonly lastConsole: () => ConsoleMessage | null;
 }
 
+/** A message that the relay accepted: the hash that the relay returned, and the expiry time of the message in Unix ms. */
+export interface AcceptedMessage {
+  readonly ok: true;
+  readonly hash: string;
+  readonly expiresAt: number;
+}
+
 /** Sends one message of a player wallet, or gives the console refusal `C5 WalletTonLow`. */
-export type WalletSender = (player: string, build: BuildOutgoing) => Promise<{ readonly ok: true; readonly hash: string } | ConsoleRefusal>;
+export type WalletSender = (player: string, build: BuildOutgoing) => Promise<AcceptedMessage | ConsoleRefusal>;
 
 /**
  * Creates the sender of the player wallets (`demo.md` *Chain connection*). It sends one message at a
@@ -128,7 +135,8 @@ export type WalletSender = (player: string, build: BuildOutgoing) => Promise<{ r
  * `nextSeqno` and sends it through the relay. A message that the relay accepts gives `ok`. A message
  * that the relay refuses gives `R1 RelayRefused` with the reason of the relay, and a failed request
  * gives `R2 BackendUnreachable`. Neither counts as sent. The `ok` result holds the hash that the relay
- * returned, which matches the message to its refused transaction (`demo.md` *Reactions*).
+ * returned, which matches the message to its event or its refused transaction, and the expiry time of
+ * the message (`demo.md` *Reactions*).
  *
  * @param context - The wallets, the clock, the relay and the last console message.
  */
@@ -164,8 +172,9 @@ export const createWalletSender = ({ wallets, clock, relay, lastConsole }: Walle
       if (!answer.ok) {
         return { ok: false, code: 'R1', name: 'RelayRefused', error: answer.error };
       }
-      sent.set(player, { seqno, expiresAt: nowMs + WALLET_EXPIRY_MS });
+      const expiresAt = expiryOf(nowMs);
+      sent.set(player, { seqno, expiresAt });
 
-      return { ok: true, hash: answer.hash };
+      return { ok: true, hash: answer.hash, expiresAt };
     });
 };

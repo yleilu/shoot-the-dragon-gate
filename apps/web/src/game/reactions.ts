@@ -10,9 +10,8 @@ import { WALLET_FEE_RESERVE } from './wallet-fee';
 
 /**
  * The reaction next to a control (demo.md *Reactions*). `text` replaces "ok", for example "accepted".
- * `hash` is the hash that the relay returned for the message of the action, in testnet mode.
  */
-export type Reaction = { readonly kind: 'sending' } | { readonly kind: 'ok'; readonly text?: string; readonly hash?: string } | RefusedReaction;
+export type Reaction = { readonly kind: 'sending' } | { readonly kind: 'ok'; readonly text?: string } | RefusedReaction;
 
 /** The actions of a player row, with the names that the why texts show. */
 export type TableAction = 'Deposit' | 'Withdraw' | 'Join' | 'Leave' | 'Shoot' | 'Pass';
@@ -56,6 +55,8 @@ const consoleSlots = (refusal: ConsoleRefusal): SlotValues => {
       return { error: refusal.error };
     case 'R2':
       return {};
+    case 'R3':
+      return { expiry: formatClock(refusal.expiry) };
   }
 };
 
@@ -132,33 +133,13 @@ export const tableActionReaction = (
   tableAddress: string,
 ): Reaction => {
   if (result.ok) {
-    return result.hash === undefined ? { kind: 'ok' } : { kind: 'ok', hash: result.hash };
+    return { kind: 'ok' };
   }
   const table = snapshot.tables.find(({ address }) => address === tableAddress);
   const code = codeOf(result);
   const slots = table === undefined || !isReady(table) ? { player: input.player, action: input.action } : tableSlots(input, snapshot, table, code);
 
   return refusedReaction(code, result.name, 'exitCode' in result ? slots : { ...slots, ...consoleSlots(result) });
-};
-
-/**
- * The reaction of an action as the page shows it. In testnet mode, a refused transaction with the
- * hash of the message of an action shows its refusal in place of "ok" (demo.md *Reactions*,
- * **Refused transactions in testnet mode**).
- *
- * @param reaction - The reaction to the result of the action.
- * @param input - The player, the action and its amount or bet.
- * @param snapshot - The current snapshot.
- * @param tableAddress - The raw address of the table.
- */
-export const shownReaction = (reaction: Reaction, input: TableActionInput, snapshot: ChainSnapshot, tableAddress: string): Reaction => {
-  if (reaction.kind !== 'ok' || reaction.hash === undefined) {
-    return reaction;
-  }
-  const table = snapshot.tables.find(({ address }) => address === tableAddress);
-  const refusal = table === undefined ? undefined : table.refusals.get(reaction.hash);
-
-  return refusal === undefined ? reaction : tableActionReaction(refusal, input, snapshot, tableAddress);
 };
 
 /**

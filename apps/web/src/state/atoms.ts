@@ -1,6 +1,6 @@
 import { atom, createStore } from 'jotai';
 import type { Atom, PrimitiveAtom, Store, WritableAtom } from 'jotai';
-import type { ChainConnection, ChainSnapshot, Choice, TableView } from '@/chain/types';
+import type { ChainConnection, ChainSnapshot, Choice, TableParamsInput, TableView } from '@/chain/types';
 import { defaultSide } from '@/game/bet';
 import { rankOf } from '@/game/cards';
 import type { Reaction } from '@/game/reactions';
@@ -65,6 +65,8 @@ export const ackAtom: PrimitiveAtom<ReadonlyMap<string, number>> = atom<Readonly
 /** The result line of the Open a table form: the reaction to the last open, and the query id of a sent open. */
 export interface OpenResult {
   readonly reaction: Reaction;
+  /** The opener and the params of an open while it waits for its result. The open log shows it as a row with a spinner. */
+  readonly waiting?: { readonly opener: string; readonly params: TableParamsInput };
   /** The query id of the sent open, or `null` for a console refusal and while it waits. */
   readonly queryId: bigint | null;
   /** The text before the code of a refusal that came in a message of the lobby: `TableOpenRefused ·`. */
@@ -76,6 +78,32 @@ export interface OpenResult {
  * in the store, so that it stays when the tester visits a table page (demo.md *Reactions*).
  */
 export const openResultAtom: PrimitiveAtom<OpenResult | null> = atom<OpenResult | null>(null);
+
+const pendingKeysAtom = atom<ReadonlySet<string>>(new Set<string>());
+
+/**
+ * The key of each control whose action is pending, from the press to the result of its action
+ * (demo.md *Reactions*, **Pending actions**). `pendingKey` gives the key of a control.
+ */
+export const pendingAtom: Atom<ReadonlySet<string>> = atom((get) => get(pendingKeysAtom));
+
+/**
+ * The key of a control for `pendingAtom`: the parts that name the control, for example the place of
+ * the control, the table, the player and the action.
+ *
+ * @param parts - The parts of the name of the control.
+ */
+export const pendingKey = (...parts: readonly string[]): string => parts.join('|');
+
+/** Marks the control `key` as pending until `result` settles, with a value or with an error. */
+export const trackPendingAtom: WritableAtom<null, [key: string, result: Promise<unknown>], void> = atom(
+  null,
+  (_get, set, key: string, result: Promise<unknown>) => {
+    set(pendingKeysAtom, (keys) => new Set([...keys, key]));
+    const done = (): void => set(pendingKeysAtom, (keys) => new Set([...keys].filter((pending) => pending !== key)));
+    result.then(done, done);
+  },
+);
 
 /** The bet and the High or Low choice of the on-turn card of a table. */
 export interface TurnInput {

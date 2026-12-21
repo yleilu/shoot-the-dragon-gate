@@ -1,6 +1,8 @@
+import { useAtomValue, useSetAtom } from 'jotai';
 import { useId, useState } from 'react';
 import type { ActionResult, TableView, TestControls } from '@/chain/types';
 import { Hint } from '@/components/Hint';
+import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -12,6 +14,7 @@ import { nextCardsReaction, sendingReaction } from '@/game/reactions';
 import type { Reaction } from '@/game/reactions';
 import { pickCardValues } from '@/game/suits';
 import { cn } from '@/lib/utils';
+import { pendingAtom, pendingKey, trackPendingAtom } from '@/state/atoms';
 
 /** The rank index (A = 0) of Gate 1, Gate 2 and the hit card. */
 interface Ranks {
@@ -107,23 +110,24 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
   const result = resultText(resultLine(gate1, gate2, adjacent ? null : hit));
   // The ranks of the last Send of the popover. A refusal with 1702 names the rank that the shoe no longer holds.
   const [sentRanks, setSentRanks] = useState<readonly number[]>([]);
-  // The number of sends that wait for their result. While one waits, the message result shows "sending".
-  const [waiting, setWaiting] = useState(0);
+  // Send and Clear are each pending until the result of their SetNextCards. While one waits, the message result shows "sending".
+  const pending = useAtomValue(pendingAtom);
+  const trackPending = useSetAtom(trackPendingAtom);
+  const sendKey = pendingKey('nextCards', table.address, 'Send');
+  const clearKey = pendingKey('nextCards', table.address, 'Clear');
   const messageOf = (): Reaction | null => {
-    if (waiting > 0) {
+    if (pending.has(sendKey) || pending.has(clearKey)) {
       return sendingReaction();
     }
 
     return table.nextCardsResult === null ? null : nextCardsReaction(table.nextCardsResult, sentRanks, table.shoeCopy);
   };
   const message = messageOf();
-  const report = (sent: Promise<ActionResult>): void => {
-    setWaiting((count) => count + 1);
-    sent
-      .catch((error: unknown) => {
-        console.error('The SetNextCards of the next cards control failed: %o', error);
-      })
-      .finally(() => setWaiting((count) => count - 1));
+  const report = (key: string, sent: Promise<ActionResult>): void => {
+    trackPending(key, sent);
+    sent.catch((error: unknown) => {
+      console.error('The SetNextCards of the next cards control failed: %o', error);
+    });
   };
 
   return (
@@ -187,18 +191,24 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
               {queueText(table.queueCopy, table.queueFiller)}
             </span>
             <div className="flex-auto" />
-            <Button variant="outline" size="sm" onClick={() => report(testControls.setNextCards(table.address, []))}>
-              Clear
-            </Button>
-            <Button
+            <PendingButton
+              variant="outline"
               size="sm"
+              pending={pending.has(clearKey)}
+              onClick={() => report(clearKey, testControls.setNextCards(table.address, []))}
+            >
+              Clear
+            </PendingButton>
+            <PendingButton
+              size="sm"
+              pending={pending.has(sendKey)}
               onClick={() => {
                 setSentRanks(drawRanks);
-                report(testControls.sendNextCards(table.address, drawRanks));
+                report(sendKey, testControls.sendNextCards(table.address, drawRanks));
               }}
             >
               Send
-            </Button>
+            </PendingButton>
           </div>
         </PopoverContent>
       </Popover>

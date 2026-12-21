@@ -117,7 +117,7 @@ export const tableViewOf = (state: TestnetState, address: string, label: string)
   const { wallets } = state;
   const seats = table === null ? [] : table.seats.map((seat) => ({ ...seat, player: nameOf(wallets, seat.player) }));
   const lastTimeout = message === null ? null : message.maintainer.lastTimeout;
-  const { events, refusals, readFailed } = channel === undefined ? NEW_TABLE_CHANNEL : channel;
+  const { events, readFailed } = channel === undefined ? NEW_TABLE_CHANNEL : channel;
 
   const view: TableView = {
     address,
@@ -142,7 +142,6 @@ export const tableViewOf = (state: TestnetState, address: string, label: string)
     nextCardsResult: null,
     lastTimeout: lastTimeout === null ? null : { roundId: BigInt(lastTimeout.roundId), state: lastTimeout.state },
     timeoutFailing: message === null ? null : message.maintainer.timeoutFailing,
-    refusals,
     readFailed,
     // WIP not final: docs/specs/demo.md Version mismatch, tracked in M4 — the page of an out-of-date table shows the mismatch, not the table state
     outOfDateVersion: message !== null && message.tableStatus === 'outOfDate' && message.version !== null ? versionText(message.version) : null,

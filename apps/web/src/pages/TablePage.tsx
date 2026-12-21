@@ -1,18 +1,18 @@
-import { useAtom, useAtomValue } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { useEffect, useState } from 'react';
 import { isReady } from '@/chain/ready';
 import type { PlayerResult, PlayerView, SeatView, TableView } from '@/chain/types';
 import { OnTurnCard } from '@/components/OnTurnCard';
-import { PlayerRow } from '@/components/PlayerRow';
+import { PlayerRow, rowPendingKey } from '@/components/PlayerRow';
 import type { RowReaction } from '@/components/PlayerRow';
 import { ReactionLines } from '@/components/ReactionLines';
 import { RoundArea } from '@/components/RoundArea';
 import { TestControls } from '@/components/TestControls';
 import { lagLine, pendingNotice, waitLabel } from '@/game/card-wait';
 import { ERROR_TEXTS, FALLBACK_TEXT, fillSlots, refusedReaction } from '@/game/error-texts';
-import { sendingReaction, shownReaction, tableActionReaction } from '@/game/reactions';
+import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { TableActionInput } from '@/game/reactions';
-import { ackAtom, chainAtom, snapshotAtom } from '@/state/atoms';
+import { ackAtom, chainAtom, pendingKey, snapshotAtom, trackPendingAtom } from '@/state/atoms';
 import { CLIENT_VERSION, majorMinor } from '@/version';
 
 interface SeatedPlayer {
@@ -49,6 +49,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   const chain = useAtomValue(chainAtom);
   const [reactions, setReactions] = useState<ReadonlyMap<string, RowReaction>>(new Map());
   const [acks, setAcks] = useAtom(ackAtom);
+  const trackPending = useSetAtom(trackPendingAtom);
   const table = snapshot.tables.find((view) => view.address === address);
   const acked = acks.get(address);
   // In testnet mode, the first state message of a table gives its config and its recent events
@@ -72,18 +73,19 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   const bench = snapshot.players.filter(({ name }) => !table.seats.some((seat) => seat.player === name));
   const record = (reaction: RowReaction): void =>
     setReactions((previous) => new Map([...previous, [reaction.input.player, reaction]]));
-  // The values of a reaction come from the snapshot after the result (demo.md *Reactions*).
+  // The values of a reaction come from the snapshot after the result (demo.md *Reactions*). The
+  // control of the action is pending until the final result (**Pending actions**).
   const onAction = (input: TableActionInput, run: () => Promise<PlayerResult>): void => {
     record({ input, reaction: sendingReaction() });
-    run().then(
-      (result) => record({ input, reaction: tableActionReaction(result, input, chain.snapshot(), address) }),
+    const result = run().then((accepted) => chain.settle(address, accepted));
+    trackPending(rowPendingKey(address, input), result);
+    result.then(
+      (settled) => record({ input, reaction: tableActionReaction(settled, input, chain.snapshot(), address) }),
       (error: unknown) => {
         console.error('The row action of %s failed: %o', input.player, error);
       },
     );
   };
-  const rowReaction = (sent: RowReaction | undefined): RowReaction | null =>
-    sent === undefined ? null : { input: sent.input, reaction: shownReaction(sent.reaction, sent.input, snapshot, address) };
   const ready = isReady(table) ? table : null;
   const stateArea =
     ready === null ? (
@@ -122,7 +124,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       player={player}
       table={table}
       seat={seat}
-      reaction={rowReaction(reactions.get(player.name))}
+      reaction={reactions.get(player.name) ?? null}
       onAction={onAction}
       onRefuse={record}
     />

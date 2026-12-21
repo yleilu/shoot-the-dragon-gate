@@ -11,7 +11,7 @@ import { messageLog, openConsole, tick } from './support/console';
 import { playerOnTurn, seatWithInside, tableState } from './support/flow';
 import { openTable, openTablePage, setStepper } from './support/lobby';
 import { expectReaction, stateOf } from './support/reaction';
-import { deposit, openTestTable, playerRow, rowAction, tableOfPage } from './support/table';
+import { deposit, openTestTable, rowAction, tableOfPage } from './support/table';
 import type { RowAction } from './support/table';
 import { expect, test } from './support/test';
 
@@ -83,20 +83,17 @@ test('demo#8 case 2: a Join of a seated player is refused with 1200', async ({ p
   });
 });
 
-test('demo#8 case 2: two presses of Join with no wait seat the player once, and the second press is refused with 1200', async ({
+test('demo#8 case 2: a second press of Join after the result of the first seats the player once, and is refused with 1200', async ({
   page,
 }) => {
   const table = await openTestTable(page);
   await deposit(page, 'Bob', '5');
   const start = (await messageLog(page)).length;
 
-  // Two clicks in one task of the page, so that the first Join cannot end before the second click.
-  await playerRow(page, 'Bob')
-    .getByRole('button', { name: 'Join', exact: true })
-    .evaluate((button: HTMLElement) => {
-      button.click();
-      button.click();
-    });
+  // While the first Join is pending, its button is disabled. So the second press comes after its result.
+  await rowAction(page, 'Bob', 'Join');
+  await expect(page.getByTestId('row-result-Bob')).toHaveText('ok');
+  await rowAction(page, 'Bob', 'Join');
 
   await expectReaction(page, 'row-result-Bob', {
     code: '1200 AlreadySeated',

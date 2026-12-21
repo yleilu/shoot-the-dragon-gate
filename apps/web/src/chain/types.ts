@@ -66,6 +66,13 @@ export type ConsoleRefusal =
   | { readonly ok: false; readonly code: 'R2'; readonly name: 'BackendUnreachable' }
   | {
       readonly ok: false;
+      readonly code: 'R3';
+      readonly name: 'MessageExpired';
+      /** The expiry time of the message, in Unix seconds (demo.md *Reactions*, **Results of an accepted message in testnet mode**). */
+      readonly expiry: number;
+    }
+  | {
+      readonly ok: false;
       readonly code: 'C6';
       readonly name: 'StaleScreen';
       /** The round id of the turn screen. */
@@ -192,11 +199,6 @@ export interface TableView {
    */
   readonly timeoutFailing: { readonly exitCode: number } | null;
   /**
-   * The refused transactions of the table by the hash of their message (demo.md *Reactions*,
-   * **Refused transactions in testnet mode**). Empty in simulated mode.
-   */
-  readonly refusals: ReadonlyMap<string, RefusedResult>;
-  /**
    * True after the backend closed the WebSocket of the table with 4001, until the next connect gives
    * a state message (demo.md *Reactions*, **Table read failure**). Always false in simulated mode.
    */
@@ -304,6 +306,13 @@ export interface ChainConnection {
    * that it did not send. An open with no result settles at its expiry time with `C8 OpenNoReply`.
    */
   readonly openTable: (opener: string, params: TableParamsInput) => Promise<OpenLogEntry | ConsoleRefusal>;
+  /**
+   * Gives the final result of an action of a player wallet on `table`. In testnet mode, the relay
+   * accepts a message before the chain applies it. So an accepted message waits for a state message
+   * with an event or a refused transaction of its relay hash, or for its expiry time, which gives
+   * `R3 MessageExpired` (demo.md *Reactions*). Each other result settles as it is.
+   */
+  readonly settle: (table: string, result: PlayerResult) => Promise<PlayerResult>;
   readonly testControls: TestControls | null;
   /** Testnet mode only. */
   readonly testKeys: TestKeysControl | null;

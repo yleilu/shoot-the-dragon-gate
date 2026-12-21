@@ -9,6 +9,7 @@ import { openConsoleChannel } from './console-channel';
 import { clearTestKeys, createTestKeys, exportTestKeys, loadTestKeys } from './keys';
 import type { TestKeys } from './keys';
 import { createOpenTracker } from './opens';
+import { createOutcomes } from './outcomes';
 import { createRelay } from './relay-client';
 import type { Fetch } from './relay-client';
 import { createWalletSender, depositMessage, openMessage, tableMessages } from './sends';
@@ -72,6 +73,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
   const keys = keysOf(storage);
   const testWallets = keys === 'unreadable' ? [] : keys.wallets;
   const opens = createOpenTracker();
+  const outcomes = createOutcomes();
   let state: TestnetState = {
     wallets: testWallets.map(({ name, address }) => ({ name, address: address.toRawString() })),
     consoleVersion: null,
@@ -93,10 +95,12 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
   };
   let current = testnetSnapshot(state, chainNow(), opens);
 
-  // Each publish first gives C8 OpenNoReply to each open whose expiry time passed.
+  // Each publish first gives C8 OpenNoReply to each open whose expiry time passed, and settles each
+  // accepted message whose event, refused transaction or expiry time came.
   const publish = (): void => {
     const now = chainNow();
     opens.expire(Math.floor(now / MS_PER_SECOND));
+    outcomes.check(state, clock.now());
     current = testnetSnapshot(state, now, opens);
     listeners.forEach((listener) => listener(current));
   };
@@ -210,7 +214,13 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
       return { ok: false, code: 'C6', name: 'StaleScreen', shown: shownRound, round: roundId };
     }
 
-    return sender(player, build);
+    const sent = await sender(player, build);
+    if (!sent.ok) {
+      return sent;
+    }
+    outcomes.accepted(sent.hash, sent.expiresAt);
+
+    return { ok: true, hash: sent.hash };
   };
 
   // The addresses of GameLobby and of the jetton master come from the console message. A send waits
@@ -260,6 +270,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
 
       return settled;
     },
+    settle: (table, result) => outcomes.settle(table, result, state, clock.now()),
     testControls: null,
     testKeys,
   };

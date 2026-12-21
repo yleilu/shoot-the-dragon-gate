@@ -1,7 +1,8 @@
 import { useAtomValue } from 'jotai';
 import type { OpenLogEntry, TableView } from '@/chain/types';
+import { Spinner } from '@/components/ui/spinner';
 import { formatDgs } from '@/game/format';
-import { snapshotAtom } from '@/state/atoms';
+import { openResultAtom, snapshotAtom } from '@/state/atoms';
 
 const HEAD = 'sticky top-0 bg-card px-2 py-1.5 text-left font-medium text-muted-foreground shadow-[inset_0_-1px_0_var(--line)]';
 const CELL = 'border-t px-2 py-1.5';
@@ -29,9 +30,14 @@ const codeText = (result: Exclude<OpenLogEntry['result'], { readonly ok: true }>
 const resultText = ({ result }: OpenLogEntry, tables: readonly TableView[]): string =>
   result.ok ? openedTableLabel(result.table, tables) : `${codeText(result)}${result.name}`;
 
-/** The Open log area of the lobby page: each `OpenTable` request of the console, newest first. */
+/**
+ * The Open log area of the lobby page: each `OpenTable` request of the console, newest first. An open
+ * that waits for its result shows as a row with a spinner (demo.md *Reactions*, **Pending actions**).
+ */
 export const OpenLog = (): React.JSX.Element => {
-  const { openLog, tables } = useAtomValue(snapshotAtom);
+  const { openLog, tables, pendingOpen } = useAtomValue(snapshotAtom);
+  const open = useAtomValue(openResultAtom);
+  const waiting = open === null || open.reaction.kind !== 'sending' || open.waiting === undefined ? null : open.waiting;
 
   return (
     <section aria-labelledby="open-log-heading" className="flex min-h-40 flex-auto flex-col gap-1.5 border-t pt-3">
@@ -49,7 +55,17 @@ export const OpenLog = (): React.JSX.Element => {
             </tr>
           </thead>
           <tbody>
-            {openLog.length === 0 ? (
+            {waiting === null ? null : (
+              <tr data-testid="open-log-waiting">
+                <td className={`${CELL} font-mono`}>{pendingOpen === null ? '—' : pendingOpen.queryId.toString()}</td>
+                <td className={CELL}>{waiting.opener}</td>
+                <td className={`${CELL} font-mono text-muted-foreground`}>{paramsText(waiting.params)}</td>
+                <td className={CELL}>
+                  <Spinner aria-label="Waits for the reply of the lobby" className="ml-auto" />
+                </td>
+              </tr>
+            )}
+            {openLog.length === 0 && waiting === null ? (
               <tr>
                 <td colSpan={4} className={`${CELL} text-muted-foreground`}>
                   No request yet. Each open of the form shows here with the answer of the lobby.

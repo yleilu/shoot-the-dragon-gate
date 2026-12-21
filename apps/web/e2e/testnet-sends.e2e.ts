@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { ConsoleMessage, OpenResultMessage } from '@stdg/backend-api';
+import { skippedTurn } from '../src/chain/testnet/fake-events';
 import { TABLE_A, TABLE_B, consoleMessage, stateMessage } from '../src/chain/testnet/fake-messages';
 import { START_TIME } from './support/console';
 import { CLIENT_VERSION, installFakeBackend, openTestnetConsole, seqnoOf } from './support/fake-backend';
@@ -171,23 +172,23 @@ test('demo#8 a relay refusal shows R1 RelayRefused with the reason, an unreachab
   expect(backend.relayed).toHaveLength(relayedBefore);
 });
 
-test('demo#8 a refused transaction with the relay hash of a Join shows 1203 JoinBelowBlind in place of ok', async ({ page }) => {
+test('demo#8 a refused transaction with the relay hash of a Join ends the pending Join with 1203 JoinBelowBlind', async ({ page }) => {
   const backend = await openTableA(page);
   await pressRow(page, 'Alice', 'Join');
-  await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
+  await expect.poll(() => backend.hashes.length).toBe(1);
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
   const [alice = ''] = backend.addresses();
 
-  // The fake relay returns the hash 00 for each accepted message.
-  backend.sendState(TABLE_A, stateMessage({ refused: [{ sender: alice, exitCode: 1203, hash: '00' }] }));
+  backend.sendState(TABLE_A, stateMessage({ refused: [{ sender: alice, exitCode: 1203, hash: backend.hashes[0] ?? '' }] }));
 
   await expect(page.getByTestId('row-result-Alice')).toHaveText('1203 JoinBelowBlind');
   await expect(page.getByTestId('row-result-Alice-why')).toContainText('Alice');
 });
 
-test('demo#8 a refused transaction with a different hash leaves the ok of a Join', async ({ page }) => {
+test('demo#8 a refused transaction with a different hash leaves the Join pending, and an event with its relay hash ends it with ok', async ({ page }) => {
   const backend = await openTableA(page);
   await pressRow(page, 'Alice', 'Join');
-  await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
+  await expect.poll(() => backend.hashes.length).toBe(1);
   const [alice = ''] = backend.addresses();
 
   // The blind of 2 DGS shows when the page has the state message.
@@ -199,6 +200,9 @@ test('demo#8 a refused transaction with a different hash leaves the ok of a Join
     }),
   );
   await expect(page.getByTestId('pot-blind')).toHaveText('2.00');
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
+
+  backend.sendState(TABLE_A, stateMessage({ events: [{ ...skippedTurn(10, alice), hash: backend.hashes[0] ?? '' }] }));
 
   await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
 });

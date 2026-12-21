@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { ConsoleRefusal, OpenLogEntry, PendingOpen } from '@/chain/types';
 import { Hint } from '@/components/Hint';
 import { openedTableLabel } from '@/components/OpenLog';
+import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -89,7 +90,7 @@ const OpenResultLine = ({ reaction, queryId, lead }: OpenResult): React.JSX.Elem
 );
 
 // The hint of the open button holds the expiry time of the open, so it shows when that time is known (demo.md *Disabled controls*).
-// WIP not final: docs/specs/demo.md Disabled controls, open button, tracked in M4 — no hint while the open is sent, before its lobby transaction gives the expiry time
+// WIP not final: docs/specs/demo.md Disabled controls, open button, tracked in M4 — the hint pending, not the hint of the open button, while the open is sent, before its lobby transaction gives the expiry time
 const openButtonHint = (pendingOpen: PendingOpen | null): string | null =>
   pendingOpen === null ? null : hintOf('openButton', { expiry: formatClock(pendingOpen.expiresAt) });
 // WIP end: docs/specs/demo.md Disabled controls, open button
@@ -133,8 +134,9 @@ export const OpenTableForm = (): React.JSX.Element => {
 
       return;
     }
-    setOpen({ reaction: sendingReaction(), queryId: null });
-    chain.openTable(opener, { blind: blind.amount, turnTime, ...counts }).then(
+    const params = { blind: blind.amount, turnTime, ...counts };
+    setOpen({ reaction: sendingReaction(), queryId: null, waiting: { opener, params } });
+    chain.openTable(opener, params).then(
       (sent) => setOpen(resultOf(sent)),
       (error: unknown) => {
         setOpen(null);
@@ -227,11 +229,10 @@ export const OpenTableForm = (): React.JSX.Element => {
         </p>
         {open === null ? null : <OpenResultLine {...open} />}
         <div className="mt-auto pt-1">
-          <Hint text={openHint} className="flex w-full">
-            <Button size="lg" className="w-full font-semibold" disabled={connecting || sending} onClick={send}>
-              Open table
-            </Button>
-          </Hint>
+          {/* The open button shows a spinner until the reply of the lobby (demo.md *Reactions*, **Pending actions**). */}
+          <PendingButton size="lg" className="w-full font-semibold" hintClassName="flex w-full" pending={sending} hint={openHint} onClick={send}>
+            Open table
+          </PendingButton>
         </div>
       </div>
     </article>

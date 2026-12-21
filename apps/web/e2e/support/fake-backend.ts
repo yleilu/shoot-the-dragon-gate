@@ -36,12 +36,17 @@ export interface FakeBackendScript {
   readonly relay?: RelayMode;
 }
 
-/** The answer of the fake relay. An accepted message gets the hash `00`. */
+/**
+ * The answer of the fake relay. An accepted message gets the index of its request as a hash of two
+ * hex digits: `00` for the first request, `01` for the second.
+ */
 export type RelayMode = 'accept' | { readonly refuse: string } | 'unreachable';
 
 export interface FakeBackend {
   /** Each BOC that the relay got. */
   readonly relayed: readonly string[];
+  /** The hash of each message that the relay accepted, in the order of the requests. */
+  readonly hashes: readonly string[];
   /** The addresses of the last console hello. */
   readonly addresses: () => readonly string[];
   /** The number of opens of the WebSocket of a table. */
@@ -71,6 +76,7 @@ const TABLE_PATH = /\/tables\/([^/?]+)$/;
  */
 export const installFakeBackend = async (page: Page, script: FakeBackendScript): Promise<FakeBackend> => {
   const relayed: string[] = [];
+  const hashes: string[] = [];
   let addresses: readonly string[] = [];
   const opens = new Map<string, number>();
   const tableSockets = new Map<string, WebSocketRoute>();
@@ -113,12 +119,17 @@ export const installFakeBackend = async (page: Page, script: FakeBackendScript):
 
       return;
     }
-    const response: RelayResponse = relay === 'accept' ? { ok: true, hash: '00' } : { ok: false, error: relay.refuse };
+    const hash = (relayed.length - 1).toString(16).padStart(2, '0');
+    const response: RelayResponse = relay === 'accept' ? { ok: true, hash } : { ok: false, error: relay.refuse };
+    if (response.ok) {
+      hashes.push(hash);
+    }
     await route.fulfill({ status: response.ok ? 200 : 400, json: response });
   });
 
   return {
     relayed,
+    hashes,
     addresses: () => addresses,
     tableOpens: (table) => opens.get(table) ?? 0,
     sendState: (table, message) => {

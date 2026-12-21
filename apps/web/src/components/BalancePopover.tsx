@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { Hint } from '@/components/Hint';
+import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,6 +22,8 @@ interface BalancePopoverProps {
   readonly reaction: Reaction | null;
   /** The hint of the disabled trigger, or `null` while the popover is enabled (demo.md *Disabled controls*). */
   readonly hint: string | null;
+  /** True while the action of the popover waits for its result (demo.md *Reactions*, **Pending actions**). */
+  readonly pending: boolean;
   readonly onSend: (amount: bigint) => void;
   /** Records a console refusal of the amount text. The popover sends nothing for it. */
   readonly onRefuse: (reaction: Reaction) => void;
@@ -36,7 +39,7 @@ const AMOUNT_SLOT = 'inline-block w-[14ch] truncate text-right tabular-nums';
  * message can carry gets a console refusal and sends nothing (demo.md *Console refusals*, kind 1).
  * The table checks each other amount. The reaction shows below the amount field.
  */
-export const BalancePopover = ({ testId, label, balance, action, reaction, hint, onSend, onRefuse }: BalancePopoverProps): React.JSX.Element => {
+export const BalancePopover = ({ testId, label, balance, action, reaction, hint, pending, onSend, onRefuse }: BalancePopoverProps): React.JSX.Element => {
   const inputId = useId();
   const amount = formatDgs(balance);
   const [text, setText] = useState('');
@@ -84,9 +87,9 @@ export const BalancePopover = ({ testId, label, balance, action, reaction, hint,
             className="h-8 font-mono"
             onChange={(event) => setText(event.target.value)}
           />
-          <Button type="submit" size="sm">
+          <PendingButton type="submit" size="sm" pending={pending}>
             {action}
-          </Button>
+          </PendingButton>
         </form>
         <ReactionLines reaction={reaction} testId="popover-result" />
       </PopoverContent>

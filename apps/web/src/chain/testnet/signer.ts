@@ -10,6 +10,14 @@ export const WALLET_EXPIRY_MS = 60_000;
 
 const MS_PER_SECOND = 1_000;
 
+/**
+ * The expiry time of a message that the console signs at `nowMs`, in Unix ms: the `valid_until` of
+ * the signed request, 60 s after the second of the signing.
+ *
+ * @param nowMs - The time of the signing, in Unix ms.
+ */
+export const expiryOf = (nowMs: number): number => Math.floor(nowMs / MS_PER_SECOND) * MS_PER_SECOND + WALLET_EXPIRY_MS;
+
 /** The seqno and the expiry time (Unix ms) of the last message that a player wallet sent. */
 export interface SentMessage {
   readonly seqno: number;
@@ -60,7 +68,7 @@ export const signPlayerMessage = ({ wallet, seqno, deploy, nowMs, message }: Sig
   const signed = contract.createTransfer({
     seqno,
     secretKey,
-    timeout: Math.floor(nowMs / MS_PER_SECOND) + WALLET_EXPIRY_MS / MS_PER_SECOND,
+    timeout: expiryOf(nowMs) / MS_PER_SECOND,
     sendMode: SendMode.PAY_GAS_SEPARATELY + SendMode.IGNORE_ERRORS,
     messages: [internal({ to, value, body, bounce: true })],
   });

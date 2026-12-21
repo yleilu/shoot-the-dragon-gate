@@ -131,6 +131,8 @@ export const createSimulatedChain = async (options: SimulatedOptions): Promise<S
 
       return settled;
     },
+    // The simulated chain applies each message in its send, so each result is final (demo.md *Reactions*).
+    settle: async (_table, result) => result,
     testControls: {
       ...createFaucets(context),
       setNextCards: createSetNextCards(context),

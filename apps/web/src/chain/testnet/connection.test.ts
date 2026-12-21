@@ -324,19 +324,6 @@ describe('testnet chain connection, version of the backend', () => {
     expect(tableOf(testnet, TABLE_A).history[2]).toMatchObject({ roundId: 2n, gate1: 1, gate2: 12, hitCard: 5, outcome: 'win', amount: UNIT });
   });
 
-  test('demo#8 the refused transactions of the state messages give the refusal of each message hash, also after it leaves the last 10', async () => {
-    const testnet = await startTestnetChain();
-    openConsoleChannel(testnet);
-    const [alice = ''] = helloAddresses(testnet);
-    const socket = lastSocket(testnet, `/tables/${TABLE_A}`);
-    socket.openWith();
-
-    socket.receive(stateMessage({ refused: [{ sender: alice, exitCode: 1203, hash: 'join-hash' }] }));
-    socket.receive(stateMessage({ refused: [] }));
-
-    expect(tableOf(testnet, TABLE_A).refusals).toEqual(new Map([['join-hash', { ok: false, exitCode: 1203, name: 'JoinBelowBlind' }]]));
-  });
-
   test('demo#8 a close with 4001 marks the table read failure, the console opens the channel again 10 s later, and the next state message clears the mark', async () => {
     const testnet = await startTestnetChain();
     openConsoleChannel(testnet);

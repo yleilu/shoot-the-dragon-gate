@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { OPEN_BOUNCE_WINDOW_S } from '../chain/simulated/open-window';
 import type { ChainSnapshot, SeatView, TableView } from '../chain/types';
 import { UNIT } from './format';
-import { amountReaction, nextCardsReaction, openReaction, shownReaction, tableActionReaction } from './reactions';
+import { amountReaction, nextCardsReaction, openReaction, tableActionReaction } from './reactions';
 import { fullShoe } from './shoe-copy';
 
 const TABLE = '0:aa';
@@ -39,7 +39,6 @@ const createTable = (overrides: Partial<TableView> = {}): TableView => ({
   nextCardsResult: null,
   lastTimeout: null,
   timeoutFailing: null,
-  refusals: new Map(),
   readFailed: false,
   outOfDateVersion: null,
   ...overrides,
@@ -203,16 +202,16 @@ describe('tableActionReaction', () => {
     });
   });
 
-  test('demo#8 a refused transaction with the relay hash of a Join shows its refusal in place of ok, and an ok with another hash stays ok', () => {
-    const table = createTable({ refusals: new Map([['join-hash', { ok: false, exitCode: 1203, name: 'JoinBelowBlind' }]]) });
-    const snapshot = createSnapshot(table);
-    const input = { player: 'Carol', action: 'Join' } as const;
-    const sent = tableActionReaction({ ok: true, hash: 'join-hash' }, input, snapshot, TABLE);
-    const other = tableActionReaction({ ok: true, hash: 'other-hash' }, input, snapshot, TABLE);
+  test('demo#8 R3 shows the action and the expiry time of the message', () => {
+    // 12:01:00 UTC on 2026-12-19.
+    const result = { ok: false, code: 'R3', name: 'MessageExpired', expiry: Date.parse('2026-12-19T12:01:00Z') / 1e3 } as const;
 
-    expect(sent).toEqual({ kind: 'ok', hash: 'join-hash' });
-    expect(shownReaction(sent, input, snapshot, TABLE)).toMatchObject({ kind: 'refused', head: '1203 JoinBelowBlind' });
-    expect(shownReaction(other, input, snapshot, TABLE)).toEqual({ kind: 'ok', hash: 'other-hash' });
+    expect(tableActionReaction(result, { player: 'Carol', action: 'Leave' }, createSnapshot(), TABLE)).toEqual({
+      kind: 'refused',
+      head: 'R3 MessageExpired',
+      why: 'Why: The message of the Leave did not reach the chain before it expired at 12:01:00. The console got no event and no refusal of it.',
+      fix: 'Fix: Act again. When this repeats, check that the backend runs.',
+    });
   });
 
   test('demo#8 C6 shows the round of the screen and the round of the chain', () => {

@@ -1,4 +1,4 @@
-import { useAtom, useAtomValue } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { useState } from 'react';
 import { isReady } from '@/chain/ready';
 import type { ChainSnapshot, PlayerResult, ReadyTableView, TableView, TurnView } from '@/chain/types';
@@ -6,6 +6,7 @@ import { AdjacentNotice, NoticeRound } from '@/components/AdjacentNotice';
 import { BetControls } from '@/components/BetControls';
 import { ChoicePicker } from '@/components/ChoicePicker';
 import { OutcomeTiles } from '@/components/OutcomeTiles';
+import { PendingButton } from '@/components/PendingButton';
 import { ReactionLines } from '@/components/ReactionLines';
 import { RemovalNotice } from '@/components/RemovalNotice';
 import { TimeoutOverlay } from '@/components/TimeoutOverlay';
@@ -15,9 +16,12 @@ import { lagText, overlayNextPlayer, overlayState } from '@/game/card-wait';
 import type { LagLine, WaitingScreen } from '@/game/card-wait';
 import { rankOf } from '@/game/cards';
 import { formatDgs } from '@/game/format';
-import { sendingReaction, shownReaction, tableActionReaction } from '@/game/reactions';
+import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { Reaction, TableActionInput } from '@/game/reactions';
-import { chainAtom, turnInputAtom } from '@/state/atoms';
+import { chainAtom, pendingAtom, pendingKey, trackPendingAtom, turnInputAtom } from '@/state/atoms';
+
+/** The key of Pass or Shoot of the on-turn card of a table in `pendingAtom`. */
+const cardPendingKey = (table: string, action: TableActionInput['action']): string => pendingKey('card', table, action);
 
 // The deadline lock starts when the chain time is this many seconds or less before the turn
 // deadline (demo.md *On-turn card*, *Deadline lock*).
@@ -52,6 +56,7 @@ const Readout = ({ label, testId, value }: { readonly label: string; readonly te
 
 const TurnBody = ({ table, snapshot, turn, reaction, onAct, covered }: TurnBodyProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
+  const pending = useAtomValue(pendingAtom);
   const [{ bet, choice }, setInput] = useAtom(turnInputAtom(table.address));
   // The round id of this turn screen. Shoot and Pass carry it (demo.md *Console refusals*, kind 3).
   const { address: tableAddress, config, pot, shoeCopy, seats, roundId } = table;
@@ -107,17 +112,21 @@ const TurnBody = ({ table, snapshot, turn, reaction, onAct, covered }: TurnBodyP
         {/* Above the Timeout overlay: the table checks the turn deadline of Pass and Shoot (demo.md *Misuse cases* 15). */}
         <div className="relative z-20 mt-auto flex flex-col gap-2 bg-card">
           <div className="flex gap-2">
-            <Button
+            <PendingButton
               variant="outline"
               size="lg"
-              className="flex-[2_1_0]"
+              hintClassName="flex flex-[2_1_0]"
+              className="flex-auto"
+              pending={pending.has(cardPendingKey(tableAddress, 'Pass'))}
               onClick={() => onAct({ player: turn.player, action: 'Pass' }, () => chain.pass(turn.player, tableAddress, roundId))}
             >
               Pass
-            </Button>
-            <Button
+            </PendingButton>
+            <PendingButton
               size="lg"
-              className="flex-[3_1_0] font-semibold"
+              hintClassName="flex flex-[3_1_0]"
+              className="flex-auto font-semibold"
+              pending={pending.has(cardPendingKey(tableAddress, 'Shoot'))}
               onClick={() =>
                 onAct({ player: turn.player, action: 'Shoot', bet }, () =>
                   chain.shoot(turn.player, tableAddress, bet, equalGates ? choice : null, roundId),
@@ -125,7 +134,7 @@ const TurnBody = ({ table, snapshot, turn, reaction, onAct, covered }: TurnBodyP
               }
             >
               Shoot
-            </Button>
+            </PendingButton>
           </div>
           <ReactionLines reaction={reaction} testId="card-result" className="min-h-4" />
         </div>
@@ -165,14 +174,18 @@ const LagBar = ({ lag, onSkipToNow }: { readonly lag: LagLine; readonly onSkipTo
  */
 export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkipToNow }: OnTurnCardWaitProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
+  const trackPending = useSetAtom(trackPendingAtom);
   const [sent, setSent] = useState<{ readonly input: TableActionInput; readonly reaction: Reaction } | null>(null);
   const { turn, roundId } = table;
-  const reaction = sent === null ? null : shownReaction(sent.reaction, sent.input, snapshot, table.address);
-  // The values of a reaction come from the snapshot after the result (demo.md *Reactions*).
+  const reaction = sent === null ? null : sent.reaction;
+  // The values of a reaction come from the snapshot after the result (demo.md *Reactions*). The
+  // button of the action is pending until the final result (**Pending actions**).
   const act: CardAct = (input, run) => {
     setSent({ input, reaction: sendingReaction() });
-    run().then(
-      (result) => setSent({ input, reaction: tableActionReaction(result, input, chain.snapshot(), table.address) }),
+    const result = run().then((accepted) => chain.settle(table.address, accepted));
+    trackPending(cardPendingKey(table.address, input.action), result);
+    result.then(
+      (settled) => setSent({ input, reaction: tableActionReaction(settled, input, chain.snapshot(), table.address) }),
       (error: unknown) => {
         console.error('The card action of %s failed: %o', input.player, error);
       },

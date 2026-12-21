@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { MaintainerStatus, RemovalEntry, RoundEntry, SkipEntry, TurnView } from '../chain/types';
-import { lagLine, lagText, overlayNextPlayer, overlayState, pendingNotice, stuckText, timeoutSentence, waitLabel } from './card-wait';
+import { lagLine, lagText, overlayState, pendingNotice, stuckText, timeoutSentence, waitLabel } from './card-wait';
 
 const DEADLINE = 1000;
 
@@ -134,35 +134,6 @@ describe('waitLabel', () => {
     expect(waitLabel(createEntry({ outcome: 'timeout' }))).toBe('Timed out, next round');
     expect(waitLabel(createRemoval(2, 'Carol'))).toBe('Seat removed, next round');
     expect(waitLabel(null)).toBeNull();
-  });
-});
-
-describe('overlayNextPlayer', () => {
-  const timeout = createEntry({ roundId: 3n, player: 'Alice', outcome: 'timeout' });
-
-  test('demo#2 overlayNextPlayer names the player of the adjacent-gates round that waits after the Timeout', () => {
-    const history = [createEntry({ roundId: 5n, player: 'Carol', outcome: 'win' }), createEntry({ roundId: 4n, player: 'Bob' }), timeout];
-
-    expect(overlayNextPlayer(history, timeout, createTurn({ player: 'Carol' }))).toBe('Bob');
-  });
-
-  test('demo#2 overlayNextPlayer names the player of a later Timeout that waits', () => {
-    const history = [createEntry({ roundId: 4n, player: 'Bob', outcome: 'timeout' }), timeout];
-
-    expect(overlayNextPlayer(history, timeout, createTurn({ player: 'Carol' }))).toBe('Bob');
-  });
-
-  test('demo#7 overlayNextPlayer names the player of a removal screen that waits', () => {
-    const history = [createRemoval(4, 'Dave'), timeout];
-
-    expect(overlayNextPlayer(history, timeout, createTurn({ player: 'Carol' }))).toBe('Dave');
-  });
-
-  test('demo#2 overlayNextPlayer names the player on turn on the chain when no other notice waits', () => {
-    const history = [createEntry({ roundId: 4n, player: 'Bob', outcome: 'win' }), createSkip(5, 'Erin'), timeout];
-
-    expect(overlayNextPlayer(history, timeout, createTurn({ player: 'Carol' }))).toBe('Carol');
-    expect(overlayNextPlayer(history, timeout, null)).toBeNull();
   });
 });
 

@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test';
 import { messageLog, tick } from './support/console';
 import {
+  balanceOf,
+  carolLosesHerBalance,
   clickScreensUntil,
   hasEntry,
   passWithPreset,
@@ -25,36 +27,6 @@ const seatLayout = async (page: Page): Promise<readonly (readonly string[])[]> =
   await page.locator('[data-testid^="ring-seat-"]').evaluateAll((seats) => seats.map((seat) => seat.dataset.testid ?? '')),
   await page.locator('[data-testid^="bench-row-"]').evaluateAll((rows) => rows.map((row) => row.dataset.testid ?? '')),
 ];
-
-// A balance of 0 can have no ledger entry.
-const balanceOf = async (page: Page, table: string, name: string): Promise<string> =>
-  (await tableState(page, table)).balances[name] ?? '0';
-
-/**
- * Seats Carol, Bob and Alice in this order, with the Post preset before the first Join. Carol
- * deposits 3 blinds and pays the blind at her first turn. Her Shoot of one blind hits a post and
- * loses 2 blinds, so her balance is 0. Gives the table address.
- */
-const carolLosesHerBalance = async (page: Page): Promise<string> => {
-  const table = await openTestTable(page);
-  await deposit(page, 'Carol', '3');
-  await deposit(page, 'Bob', '50');
-  await deposit(page, 'Alice', '50');
-  await sendPreset(page, 'Post');
-  await rowAction(page, 'Carol', 'Join');
-  await rowAction(page, 'Bob', 'Join');
-  await rowAction(page, 'Alice', 'Join');
-  await expect(page.getByTestId('turn-player')).toHaveText('Carol');
-  await expect(page.getByTestId('bet-amount')).toHaveText('1.00');
-
-  await cardShoot(page);
-
-  await expect.poll(() => balanceOf(page, table, 'Carol')).toBe('0');
-  // The gates of the next round come from random(). They can be adjacent, so the card can wait.
-  await clickScreensUntil(page);
-
-  return table;
-};
 
 /** Passes with a preset until the table skips the turn of Carol, and checks the traces of the skip. */
 const skipCarol = async (page: Page, table: string): Promise<void> => {
@@ -107,7 +79,8 @@ test('demo#7 table-flow#6 a skip shows a history entry and the skip mark, and a 
   await expect(screen).toContainText('Carol lost the seat');
   await expect(screen).toContainText('The player balance was less than one blind at two turns in a row of Carol.');
   const next = await playerOnTurn(page, table);
-  await expect(screen).toContainText(`Next on turn: ${next}`);
+  await expect(screen).not.toContainText('Next on turn');
+  await expect(page.getByTestId('waiting-header')).toHaveText('Carol · seat removed');
   const removal = page.locator('[data-testid="history-entry"][data-kind="removal"][data-player="Carol"]');
   await expect(removal).toContainText('seat removed');
   await expect(page.getByTestId('bench-row-Carol')).toBeVisible();

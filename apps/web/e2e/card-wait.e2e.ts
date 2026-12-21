@@ -111,9 +111,11 @@ test('demo#2 the Timeout overlay covers the card with no button, then shows the 
   await page.getByTestId('status-bar').getByRole('button', { name: 'Faucet +10 TON' }).click();
 
   await expect(overlay).toContainText('Bob has timed out');
-  await expect(overlay).toContainText('Next on turn: Alice');
+  await expect(overlay).not.toContainText('Next on turn');
   await expect(overlayButton(page)).toBeVisible();
-  await expect(page.getByTestId('next-step')).toContainText('Click "Timed out, next round" to go to it.');
+  await expect(page.getByTestId('next-step')).toHaveText(
+    /^Alice's turn runs · \d+ s left\. Click "Timed out, next round" to go to it\.$/,
+  );
   const sent = (await messageLog(page)).length;
 
   await overlayButton(page).click();
@@ -134,7 +136,7 @@ test('demo#2 the Timeout overlay names the player of the adjacent-gates round th
   await timeOut(page, 30, 1);
 
   await expect(overlay).toContainText('Bob has timed out');
-  await expect(overlay).toContainText('Next on turn: Alice');
+  await expect(overlay).not.toContainText('Next on turn');
   await overlayButton(page).click();
   await expect(page.getByTestId('notice-gate-1')).toHaveAttribute('data-value', '4');
   await onTurnCard(page).getByRole('button', { name: 'No move, next round' }).click();

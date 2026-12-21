@@ -11,7 +11,7 @@ import { RemovalNotice } from '@/components/RemovalNotice';
 import { TimeoutOverlay } from '@/components/TimeoutOverlay';
 import { Button } from '@/components/ui/button';
 import { maxBet } from '@/game/bet';
-import { lagText, overlayNextPlayer, overlayState, stuckText } from '@/game/card-wait';
+import { lagText, overlayState, stuckText } from '@/game/card-wait';
 import type { LagLine, WaitingScreen } from '@/game/card-wait';
 import { rankOf } from '@/game/cards';
 import { formatDgs } from '@/game/format';
@@ -195,7 +195,6 @@ export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkip
     );
   };
   const overlay = overlayState(turn, snapshot.chainTime, snapshot.maintainer, table.timeoutFailing, notice);
-  const nextPlayer = notice === null ? null : overlayNextPlayer(table.history, notice, turn);
   const acknowledge = (): void => {
     if (notice !== null) {
       onAcknowledge(notice.seq);
@@ -203,10 +202,10 @@ export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkip
   };
   const body = (): React.JSX.Element => {
     if (notice !== null && notice.kind === 'removal') {
-      return <RemovalNotice entry={notice} nextPlayer={nextPlayer} onNext={acknowledge} />;
+      return <RemovalNotice entry={notice} onNext={acknowledge} />;
     }
     if (notice !== null) {
-      return notice.outcome === 'adjacent' ? <AdjacentNotice entry={notice} onNext={acknowledge} /> : <NoticeRound entry={notice} />;
+      return notice.outcome === 'adjacent' ? <AdjacentNotice entry={notice} onNext={acknowledge} /> : <NoticeRound entry={notice} header={false} />;
     }
 
     return turn === null || !isReady(table) ? (
@@ -237,7 +236,7 @@ export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkip
       data-testid="on-turn-card"
       data-screen-seq={notice === null ? '' : String(notice.seq)}
       aria-label="On-turn card"
-      className="flex min-w-[340px] flex-[2_1_0] flex-col overflow-hidden rounded-lg border bg-card"
+      className={`flex min-w-[340px] flex-[2_1_0] flex-col overflow-hidden rounded-lg border bg-card${notice === null ? '' : ' border-dashed'}`}
     >
       {lag === null ? null : <LagBar lag={lag} onSkipToNow={onSkipToNow} />}
       <div className="relative flex flex-auto flex-col">
@@ -250,7 +249,7 @@ export const OnTurnCard = ({ table, snapshot, notice, lag, onAcknowledge, onSkip
             state={overlay}
             player={overlayPlayer()}
             seatRemoved={overlay === 'timedOut' && notice !== null && notice.kind === 'round' && notice.seatRemoved}
-            nextPlayer={nextPlayer}
+            roundId={notice !== null && notice.kind === 'round' ? notice.roundId : null}
             stuck={stuckText(snapshot.mode, snapshot.maintainer, table.timeoutFailing)}
             onNext={acknowledge}
           />

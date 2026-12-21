@@ -44,19 +44,6 @@ export const pendingNotice = (history: readonly HistoryEntry[], acked: number): 
   waitingScreens(history, acked)[0] ?? null;
 
 /**
- * The next player on turn that a waiting screen names: the player of the screen that the click shows
- * next. That is the player of the next waiting screen when one waits after `notice`, else the player
- * on turn on the chain.
- *
- * @param history - The round history of the table, newest first.
- * @param notice - The waiting screen that the card shows.
- * @param turn - The turn on the chain, or `null`.
- * @returns The player name, or `null` when no screen waits and no turn runs.
- */
-export const overlayNextPlayer = (history: readonly HistoryEntry[], notice: WaitingScreen, turn: TurnView | null): string | null =>
-  pendingNotice(history, notice.seq)?.player ?? turn?.player ?? null;
-
-/**
  * The state of the Timeout overlay (demo.md *On-turn card*, **Timeout overlay**). A Timeout notice
  * gives `timedOut`. Each other notice gives `none`: a waiting screen never gets the overlay of a
  * different turn. On the turn screen, an expired turn gives `stuck` when the maintainer sends no

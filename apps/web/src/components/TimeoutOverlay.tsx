@@ -1,3 +1,4 @@
+import { WaitingHeader } from '@/components/WaitingHeader';
 import { Button } from '@/components/ui/button';
 import type { OverlayState } from '@/game/card-wait';
 
@@ -7,8 +8,8 @@ interface TimeoutOverlayProps {
   readonly player: string;
   /** True when the Timeout removed the seat of the player (the second Timeout in a row). */
   readonly seatRemoved: boolean;
-  /** The player of the screen that the click shows next (`overlayNextPlayer`), or `null` with none. */
-  readonly nextPlayer: string | null;
+  /** The round id of the timed-out round, or `null` with none. */
+  readonly roundId: bigint | null;
   /** The reason text of the Stuck state (`stuckText`). */
   readonly stuck: string;
   readonly onNext: () => void;
@@ -28,7 +29,7 @@ const Waiting = ({ player, children }: { readonly player: string; readonly child
  * The dim overlay over the on-turn card when the turn is expired (demo.md *On-turn card*,
  * **Timeout overlay**). Only the state "timed out" has a button. The button sends no message.
  */
-export const TimeoutOverlay = ({ state, player, seatRemoved, nextPlayer, stuck, onNext }: TimeoutOverlayProps): React.JSX.Element => (
+export const TimeoutOverlay = ({ state, player, seatRemoved, roundId, stuck, onNext }: TimeoutOverlayProps): React.JSX.Element => (
   <div
     data-testid="timeout-overlay"
     role="status"
@@ -40,11 +41,11 @@ export const TimeoutOverlay = ({ state, player, seatRemoved, nextPlayer, stuck, 
     ) : null}
     {state === 'timedOut' ? (
       <>
+        <div className="absolute inset-x-0 top-0">
+          <WaitingHeader name={player} roundId={roundId} outcome="timeout" />
+        </div>
         <p className="text-base font-semibold">{player} has timed out</p>
         {seatRemoved ? <p className="text-[13px]">{player} leaves the seat</p> : null}
-        <p className="text-[13px] text-muted-foreground">
-          Next on turn: <span className="text-foreground">{nextPlayer ?? 'no player'}</span>
-        </p>
         <Button size="lg" className="mt-2 font-semibold" onClick={onNext}>
           Timed out, next round
         </Button>

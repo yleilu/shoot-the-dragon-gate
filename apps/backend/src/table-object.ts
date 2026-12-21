@@ -121,16 +121,48 @@ export class TableObject extends DurableObject<Env> {
    * 3 s, then reads the chain one time (architecture.md, *Chain reads*, time 2). With null, it reads
    * the chain one time now.
    *
-   * @param message - The hash and the expiry time of a relayed message, or null for one read only.
+   * @param message - The hash, the expiry time, the player wallet and the action of a relayed message, or null for one read only.
    */
   async wake(message: RelayedMessage | null): Promise<void> {
     if (message === null) {
       await this.refresh();
     } else {
       await this.relayed.add(message, nowMs());
+      await this.predictRelayed(message);
     }
 
     await this.scheduleAlarm();
+  }
+
+  // A relayed Pass, Leave or Join of a table that can predict becomes a predicted message. A fault of
+  // the prediction must not fail the relay.
+  private async predictRelayed({ action, hash, wallet }: RelayedMessage): Promise<void> {
+    if (action === null) {
+      return;
+    }
+
+    try {
+      const base = await this.reader.predictionBase();
+      if (base !== null && (await this.predictions.addRelayed({ action, hash, player: wallet, sentAt: nowMs() }, base.copy, base.rules))) {
+        await this.pushState();
+      }
+    } catch (error) {
+      console.error('The prediction of the relayed message %s to table %s failed: %o', hash, this.address, error);
+    }
+  }
+
+  // Ends the prediction of each relayed message whose search ended with no table transaction or with a
+  // failed transaction before the table. Returns true when a list changed.
+  private async endRelayedPredictions({ expired, refused }: Awaited<ReturnType<RelayedSearch['run']>>): Promise<boolean> {
+    let changed = false;
+    for (const hash of expired) {
+      changed = (await this.predictions.endRelayed(hash, { reason: 'messageExpired' })) || changed;
+    }
+    for (const { hash, exitCode } of refused) {
+      changed = (await this.predictions.endRelayed(hash, { reason: 'exitCode', exitCode })) || changed;
+    }
+
+    return changed;
   }
 
   /**
@@ -143,8 +175,10 @@ export class TableObject extends DurableObject<Env> {
     const read = this.readOnce(now);
     const searched = await this.relayed.run(now, this.address);
     await this.reader.addSearched(searched);
-    if (searched.read) {
-      await read();
+    const ended = await this.endRelayedPredictions(searched);
+    // A read sends the state message. Without a read, or after a failed read, the end sends it.
+    if ((searched.read ? await read() : null) === null && ended) {
+      await this.pushState();
     }
 
     const marker = await this.ctx.storage.get<StoredMarker>(MARKER_KEY);

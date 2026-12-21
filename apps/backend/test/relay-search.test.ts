@@ -1,10 +1,12 @@
 // The first import: it sets `globalThis.window` before a TON library loads.
 import '../src/window';
 import { SeatAdded } from '@stdg/contracts-ts/src/gen/GameTable.gen';
-import { reset } from 'cloudflare:test';
-import { exports } from 'cloudflare:workers';
+import { reset, runInDurableObject } from 'cloudflare:test';
+import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { RelayedSearch } from '../src/chain-search';
 import { relayBoc } from '../src/relay';
+import { tonApiOf } from '../src/ton-api';
 import { advanceBy, FAKE_START_MS, useFakeClock } from './fake-clock';
 import { setJettonWallet } from './fake-lobby';
 import { setTableGetters } from './fake-table';
@@ -249,5 +251,48 @@ describe('search for a relayed message', () => {
       { exitCode: BALANCE_ERROR, hash: RELAY_HASH },
       { exitCode: JOIN_BELOW_BLIND, hash: 'join-50' }
     ]);
+  });
+});
+
+describe('the end of a search for a relayed message', () => {
+  let fake: FakeTonApi;
+  const WALLET = PLAYER.address.toRawString();
+  const START = FAKE_START_MS;
+  const EXPIRES_AT = START + EXPIRY_MS;
+
+  // Adds one relayed message at the start time and runs the final search.
+  const finalSearch = (): Promise<Awaited<ReturnType<RelayedSearch['run']>>> =>
+    runInDurableObject(exports.TableObject.getByName(TABLE_RAW), async (_, state) => {
+      const search = new RelayedSearch(state.storage, tonApiOf(env));
+      await search.add({ hash: RELAY_HASH, expiresAt: EXPIRES_AT, wallet: WALLET, action: 'leave' }, START);
+
+      return search.run(EXPIRES_AT + SEARCH_GRACE_MS, TABLE_RAW);
+    });
+
+  beforeEach(async () => {
+    await reset();
+    fake = useFakeTonApi();
+    useFakeClock(START);
+    setRelayChain(fake);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('architecture#11 a search that ends with no transaction gives the hash of the message in expired', async () => {
+    const result = await finalSearch();
+
+    expect(result.expired).toEqual([RELAY_HASH]);
+  });
+
+  test('architecture#11 a search that finds the table transaction gives no hash in expired', async () => {
+    const nextInTrace = traceOfRelayed(fake, [TABLE]);
+    nextInTrace();
+    nextInTrace();
+    const result = await finalSearch();
+
+    expect(result.found).toHaveLength(1);
+    expect(result.expired).toEqual([]);
   });
 });

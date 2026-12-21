@@ -1,13 +1,14 @@
 import { Address, Cell, contractAddress, loadMessage, loadOutList } from '@ton/core';
 import { WalletContractV5R1 } from '@ton/ton';
 import { JettonMinter } from '@stdg/contracts-ts/src/gen/JettonMinter.gen';
+import { Join, Leave, Pass } from '@stdg/contracts-ts/src/gen/GameTable.gen';
 import { AskToTransfer } from '@stdg/contracts-ts/src/gen/JettonWallet.gen';
 import { nowMs } from './clock';
 import { getterProvider } from './reads';
 import { TonApiError } from './ton-api';
 import type { Message, MessageRelaxed } from '@ton/core';
 import type { RelayRequest, RelayResponse } from '@stdg/backend-api';
-import type { RelayedMessage } from './chain-search';
+import type { RelayedAction, RelayedMessage } from './chain-search';
 import type { KnownOpenTables, LobbyTableCache, TargetCheck } from './lobby-tables';
 import type { TableObject } from './table-object';
 import type { TonApi } from './ton-api';
@@ -43,6 +44,8 @@ const SIGNED_HEADER_BITS = 96;
 // The expiry time of the messages of the wallets of this game: 60 s after the send. The table object
 // searches for a relayed message until 7 s after that time.
 const RELAYED_EXPIRY_MS = 60_000;
+// The bits of the prefix of a message body.
+const PREFIX_BITS = 32;
 
 const refused = (error: string): RelayResponse => ({ ok: false, error });
 
@@ -114,6 +117,25 @@ const internalMessagesOf = (body: Cell): MessageRelaxed[] | null => {
   }
 };
 
+const ACTION_OF_PREFIX = new Map<number, RelayedAction>([
+  [Pass.PREFIX, 'pass'],
+  [Leave.PREFIX, 'leave'],
+  [Join.PREFIX, 'join']
+]);
+
+/**
+ * The action of the body of an internal message to a table: Pass, Leave or Join by the 32-bit prefix.
+ * Each other body gives null.
+ *
+ * @param body - The body of the message.
+ * @returns The action, or null.
+ */
+export const actionOf = (body: Cell): RelayedAction | null => {
+  const slice = body.beginParse();
+
+  return slice.remainingBits < PREFIX_BITS ? null : (ACTION_OF_PREFIX.get(slice.preloadUint(PREFIX_BITS)) ?? null);
+};
+
 const askToTransferOf = (body: Cell): AskToTransfer | null => {
   try {
     return AskToTransfer.fromSlice(body.beginParse());
@@ -150,6 +172,8 @@ interface Target {
   /** The raw table address, or null for a message to GameLobby. */
   readonly table: string | null;
   readonly check: TargetCheck;
+  /** The action of the message to the table, or null. */
+  readonly action: RelayedAction | null;
 }
 
 // The target of one internal message: GameLobby, a lobby table, or a lobby table as the
@@ -158,54 +182,59 @@ interface Target {
 // needs no read of the jetton wallet address.
 const targetOf = async ({ info, body }: MessageRelaxed, wallet: Address, deps: RelayDeps): Promise<Target> => {
   if (info.type !== 'internal') {
-    return { table: null, check: 'refused' };
+    return { table: null, check: 'refused', action: null };
   }
   if (info.dest.equals(deps.lobby)) {
-    return { table: null, check: 'checked' };
+    return { table: null, check: 'checked', action: null };
   }
 
   const dest = info.dest.toRawString();
   const transfer = askToTransferOf(body);
   if (transfer !== null && !deps.lobbyTables.has(dest)) {
     if (await deps.knownOpenTables.has(dest)) {
-      return { table: dest, check: 'known' };
+      return { table: dest, check: 'known', action: null };
     }
     if (dest === (await jettonWalletOf(wallet, deps))) {
       if (transfer.sendExcessesTo === null || !transfer.sendExcessesTo.equals(wallet)) {
-        return { table: null, check: 'refused' };
+        return { table: null, check: 'refused', action: null };
       }
 
       const table = transfer.transferRecipient.toRawString();
 
-      return { table, check: await deps.lobbyTables.checkTarget(table, deps.api, deps.knownOpenTables) };
+      return { table, check: await deps.lobbyTables.checkTarget(table, deps.api, deps.knownOpenTables), action: null };
     }
   }
 
-  return { table: dest, check: await deps.lobbyTables.checkTarget(dest, deps.api, deps.knownOpenTables) };
+  return { table: dest, check: await deps.lobbyTables.checkTarget(dest, deps.api, deps.knownOpenTables), action: actionOf(body) };
 };
 
 // Wakes the table object of each table whose TableOpened event the backend knows, with the hash, the
-// expiry time and the player wallet of the message. A failed wake changes nothing for the sent message.
+// expiry time, the player wallet and the action of the message to that table. A failed wake changes
+// nothing for the sent message.
 const wakeKnownTables = async (
   targets: readonly Target[],
-  message: RelayedMessage,
+  message: Omit<RelayedMessage, 'action'>,
   deps: RelayDeps
 ): Promise<void> => {
-  const tables = new Map<string, TargetCheck>();
-  targets.forEach(({ table, check }) => {
-    if (table !== null && tables.get(table) !== 'known') {
-      tables.set(table, check);
+  const tables = new Map<string, { readonly check: TargetCheck; readonly action: RelayedAction | null }>();
+  targets.forEach(({ table, check, action }) => {
+    if (table === null) {
+      return;
     }
+
+    const before = tables.get(table);
+    // A known check wins. The first action of a table wins.
+    tables.set(table, { check: before?.check === 'known' ? 'known' : check, action: before?.action ?? action });
   });
 
   await Promise.all(
-    [...tables].map(async ([table, check]) => {
+    [...tables].map(async ([table, { check, action }]) => {
       if (check !== 'known' && !(await deps.knownOpenTables.has(table))) {
         return;
       }
 
       try {
-        await deps.tables.getByName(table).wake(message);
+        await deps.tables.getByName(table).wake({ ...message, action });
       } catch (error) {
         console.error('The wake of table %s after the relay failed: %o', table, error);
       }

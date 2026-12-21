@@ -4,7 +4,7 @@ import { beginCell, contractAddress } from '@ton/core';
 import { listDurableObjectIds, reset } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { relayBoc } from '../src/relay';
+import { actionOf, relayBoc } from '../src/relay';
 import { TonApiError } from '../src/ton-api';
 import { FAKE_START_MS, useFakeClock } from './fake-clock';
 import { setJettonWallet, setLobbyTable, setNextTableIndex } from './fake-lobby';
@@ -17,10 +17,13 @@ import {
   depsOf,
   JETTON_MASTER,
   join,
+  leave,
   LOBBY,
   PLAYER,
+  pass,
   PLAYER_JETTON_WALLET,
   setRelayChain,
+  shoot,
   STRANGER,
   TABLE,
   TABLE_INDEX,
@@ -53,6 +56,15 @@ describe('player message relay', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  test('architecture#5 the relay gives the action pass, leave or join of a message to a table, and null for a Shoot and a deposit', () => {
+    expect(actionOf(pass().body)).toBe('pass');
+    expect(actionOf(leave().body)).toBe('leave');
+    expect(actionOf(join().body)).toBe('join');
+    expect(actionOf(shoot().body)).toBeNull();
+    expect(actionOf(deposit(TABLE).body)).toBeNull();
+    expect(actionOf(beginCell().endCell())).toBeNull();
   });
 
   test('architecture#1 a BOC to an address that is not a contract of this game is not sent and gets an error, and a BOC from a wallet with a different code gets the same result', async () => {

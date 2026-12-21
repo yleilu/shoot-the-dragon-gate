@@ -65,19 +65,30 @@ export const expectHint = async (page: Page, control: Locator, text: string): Pr
 
 export type BalanceAction = 'Deposit' | 'Withdraw';
 
-const POPOVER_TRIGGERS: Readonly<Record<BalanceAction, string>> = { Deposit: 'wallet-balance', Withdraw: 'table-balance' };
-
 /**
- * Opens the balance popover of `name` for `action`, types `text` and presses the action. Waits for
- * the reaction in the popover and leaves the popover open. Gives the popover.
+ * Opens the Move DGS popover of `name` in `direction`: the row button when no dialog is open, else
+ * the radio of the direction toggle. Gives the dialog.
  */
-export const submitAmount = async (page: Page, name: string, action: BalanceAction, text: string): Promise<Locator> => {
+export const openMoveDgs = async (page: Page, name: string, direction: BalanceAction): Promise<Locator> => {
   const popover = page.getByRole('dialog');
   if ((await popover.count()) === 0) {
-    await page.getByTestId(`${POPOVER_TRIGGERS[action]}-${name}`).click();
+    await page.getByTestId(`move-${direction.toLowerCase()}-${name}`).click();
+    await expect(popover.getByRole('radio', { name: direction, exact: true })).toBeChecked();
+  } else {
+    await popover.getByRole('radio', { name: direction, exact: true }).click();
   }
+
+  return popover;
+};
+
+/**
+ * Opens the Move DGS popover of `name` for `action`, types `text` and presses the submit button.
+ * Waits for the reaction in the popover and leaves the popover open. Gives the popover.
+ */
+export const submitAmount = async (page: Page, name: string, action: BalanceAction, text: string): Promise<Locator> => {
+  const popover = await openMoveDgs(page, name, action);
   await popover.getByRole('textbox').fill(text);
-  await popover.getByRole('button', { name: action, exact: true }).click();
+  await popover.getByTestId('move-dgs-submit').click();
   await settledReaction(popover, 'popover-result');
 
   return popover;

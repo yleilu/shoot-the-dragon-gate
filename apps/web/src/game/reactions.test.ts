@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { OPEN_BOUNCE_WINDOW_S } from '../chain/simulated/open-window';
 import type { ChainSnapshot, SeatView, TableView } from '../chain/types';
 import { UNIT } from './format';
-import { amountReaction, nextCardsReaction, openReaction, tableActionReaction } from './reactions';
+import { amountReaction, moveOkText, nextCardsReaction, openReaction, tableActionReaction } from './reactions';
 import { fullShoe } from './shoe-copy';
 
 const TABLE = '0:aa';
@@ -64,6 +64,13 @@ const refusal = (exitCode: number, name: string) => ({ ok: false, exitCode, name
 describe('tableActionReaction', () => {
   test('demo#8 an accepted action shows ok', () => {
     expect(tableActionReaction({ ok: true }, { player: 'Bob', action: 'Pass' }, createSnapshot(), TABLE)).toEqual({ kind: 'ok' });
+  });
+
+  test('demo#8 an accepted Deposit shows the table balance before and after', () => {
+    expect(tableActionReaction({ ok: true }, { player: 'Bob', action: 'Deposit', amount: 5n * UNIT, before: UNIT }, createSnapshot(), TABLE)).toEqual({
+      kind: 'ok',
+      text: 'ok · Table 1.00 → 6.00 DGS',
+    });
   });
 
   test('demo#8 1203 shows the balance and the blind, and the fix shows the missing amount', () => {
@@ -235,6 +242,12 @@ describe('tableActionReaction', () => {
       why: 'Why: The table has version 0.2. The console has version 0.1. The console sends no action of a player wallet to a table with a different MAJOR.MINOR.',
       fix: 'Fix: Use a table of version 0.1. Or use a console build of version 0.2 for this table.',
     });
+  });
+});
+
+describe('moveOkText', () => {
+  test('moveOkText gives the table balance before and after', () => {
+    expect(moveOkText(40n * UNIT, 50n * UNIT)).toBe('ok · Table 40.00 → 50.00 DGS');
   });
 });
 

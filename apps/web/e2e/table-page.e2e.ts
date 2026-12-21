@@ -16,20 +16,18 @@ test('demo#1 a table page shows the player rows with each action and the status 
 
   await expect(page.locator('[data-testid^="bench-row-"]')).toHaveCount(PLAYERS.length);
   await Promise.all(
-    PLAYERS.flatMap((name) =>
-      ROW_ACTIONS.map((action) =>
-        expect(playerRow(page, name).getByRole('button', { name: action, exact: true })).toBeVisible(),
-      ),
-    ),
+    PLAYERS.flatMap((name) => [
+      ...ROW_ACTIONS.map((action) => expect(playerRow(page, name).getByRole('button', { name: action, exact: true })).toBeVisible()),
+      expect(page.getByTestId(`balance-readout-${name}`)).toHaveText(/^Wallet \d+\.\d+ DGS → Table \d+\.\d+ DGS$/),
+      expect(page.getByTestId(`balance-readout-${name}`).getByRole('button')).toHaveCount(0),
+      expect(playerRow(page, name).getByRole('group', { name: 'Move DGS' }).getByRole('button')).toHaveText(['Deposit', 'Withdraw']),
+    ]),
   );
 
-  await page.getByTestId('wallet-balance-Alice').click();
-  await expect(page.getByRole('dialog')).toContainText('Deposit');
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-
-  await page.getByTestId('table-balance-Alice').click();
-  await expect(page.getByRole('dialog')).toContainText('Withdraw');
+  await page.getByTestId('move-withdraw-Alice').click();
+  const direction = page.getByRole('dialog').getByRole('radiogroup', { name: 'Direction' });
+  await expect(direction.getByRole('radio')).toHaveText([/Deposit/, /Withdraw/]);
+  await expect(direction.getByRole('radio', { name: 'Withdraw' })).toBeChecked();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 

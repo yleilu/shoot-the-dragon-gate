@@ -8,7 +8,7 @@ import { CLIENT_VERSION, installFakeBackend, openTestnetConsole, seqnoOf } from 
 import type { FakeBackend, FakeBackendScript, FakeTableScript } from './support/fake-backend';
 import { openButton, openTable } from './support/lobby';
 import { formatClock } from '../src/game/format';
-import { expectHint, expectReaction } from './support/reaction';
+import { expectHint, expectReaction, openMoveDgs } from './support/reaction';
 import { openTestTable, playerRow, seatTwo } from './support/table';
 import { expect, test } from './support/test';
 
@@ -310,10 +310,9 @@ test('demo#8 a testnet Deposit above the wallet balance shows 47 BalanceError fr
   page,
 }) => {
   const backend = await openTableA(page);
-  await page.getByTestId('wallet-balance-Alice').click();
-  const popover = page.getByRole('dialog');
+  const popover = await openMoveDgs(page, 'Alice', 'Deposit');
   await popover.getByRole('textbox').fill('250');
-  await popover.getByRole('button', { name: 'Deposit', exact: true }).click();
+  await popover.getByTestId('move-dgs-submit').click();
   await expect.poll(() => backend.hashes.length).toBe(1);
   const [alice = ''] = backend.addresses();
 

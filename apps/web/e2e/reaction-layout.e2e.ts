@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { openConsole } from './support/console';
 import { openTable, openTablePage } from './support/lobby';
 import { nextCardsButton } from './support/next-cards';
-import { expectReaction, settledReaction } from './support/reaction';
+import { expectReaction, openMoveDgs, settledReaction } from './support/reaction';
 import { deposit, openTestTable, playerRow, rowAction } from './support/table';
 import { expect, test } from './support/test';
 
@@ -28,12 +28,12 @@ const boxOf = async (locator: Locator): Promise<Box> => {
   return box;
 };
 
-/** Gives the box of each balance popover trigger and each action button of the row of `name`. */
+/** Gives the box of the balance readout, the Move DGS button group and each action button of the row of `name`. */
 const partsOf = async (page: Page, name: string): Promise<Readonly<Record<string, Box>>> => {
   const row = playerRow(page, name);
   const parts: readonly (readonly [string, Locator])[] = [
-    ['wallet', page.getByTestId(`wallet-balance-${name}`)],
-    ['balance', page.getByTestId(`table-balance-${name}`)],
+    ['readout', page.getByTestId(`balance-readout-${name}`)],
+    ['move', row.getByRole('group', { name: 'Move DGS' })],
     ...ROW_ACTIONS.map((action) => [action, row.getByRole('button', { name: action, exact: true })] as const),
   ];
   const boxes = await Promise.all(parts.map(async ([part, locator]) => [part, await boxOf(locator)] as const));
@@ -64,11 +64,11 @@ test('demo#8 a long refusal and balances of different lengths move no part of th
   // Balances of different digit counts, up to 9 decimals, through the popovers of the rows.
   await deposit(page, 'Carol', '0.999999999');
   await deposit(page, 'Erin', '200');
-  await expect(page.getByTestId('wallet-balance-Carol')).toHaveText('wallet 199.000000001');
-  await expect(page.getByTestId('table-balance-Carol')).toHaveText('balance 0.999999999');
+  await expect(page.getByTestId('wallet-balance-Carol')).toHaveText('199.000000001');
+  await expect(page.getByTestId('table-balance-Carol')).toHaveText('0.999999999');
   await expect(page.getByTestId('wallet-balance-Carol')).toHaveAttribute('title', '199.000000001');
-  await expect(page.getByTestId('wallet-balance-Erin')).toHaveText('wallet 0.00');
-  await expect(page.getByTestId('table-balance-Erin')).toHaveText('balance 200.00');
+  await expect(page.getByTestId('wallet-balance-Erin')).toHaveText('0.00');
+  await expect(page.getByTestId('table-balance-Erin')).toHaveText('200.00');
   const before = await rowPartsOf(page, 'Dave');
 
   await rowAction(page, 'Dave', 'Join');
@@ -89,7 +89,7 @@ test('demo#8 a long refusal and balances of different lengths move no part of th
   const centre = ({ y, height }: Box): number => y + height / 2;
   const bob = await rowPartsOf(page, 'Bob');
   expect(centre(bob.avatar)).toBe(centre(bob.Join));
-  expect(centre(bob.wallet)).toBe(centre(bob.Join));
+  expect(centre(bob.move)).toBe(centre(bob.Join));
 
   const row = await boxOf(playerRow(page, 'Dave'));
   const lines = await Promise.all(['row-result-Dave', 'row-result-Dave-why', 'row-result-Dave-fix'].map((id) => boxOf(page.getByTestId(id))));
@@ -123,7 +123,7 @@ test('demo#8 a refused open shows TableOpenRefused, the mark, the code and its n
   expect(why.y).toBeGreaterThanOrEqual(head.y + head.height);
 });
 
-test('demo#8 an amount longer than the amount slot shows shortened, and the hint of its trigger holds the full amount', async ({
+test('demo#8 an amount longer than the amount slot shows shortened, and the title of its number holds the full amount', async ({
   page,
 }) => {
   // 99 presses of "+100 DGS" raise the wallet of Bob from 200 to 10100 DGS. A deposit of 1 unit
@@ -138,11 +138,12 @@ test('demo#8 an amount longer than the amount slot shows shortened, and the hint
   }
   await openTablePage(page, 'Test table');
   await deposit(page, 'Bob', '0.000000001');
+  const readout = page.getByTestId('balance-readout-Bob');
   const trigger = page.getByTestId('wallet-balance-Bob');
 
-  await expect(trigger).toHaveText('wallet 10099.999999999');
+  await expect(trigger).toHaveText('10099.999999999');
   await expect(trigger).toHaveAttribute('title', '10099.999999999');
-  const slot = trigger.getByText('10099.999999999', { exact: true });
+  const slot = trigger;
   const { scrollWidth, clientWidth } = await slot.evaluate((element) => ({
     scrollWidth: element.scrollWidth,
     clientWidth: element.clientWidth,
@@ -153,7 +154,7 @@ test('demo#8 an amount longer than the amount slot shows shortened, and the hint
     'hidden',
     'ellipsis',
   ]);
-  expect((await boxOf(trigger)).width).toBe((await boxOf(page.getByTestId('wallet-balance-Dave'))).width);
+  expect((await boxOf(readout)).width).toBe((await boxOf(page.getByTestId('balance-readout-Dave'))).width);
 });
 
 /** Gives the value of `aria-live` of the nearest region of the reaction with the `data-testid` `testId`. */
@@ -171,7 +172,7 @@ test('demo#8 live regions: each reaction area is a polite live region, before an
 
   await openTestTable(page);
   expect(await liveOf(page, 'row-result-Dave')).toBe('polite');
-  await page.getByTestId('wallet-balance-Dave').click();
+  await openMoveDgs(page, 'Dave', 'Deposit');
   expect(await liveOf(page, 'popover-result')).toBe('polite');
   await page.keyboard.press('Escape');
   await rowAction(page, 'Dave', 'Join');

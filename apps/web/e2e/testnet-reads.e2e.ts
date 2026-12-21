@@ -8,7 +8,7 @@ import type { FakeBackendScript } from './support/fake-backend';
 import { playedRound, shortTurnRemoval, skippedTurn, timeoutRemoval } from '../src/chain/testnet/fake-events';
 import { openButton, tableRows } from './support/lobby';
 import { clippedItems, expectOneRow } from './support/status-bar';
-import { expectHint, expectReaction } from './support/reaction';
+import { expectHint, expectReaction, openMoveDgs } from './support/reaction';
 import { playerRow } from './support/table';
 import { expect, test } from './support/test';
 
@@ -708,6 +708,7 @@ test('demo#6 both channels drop while a waiting screen shows: the Next step line
 });
 
 const READING_WALLET = 'Reading the wallet…';
+const MAX_UNREAD = 'The console did not read this balance yet. The first read enables Max.';
 
 /** Moves the pointer onto the hint holder of a value and checks the hint text. */
 const expectWalletHint = async (page: Page, value: Locator): Promise<void> => {
@@ -801,7 +802,12 @@ test('demo#12 first load: a wallet that the console message does not hold shows 
 
   await expect(page.getByTestId('turn-player')).toHaveText('Alice');
   await expect(playerRow(page, 'Alice').getByTestId('wallet-balance-Alice')).toContainText('—');
-  await expectHint(page, playerRow(page, 'Alice').getByTestId('wallet-balance-Alice'), READING_WALLET);
+  // The readout is not a control, so its dash has the hint on a hover only.
+  await expectWalletHint(page, playerRow(page, 'Alice').getByTestId('wallet-balance-Alice'));
+  const popover = await openMoveDgs(page, 'Alice', 'Deposit');
+  await expect(popover).toContainText('In wallet: —');
+  await expectHint(page, popover.getByRole('button', { name: 'Max' }), MAX_UNREAD);
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId('readout-wallet')).toHaveText('—');
   await expectWalletHint(page, page.getByTestId('readout-wallet'));
 });

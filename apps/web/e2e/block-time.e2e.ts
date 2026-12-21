@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { formatDgs, UNIT } from '../src/game/format';
 import { START_TIME, messageLog } from './support/console';
 import { tableState } from './support/flow';
+import { openMoveDgs } from './support/reaction';
 import { cardButton } from './support/scenarios';
 import { openTestTable, playerRow, seatTwo, tableOfPage } from './support/table';
 import { expect, test } from './support/test';
@@ -41,13 +42,12 @@ const textOf = async (page: Page, testId: string): Promise<string | null> => {
   return (await found.count()) === 0 ? null : found.first().textContent();
 };
 
-/** Deposits 50 DGS for `name` through the wallet balance popover and runs blocks until the result. */
+/** Deposits 50 DGS for `name` through the Move DGS popover and runs blocks until the result. */
 const depositInBlocks = async (page: Page, name: string): Promise<void> => {
-  await page.getByTestId(`wallet-balance-${name}`).click();
-  const popover = page.getByRole('dialog');
+  const popover = await openMoveDgs(page, name, 'Deposit');
   await popover.getByRole('textbox').fill('50');
-  await popover.getByRole('button', { name: 'Deposit', exact: true }).click();
-  await blocksUntil(page, async () => (await textOf(page, `row-result-${name}`)) === 'ok');
+  await popover.getByTestId('move-dgs-submit').click();
+  await blocksUntil(page, async () => ((await textOf(page, `row-result-${name}`)) ?? '').startsWith('ok'));
   await page.keyboard.press('Escape');
   await expect(popover).toHaveCount(0);
 };
@@ -189,32 +189,33 @@ test('demo#2 pending until the finality block', async ({ page }) => {
   expect(pressed.some((state) => state.block === finality && state.entries === before + 1 && passResult(state) === 'ok')).toBe(true);
 });
 
-test('demo#2 a Deposit confirms at the finality block', async ({ page }) => {
+test('demo#2 Move DGS confirms at the finality block', async ({ page }) => {
   const table = await openTestTable(page, { blockMs: BLOCK_MS });
   await seatInBlocks(page, table);
   const balance = BigInt((await tableState(page, table)).balances['Bob'] ?? '0');
   const start = (await messageLog(page)).length;
-  await page.getByTestId('wallet-balance-Bob').click();
-  const popover = page.getByRole('dialog');
+  const popover = await openMoveDgs(page, 'Bob', 'Deposit');
   await popover.getByRole('textbox').fill('10');
+  const submit = popover.getByTestId('move-dgs-submit');
+  await expect(submit).toHaveText('Deposit 10 DGS');
   const states = await recordPage(page, ['popover-result', 'table-balance-Bob'], {
-    submit: { area: '[role="dialog"]', label: 'Deposit' },
+    submit: { area: '[role="dialog"]', label: 'Confirming…' },
   });
 
-  await popover.getByRole('button', { name: 'Deposit', exact: true }).click();
+  await submit.click();
   const transfer = await blocksUntilLogged(page, 'AskToTransfer', start);
   await nextBlock(page);
 
   const finality = transfer.lastBlock + 1;
   const after = formatDgs(balance + 10n * UNIT);
-  await expect(popover.getByTestId('popover-result')).toHaveText('ok');
-  await expect(page.getByTestId('table-balance-Bob')).toContainText(after);
+  await expect(popover.getByTestId('popover-result')).toHaveText(`ok · Table ${formatDgs(balance)} → ${after} DGS`);
+  await expect(page.getByTestId('table-balance-Bob')).toHaveText(after);
   const pressed = states().filter((state) => state.block >= transfer.block - 1 && state.texts['popover-result'] !== '');
   const pending = pressed.filter((state) => state.texts['popover-result'] === 'sending');
   expect(pending.length).toBeGreaterThan(0);
   expect(pending.every((state) => state.spinners['submit'] === true && state.block <= finality)).toBe(true);
   expect(pressed.filter((state) => state.block < finality).at(-1)?.texts['popover-result']).toBe('sending');
-  expect(pressed.filter((state) => state.texts['popover-result'] === 'ok').every((state) => state.block >= finality)).toBe(true);
+  expect(pressed.filter((state) => state.texts['popover-result']?.startsWith('ok') === true).every((state) => state.block >= finality)).toBe(true);
 });
 
 test('demo#2 the Timeout waits for its finality block', async ({ page }) => {

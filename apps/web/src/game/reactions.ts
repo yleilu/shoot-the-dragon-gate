@@ -23,7 +23,12 @@ export interface TableActionInput {
   readonly amount?: bigint;
   /** The bet amount of a Shoot. */
   readonly bet?: bigint;
+  /** The player balance at the press of a Deposit or a Withdraw: the "before" of the ok text. */
+  readonly before?: bigint;
 }
+
+/** The ok text of a Deposit or a Withdraw: the player balance at the press and after the result (demo.md *Move DGS popover*, part 7). */
+export const moveOkText = (before: bigint, after: bigint): string => `ok · Table ${formatDgs(before)} → ${formatDgs(after)} DGS`;
 
 const SENDING: Reaction = { kind: 'sending' };
 
@@ -132,10 +137,15 @@ export const tableActionReaction = (
   snapshot: ChainSnapshot,
   tableAddress: string,
 ): Reaction => {
-  if (result.ok) {
-    return { kind: 'ok' };
-  }
   const table = snapshot.tables.find(({ address }) => address === tableAddress);
+  if (result.ok) {
+    const wallet = snapshot.players.find(({ name }) => name === input.player);
+    if (input.before === undefined || table === undefined || wallet === undefined) {
+      return { kind: 'ok' };
+    }
+
+    return { kind: 'ok', text: moveOkText(input.before, table.balances.get(wallet.address) ?? 0n) };
+  }
   const code = codeOf(result);
   const slots = table === undefined || !isReady(table) ? { player: input.player, action: input.action } : tableSlots(input, snapshot, table, code);
 

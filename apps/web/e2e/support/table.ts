@@ -1,6 +1,8 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { openConsole, setNextCards } from './console';
 import type { OpenConsoleOptions } from './console';
+import { openMoveDgs } from './reaction';
+import type { BalanceAction } from './reaction';
 
 const TABLE_HASH = /^#\/table\/(.+)$/;
 
@@ -55,23 +57,20 @@ export const rowAction = async (page: Page, name: string, action: RowAction): Pr
   await expect(page.getByTestId(`row-result-${name}`)).not.toHaveText(/^(sending)?$/);
 };
 
-const sendFromPopover = async (page: Page, trigger: string, name: string, label: string, amount: string): Promise<void> => {
-  await page.getByTestId(`${trigger}-${name}`).click();
-  const popover = page.getByRole('dialog');
+const sendFromPopover = async (page: Page, name: string, direction: BalanceAction, amount: string): Promise<void> => {
+  const popover = await openMoveDgs(page, name, direction);
   await popover.getByRole('textbox').fill(amount);
-  await popover.getByRole('button', { name: label, exact: true }).click();
-  await expect(page.getByTestId(`row-result-${name}`)).toHaveText('ok');
+  await popover.getByTestId('move-dgs-submit').click();
+  await expect(page.getByTestId(`row-result-${name}`)).toHaveText(/^ok/);
   await page.keyboard.press('Escape');
   await expect(popover).toHaveCount(0);
 };
 
-/** Deposits `amount` DGS from the wallet of `name` to the table, through the wallet balance popover. */
-export const deposit = (page: Page, name: string, amount: string): Promise<void> =>
-  sendFromPopover(page, 'wallet-balance', name, 'Deposit', amount);
+/** Deposits `amount` DGS from the wallet of `name` to the table, through the Move DGS popover. */
+export const deposit = (page: Page, name: string, amount: string): Promise<void> => sendFromPopover(page, name, 'Deposit', amount);
 
-/** Withdraws `amount` DGS of `name` from the table, through the table balance popover. */
-export const withdraw = (page: Page, name: string, amount: string): Promise<void> =>
-  sendFromPopover(page, 'table-balance', name, 'Withdraw', amount);
+/** Withdraws `amount` DGS of `name` from the table, through the Move DGS popover. */
+export const withdraw = (page: Page, name: string, amount: string): Promise<void> => sendFromPopover(page, name, 'Withdraw', amount);
 
 /**
  * Each of the two players deposits `deposits` DGS, the queue is set, then `first` joins, then

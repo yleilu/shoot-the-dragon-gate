@@ -7,7 +7,7 @@ import { expectHint } from './support/reaction';
 const NOT_READY_HINT = 'The table is not ready yet.';
 const PLAYERS = ['Alice', 'Bob', 'Carol', 'Dave', 'Erin'] as const;
 const ROW_ACTIONS = ['Join', 'Leave', 'Shoot', 'Pass'] as const;
-const POPOVER_TRIGGERS = ['wallet-balance', 'table-balance'] as const;
+const MOVE_BUTTONS = ['move-deposit', 'move-withdraw'] as const;
 
 test('versioning#3 a table with version 0.0.0 shows "not ready" in the lobby list and on its page, and each player action is disabled with its hint', async ({
   page,
@@ -29,7 +29,7 @@ test('versioning#3 a table with version 0.0.0 shows "not ready" in the lobby lis
     }),
   );
   await Promise.all(
-    POPOVER_TRIGGERS.map(async (trigger) => {
+    MOVE_BUTTONS.map(async (trigger) => {
       await expect(page.getByTestId(`${trigger}-Alice`)).toBeDisabled();
     }),
   );
@@ -37,7 +37,7 @@ test('versioning#3 a table with version 0.0.0 shows "not ready" in the lobby lis
     await previous;
     await expectHint(page, alice.getByRole('button', { name: action, exact: true }), NOT_READY_HINT);
   }, Promise.resolve());
-  await POPOVER_TRIGGERS.reduce<Promise<void>>(async (previous, trigger) => {
+  await MOVE_BUTTONS.reduce<Promise<void>>(async (previous, trigger) => {
     await previous;
     await expectHint(page, page.getByTestId(`${trigger}-Alice`), NOT_READY_HINT);
   }, Promise.resolve());
@@ -59,5 +59,6 @@ test('versioning#3 a table that is ready shows no "not ready" and enables each r
   await expect(page.getByTestId('next-step')).toBeVisible();
   await expect(page.getByTestId('table-state')).toHaveCount(0);
   await expect(playerRow(page, 'Alice').getByRole('button', { name: 'Join', exact: true })).toBeEnabled();
-  await expect(page.getByTestId('wallet-balance-Alice')).toBeEnabled();
+  await expect(page.getByTestId('move-deposit-Alice')).toBeEnabled();
+  await expect(page.getByTestId('move-withdraw-Alice')).toBeEnabled();
 });

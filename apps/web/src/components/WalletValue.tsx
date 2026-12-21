@@ -14,22 +14,24 @@ interface WalletValueProps {
   /** True while the channel that gave the balance is offline. A balance that is not read yet has no old value, so it never mutes. */
   readonly stale: boolean;
   readonly className?: string;
+  /** The hint of the browser, for example the whole number of a shortened balance. */
+  readonly title?: string;
 }
 
 /**
  * The balance of a wallet. A balance that the console did not read yet shows a dash with the hint
  * "Reading the wallet…". The dash is no old value, so it shows in the normal color.
  */
-export const WalletValue = ({ testId, text, reading, stale, className }: WalletValueProps): React.JSX.Element =>
+export const WalletValue = ({ testId, text, reading, stale, className, title }: WalletValueProps): React.JSX.Element =>
   reading ? (
     <Hint text={READING_WALLET_HINT}>
-      <span data-testid={testId} className={className}>
+      <span data-testid={testId} title={title} className={className}>
         {text}
       </span>
     </Hint>
   ) : (
     <StaleValue stale={stale}>
-      <span data-testid={testId} className={className}>
+      <span data-testid={testId} title={title} className={className}>
         {text}
       </span>
     </StaleValue>

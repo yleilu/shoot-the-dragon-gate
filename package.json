@@ -18,7 +18,7 @@
     "mutation-report": "bun run packages/ci-checks/src/mutation.ts",
     "web:test": "bun test apps/web packages/contracts-ts",
     "checks:test": "bun test packages/ci-checks",
-    "typecheck": "tsc --noEmit -p packages/ci-checks && tsc --noEmit -p packages/contracts-ts && tsc --noEmit -p apps/web && tsc --noEmit -p packages/backend-api && tsc --noEmit -p apps/backend",
+    "typecheck": "tsc --noEmit -p packages/ci-checks && tsc --noEmit -p packages/contracts-ts && tsc --noEmit -p apps/web && tsc --noEmit -p packages/backend-api && tsc --noEmit -p apps/backend && tsc --noEmit -p packages/sandbox-toncenter",
     "backend:test": "bun run --cwd apps/backend test"
   },
   "devDependencies": {

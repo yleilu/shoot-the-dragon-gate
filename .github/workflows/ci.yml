@@ -119,6 +119,11 @@ jobs:
       # One browser test is marked test.fail(): it passes when the network fixture blocks the external URL.
       - run: bun run --cwd apps/web e2e
         working-directory: .
+      - run: bun test packages/sandbox-toncenter
+        working-directory: .
+      # The console in testnet mode, the backend in workerd (cf dev) and the contracts on one sandbox chain.
+      - run: bun run --cwd apps/web e2e:fullstack
+        working-directory: .
 
   backend:
     runs-on: ubuntu-latest

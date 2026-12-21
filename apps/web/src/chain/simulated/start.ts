@@ -1,29 +1,16 @@
 import { Cell, Dictionary } from '@ton/core';
-import type { Address, Message, Transaction } from '@ton/core';
+import type { Address, Message } from '@ton/core';
 import { Blockchain } from '@ton/sandbox';
 import type { SandboxContract, SendMessageResult, TreasuryContract } from '@ton/sandbox';
-import {
-  contractCode,
-  feePricesOf,
-  GameLobby,
-  gameLobby,
-  JettonMinter,
-  minTon,
-  TestGameTable,
-  testGameTable,
-} from '@stdg/contracts-ts';
-import type { FeePrices } from '@stdg/contracts-ts';
+import { contractCode, feePricesOf, minTon, TestGameTable, testGameTable } from '@stdg/contracts-ts';
+import type { FeePrices, GameLobby, JettonMinter } from '@stdg/contracts-ts';
 import { UNIT } from '../../game/format';
 import { CLIENT_VERSION } from '../../version';
 import { PLAYER_NAMES } from '../players';
-import { mintDgs } from './jetton';
+import { deployGame, DEPLOY_TON, expectSuccess, MAINTAINER_TON, OPERATOR_TON, parseVersion, PLAYER_TON } from './deploy';
 
-// Start funding (demo.md *Chain connection*).
-const OPERATOR_TON = 1_000_000n * UNIT;
-const MAINTAINER_TON = UNIT;
-const PLAYER_TON = 10n * UNIT;
-const PLAYER_DGS = 200n * UNIT;
-const DEPLOY_TON = UNIT;
+export { firstFailedTransaction } from './deploy';
+export type { FailedTransaction } from './deploy';
 
 // The origin and the config of the test table (demo.md *Chain connection*). The table index is the
 // largest uint64.
@@ -62,52 +49,11 @@ export interface StartOptions {
   readonly initTestTable?: boolean;
 }
 
-export interface FailedTransaction {
-  readonly exitCode: number;
-}
-
 /** True when `message` is an internal message to `address`. */
 export const isTo = (message: Message, address: Address): boolean => {
   const { info } = message;
 
   return info.type === 'internal' && info.dest.equals(address);
-};
-
-const failureOf = (transaction: Transaction): FailedTransaction | null => {
-  const { description } = transaction;
-  if (description.type !== 'generic') {
-    return null;
-  }
-  const { computePhase, actionPhase, aborted } = description;
-  if (computePhase.type === 'vm' && !computePhase.success) {
-    return { exitCode: computePhase.exitCode };
-  }
-  if (actionPhase !== undefined && actionPhase !== null && !actionPhase.success) {
-    return { exitCode: actionPhase.resultCode };
-  }
-
-  return aborted ? { exitCode: -1 } : null;
-};
-
-/**
- * The exit code of the first failed transaction of a message chain, or `null` when each succeeded.
- *
- * @param result - The result of the send.
- */
-export const firstFailedTransaction = (result: SendMessageResult): FailedTransaction | null =>
-  result.transactions.reduce<FailedTransaction | null>((found, transaction) => found ?? failureOf(transaction), null);
-
-const expectSuccess = (step: string, result: SendMessageResult): void => {
-  const failure = firstFailedTransaction(result);
-  if (failure !== null) {
-    throw new Error(`The start step "${step}" failed with exit code ${failure.exitCode}`);
-  }
-};
-
-const parseVersion = (version: string): { readonly major: bigint; readonly minor: bigint; readonly patch: bigint } => {
-  const [major = '0', minor = '0', patch = '0'] = version.split('.');
-
-  return { major: BigInt(major), minor: BigInt(minor), patch: BigInt(patch) };
 };
 
 // The deploy data of the test table: the origin, the initial state of contracts/table.md, Storage
@@ -174,33 +120,12 @@ export const startSimulated = async (options: StartOptions): Promise<SimulatedWo
     })),
   );
 
-  const minter = blockchain.openContract(
-    JettonMinter.fromStorage(
-      { totalSupply: 0n, adminAddress: operator.address, nextAdminAddress: null, metadata: Cell.EMPTY },
-      { overrideContractCode: contractCode('JettonMinter') },
-    ),
-  );
-  expectSuccess('deploy JettonMinter', await minter.sendTopUpGrams(operator.getSender(), DEPLOY_TON, {}));
-  await players.reduce(async (previous, { name, wallet }) => {
-    await previous;
-    expectSuccess(`mint DGS to ${name}`, await mintDgs({ operator, minter }, wallet.address, PLAYER_DGS));
-  }, Promise.resolve());
-
-  const version = parseVersion(CLIENT_VERSION);
-  const lobby = blockchain.openContract(
-    GameLobby.fromStorage(
-      {
-        version: gameLobby.Version.create(version),
-        jettonMaster: minter.address,
-        maintainer: maintainer.address,
-        nextTableIndex: 0n,
-        pendingOpens: Dictionary.empty(),
-        openOrder: Dictionary.empty(),
-      },
-      { overrideContractCode: contractCode('GameLobby') },
-    ),
-  );
-  expectSuccess('deploy GameLobby', await lobby.sendDeploy(operator.getSender(), DEPLOY_TON));
+  const { minter, lobby } = await deployGame({
+    blockchain,
+    operator,
+    maintainer: maintainer.address,
+    players: players.map(({ name, wallet }) => ({ name, address: wallet.address })),
+  });
 
   const feePrices = (): FeePrices => feePricesOf(blockchain.config);
   // The deploy wallet is the lobby of the origin of the test table. It sends the InitTable and gets the TableReady.

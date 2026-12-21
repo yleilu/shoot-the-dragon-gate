@@ -1,0 +1,25 @@
+{
+  "wallets": [
+    {
+      "address": "0QCBE6QylfCUtoXbv15bHcLf46pH6ODhAuQNySOgkaBnzdrY",
+      "secretKey": "10488fe16ddf290c6770c559f6e0aa73e348f1fa8f4eccc5a5aad188e63846adf17992c63d5095f7eb1bf02f6f1a3ee4ed05c6a412a6c847a1025e3f738c82d7"
+    },
+    {
+      "address": "0QDGQLGjH4GQxuJG07eqU7fYzqKSs3qX5lASytNmovA5_wIz",
+      "secretKey": "c09528bb484151e870732e4e9c8c33351eb859872289f6e82fec6bd0a523ebf7d9b5d5af2d6eb633abba4ee251e50512740a9757504407e01d59e3a1e3f3652c"
+    },
+    {
+      "address": "0QC6xHWkxGn6n8puXwAi661Q8bWNQovby7BznqOqSpA0yP8R",
+      "secretKey": "338b5512faa691ba8bd7d5d83b0bd419cf8efacb41c569b3bd4871037fea5073739ab7896311459d7354cc2a606843cac60bf2236c9515aedbb07126137fcf49"
+    },
+    {
+      "address": "0QDYDTe9_RWPJXoas6GOqruZQcb4xTs-g8NDD4Fe1iqUKgsc",
+      "secretKey": "23fcbd2d36050029609b995e865c0e3527279b74bcfdc3209e8f589c4d7497445c0e6966da40e59b7b64327ad4213854fa3aebbf7f53718e6546417170fbd11c"
+    },
+    {
+      "address": "0QD6V0zERJbZIYUelFoVyoyoqVAhZP2pBRAbwi9XoROAYmqo",
+      "secretKey": "b88ce1145b3fece9cfa746c3123877a4ec669880462d500d7634b6c8bc18ec165410aab5e55479d666d79128dab860429acd453f5d2ccf025d151c827d6c1b2f"
+    }
+  ],
+  "maintainerSecretKey": "d7fa2602d11fd90fd8b7abde5a456d680d268c227fb269e5748195dac0c1934454392b1720d062078ef8639acb098d889740064c03960e65f0587aa5f8bf6e8e"
+}

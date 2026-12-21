@@ -291,8 +291,9 @@ test('demo#10 a Timeout between two card actions: the row of Alice keeps "Shoot 
   await page.getByTestId('on-turn-card').getByRole('button', { name: 'Shoot', exact: true }).click();
   await expect.poll(() => backend.hashes.length).toBe(1);
   const aliceRow = playerRow(page, 'Alice');
-  await expect(aliceRow.getByTestId('row-card-Alice')).toContainText('Shoot (card)');
-  await expect(aliceRow.getByTestId('row-card-result-Alice')).toHaveText('sending');
+  // The card still shows the turn screen of Alice, so it shows the reaction and the row does not.
+  await expect(page.getByTestId('card-result')).toHaveText('sending');
+  await expect(aliceRow.getByTestId('row-card-Alice')).toHaveCount(0);
 
   // A Timeout of the maintainer moves the turn to Bob before the result of the Shoot.
   backend.sendState(
@@ -305,10 +306,13 @@ test('demo#10 a Timeout between two card actions: the row of Alice keeps "Shoot 
   await clickScreensUntil(page, page.getByTestId('turn-player'));
   await expect(page.getByTestId('turn-player')).toHaveText('Bob');
   await expect(page.getByTestId('card-result')).toHaveText('');
+  await expect(aliceRow.getByTestId('row-card-result-Alice')).toHaveText('sending');
   await page.getByTestId('on-turn-card').getByRole('button', { name: 'Pass', exact: true }).click();
   await expect.poll(() => backend.hashes.length).toBe(2);
 
-  await expect(playerRow(page, 'Bob').getByTestId('row-card-Bob')).toContainText('Pass (card)');
+  // The card shows the turn screen of Bob with his reaction, so his row shows none.
+  await expect(page.getByTestId('card-result')).toHaveText('sending');
+  await expect(playerRow(page, 'Bob').getByTestId('row-card-Bob')).toHaveCount(0);
   await expect(aliceRow.getByTestId('row-card-Alice')).toContainText('Shoot (card)');
   await expect(aliceRow.getByTestId('row-card-result-Alice')).toHaveText('sending');
 
@@ -321,5 +325,5 @@ test('demo#10 a Timeout between two card actions: the row of Alice keeps "Shoot 
   );
 
   await expect(aliceRow.getByTestId('row-card-result-Alice')).toHaveText(/^1302 /);
-  await expect(playerRow(page, 'Bob').getByTestId('row-card-Bob')).toContainText('Pass (card)');
+  await expect(page.getByTestId('card-result')).toHaveText('sending');
 });

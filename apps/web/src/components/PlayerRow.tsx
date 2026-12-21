@@ -31,6 +31,8 @@ interface PlayerRowProps {
   readonly onRefuse: (reaction: RowReaction) => void;
   /** The turn countdown of the table, or `null` when no turn waits. Only the row on turn shows it. */
   readonly countdown: Countdown | null;
+  /** The key of the turn screen that the on-turn card shows, or `null` when it shows a waiting screen or none. */
+  readonly shownCardKey: string | null;
 }
 
 // demo.md *Reaction layout*: the result area has the same place and the same width in each row, so
@@ -72,11 +74,11 @@ const SkipMark = ({ needed }: { readonly needed: bigint }): React.JSX.Element =>
  * The row of one player on a table page: the two balance popovers and the actions Join, Leave,
  * Shoot and Pass. Each action goes to the table, and the table checks it (principle 1).
  */
-export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, countdown }: PlayerRowProps): React.JSX.Element => {
+export const PlayerRow = ({ player, table, seat, reaction, onAction, onRefuse, countdown, shownCardKey }: PlayerRowProps): React.JSX.Element => {
   const chain = useAtomValue(chainAtom);
   const pending = useAtomValue(pendingAtom);
   // The result area also shows the reaction of an action of the on-turn card of this player (demo.md *Reactions*).
-  const cardReactions = cardReactionsOf(useAtomValue(actionReactionsAtom), table.address, player.name);
+  const cardReactions = cardReactionsOf(useAtomValue(actionReactionsAtom), table.address, player.name, shownCardKey);
   const { bet, choice } = useAtomValue(turnInputAtom(table.address));
   const { name, address, dgs } = player;
   const { turn } = table;

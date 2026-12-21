@@ -135,24 +135,26 @@ export const cardKey = (table: string, roundId: bigint, player: string): string 
 /**
  * The card reactions of `player` at `table` for the result area of the row of that player: the one
  * of the last card action of the player at the table, in any round. The reaction stays until the
- * next Pass or Shoot of the card from the same player at the same table (demo.md *Reactions*).
+ * next Pass or Shoot of the card from the same player at the same table (demo.md *Reactions*). The
+ * row shows nothing while the card shows that reaction on its turn screen.
  *
  * @param reactions - The reactions of `actionReactionsAtom`.
  * @param table - The raw address of the table.
  * @param player - The player of the actions.
+ * @param shownKey - The key of the turn screen that the card shows, or `null` when it shows no turn screen.
  */
 export const cardReactionsOf = (
   reactions: ReadonlyMap<string, PressedReaction>,
   table: string,
   player: string,
+  shownKey: string | null,
 ): readonly PressedReaction[] => {
   const prefix = pendingKey('card', table, '');
   const latest = [...reactions]
     .filter(([key, pressed]) => key.startsWith(prefix) && pressed.input.player === player)
-    .map(([, pressed]) => pressed)
-    .reduce<PressedReaction | null>((last, pressed) => (last === null || pressed.press > last.press ? pressed : last), null);
+    .reduce<readonly [string, PressedReaction] | null>((last, entry) => (last === null || entry[1].press > last[1].press ? entry : last), null);
 
-  return latest === null ? [] : [latest];
+  return latest === null || latest[0] === shownKey ? [] : [latest[1]];
 };
 
 /** Records a press of the control group `key` with its first reaction. Gives the number of the press. */

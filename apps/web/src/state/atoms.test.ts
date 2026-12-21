@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { UNIT } from '../game/format';
 import { expectOk, seatTwo, START_MS, startTestChain, tickAt } from '../chain/simulated/support';
-import { cardKey, cardReactionsOf, chainAtom, createAppStore, pressAtom, snapshotAtom, turnInputAtom, actionReactionsAtom } from './atoms';
 import { sendingReaction } from '../game/reactions';
+import { actionReactionsAtom, cardKey, cardReactionsOf, chainAtom, createAppStore, pressAtom, snapshotAtom, turnInputAtom } from './atoms';
 
 describe('app atoms', () => {
   test('demo#6 snapshotAtom follows the snapshots of the chain connection', async () => {
@@ -73,9 +73,9 @@ describe('card reactions', () => {
 
     const reactions = store.get(actionReactionsAtom);
 
-    expect(cardReactionsOf(reactions, TABLE, 'Alice').map(({ input }) => input.action)).toEqual(['Shoot']);
-    expect(cardReactionsOf(reactions, TABLE, 'Bob').map(({ input }) => input.action)).toEqual(['Pass']);
-    expect(cardReactionsOf(reactions, '0:other', 'Alice')).toEqual([]);
+    expect(cardReactionsOf(reactions, TABLE, 'Alice', null).map(({ input }) => input.action)).toEqual(['Shoot']);
+    expect(cardReactionsOf(reactions, TABLE, 'Bob', null).map(({ input }) => input.action)).toEqual(['Pass']);
+    expect(cardReactionsOf(reactions, '0:other', 'Alice', null)).toEqual([]);
     testChain.chain.stop();
   });
 
@@ -85,9 +85,23 @@ describe('card reactions', () => {
     store.set(pressAtom, cardKey(TABLE, 5n, 'Alice'), { player: 'Alice', action: 'Shoot', bet: UNIT }, sendingReaction());
     store.set(pressAtom, cardKey(TABLE, 7n, 'Alice'), { player: 'Alice', action: 'Pass' }, sendingReaction());
 
-    const shown = cardReactionsOf(store.get(actionReactionsAtom), TABLE, 'Alice');
+    const shown = cardReactionsOf(store.get(actionReactionsAtom), TABLE, 'Alice', null);
 
     expect(shown.map(({ input }) => input.action)).toEqual(['Pass']);
+    testChain.chain.stop();
+  });
+
+  test('demo#10 the row shows no card reaction while the card shows its screen, and never an older entry', async () => {
+    const testChain = await startTestChain();
+    const store = createAppStore(testChain.chain);
+    store.set(pressAtom, cardKey(TABLE, 5n, 'Alice'), { player: 'Alice', action: 'Shoot', bet: UNIT }, sendingReaction());
+    store.set(pressAtom, cardKey(TABLE, 7n, 'Alice'), { player: 'Alice', action: 'Pass' }, sendingReaction());
+    const reactions = store.get(actionReactionsAtom);
+
+    expect(cardReactionsOf(reactions, TABLE, 'Alice', cardKey(TABLE, 7n, 'Alice'))).toEqual([]);
+    expect(cardReactionsOf(reactions, TABLE, 'Alice', cardKey(TABLE, 8n, 'Alice')).map(({ input }) => input.action)).toEqual(['Pass']);
+    // The older entry of round 5 never shows, also when the card shows the latest screen.
+    expect(cardReactionsOf(reactions, TABLE, 'Alice', cardKey(TABLE, 5n, 'Alice')).map(({ input }) => input.action)).toEqual(['Pass']);
     testChain.chain.stop();
   });
 });

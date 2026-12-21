@@ -13,7 +13,7 @@ import { turnCountdown } from '@/game/countdown';
 import { ERROR_TEXTS, FALLBACK_TEXT, fillSlots, refusedReaction } from '@/game/error-texts';
 import { sendingReaction, tableActionReaction } from '@/game/reactions';
 import type { TableActionInput } from '@/game/reactions';
-import { ackAtom, actionReactionsAtom, chainAtom, pendingKey, pressAtom, pressResultAtom, snapshotAtom, trackPendingAtom } from '@/state/atoms';
+import { ackAtom, actionReactionsAtom, cardKey, chainAtom, pendingKey, pressAtom, pressResultAtom, snapshotAtom, trackPendingAtom } from '@/state/atoms';
 import { CLIENT_VERSION, majorMinor } from '@/version';
 
 interface SeatedPlayer {
@@ -96,6 +96,8 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
     );
   };
   const ready = isReady(table) ? table : null;
+  // The card shows a turn screen only when no waiting screen shows. Then the row shows no reaction of that screen.
+  const shownCardKey = notice === null && ready !== null && ready.turn !== null ? cardKey(address, ready.roundId, ready.turn.player) : null;
   const stateArea =
     ready === null ? (
       <p data-testid="table-state" className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
@@ -138,6 +140,7 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
       onAction={onAction}
       onRefuse={record}
       countdown={countdown}
+      shownCardKey={shownCardKey}
     />
   );
 

@@ -321,6 +321,7 @@ test('demo#8 card reaction after a page change: the card of the same screen show
 
   await expect(page.getByTestId('turn-player')).toHaveText('Bob');
   await expectReaction(page, 'card-result', refusal);
+  await expect(playerRow(page, 'Bob').getByTestId('row-card-Bob')).toHaveCount(0);
 
   // The turn moves to Alice. Her screen has another key, so her card shows no reaction of Bob.
   await sendPreset(page, 'Inside');

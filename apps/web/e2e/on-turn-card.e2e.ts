@@ -18,12 +18,12 @@ test('demo#1 the deadline lock disables the bet controls 2 s before the deadline
 
   await tick(page, 27);
 
-  await expect(page.getByTestId('readout-deadline')).toHaveText('3 s');
+  await expect(page.getByTestId('readout-deadline')).toHaveText('3 s left');
   await Promise.all(betControls.map((control) => expect(control).toBeEnabled()));
 
   await tick(page, 1);
 
-  await expect(page.getByTestId('readout-deadline')).toHaveText('2 s');
+  await expect(page.getByTestId('readout-deadline')).toHaveText('2 s left');
   await Promise.all(betControls.map((control) => expect(control).toBeDisabled()));
   await expect(cardButton(page, 'Pass')).toBeEnabled();
   await expect(cardButton(page, 'Shoot')).toBeEnabled();
@@ -66,7 +66,7 @@ test('round#3 the tiles of equal gates show the outcomes of High', async ({ page
   await expect(page.getByTestId('tile-above')).toContainText('23/42 · 55%');
 });
 
-test('demo#8 the card reaction stays until the next action of the card, also when the turn moves', async ({ page }) => {
+test('demo#8 the card reaction stays until the next action of the card, and when the turn moves the reaction shows in the row of its player, not on the card of the next player', async ({ page }) => {
   await openTestTable(page);
   await seatTwo(page, { first: 'Bob', second: 'Alice', queue: [2, 8, 1, 9] });
   await raiseBetTo(page, '5.00');
@@ -76,5 +76,6 @@ test('demo#8 the card reaction stays until the next action of the card, also whe
   await cardButton(page, 'Pass').click();
 
   await expect(page.getByTestId('turn-player')).toHaveText('Alice');
-  await expect(page.getByTestId('card-result')).toHaveText('ok');
+  await expect(page.getByTestId('card-result')).toHaveText('');
+  await expect(page.getByTestId('row-result-Bob')).toHaveText('ok');
 });

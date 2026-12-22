@@ -37,32 +37,58 @@ export const stateOf = async (page: Page, table: string): Promise<Pick<HandleTab
 export const logLength = async (page: Page): Promise<number> => (await messageLog(page)).length;
 
 /**
- * Points at the holder of a disabled control and checks its hint (demo.md *Disabled controls*).
- * The control is disabled and gets no pointer events, so the pointer goes to the holder.
+ * Checks the hint of a disabled control in both ways (demo.md *Disabled controls*). The control is
+ * marked with `aria-disabled`, not with the attribute `disabled`. The pointer on its holder shows
+ * the hint, because the control gets no pointer events. The keyboard focus on the control shows the
+ * hint too, and the key Enter sends no message.
  */
 export const expectHint = async (page: Page, control: Locator, text: string): Promise<void> => {
-  await expect(control).toBeDisabled();
+  await expect(control).toHaveAttribute('aria-disabled', 'true');
+  await expect(control).not.toHaveAttribute('disabled');
+  // A press of the pointer on the control, before this check, left the focus on it.
+  await control.blur();
   await control.locator('xpath=ancestor::*[@data-hint][1]').hover();
   await expect(page.getByRole('tooltip')).toHaveText(text);
   await page.mouse.move(0, 0);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+  await control.focus();
+  await expect(control).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveText(text);
+  await control.press('Enter');
+  await control.press('Space');
+  await expect(control).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByRole('tooltip')).toHaveText(text);
+  await control.blur();
   await expect(page.getByRole('tooltip')).toHaveCount(0);
 };
 
 export type BalanceAction = 'Deposit' | 'Withdraw';
 
-const POPOVER_TRIGGERS: Readonly<Record<BalanceAction, string>> = { Deposit: 'wallet-balance', Withdraw: 'table-balance' };
-
 /**
- * Opens the balance popover of `name` for `action`, types `text` and presses the action. Waits for
- * the reaction in the popover and leaves the popover open. Gives the popover.
+ * Opens the Move DGS popover of `name` in `direction`: the row button when no dialog is open, else
+ * the radio of the direction toggle. Gives the dialog.
  */
-export const submitAmount = async (page: Page, name: string, action: BalanceAction, text: string): Promise<Locator> => {
+export const openMoveDgs = async (page: Page, name: string, direction: BalanceAction): Promise<Locator> => {
   const popover = page.getByRole('dialog');
   if ((await popover.count()) === 0) {
-    await page.getByTestId(`${POPOVER_TRIGGERS[action]}-${name}`).click();
+    await page.getByTestId(`move-${direction.toLowerCase()}-${name}`).click();
+    await expect(popover.getByRole('radio', { name: direction, exact: true })).toBeChecked();
+  } else {
+    await popover.getByRole('radio', { name: direction, exact: true }).click();
   }
+
+  return popover;
+};
+
+/**
+ * Opens the Move DGS popover of `name` for `action`, types `text` and presses the submit button.
+ * Waits for the reaction in the popover and leaves the popover open. Gives the popover.
+ */
+export const submitAmount = async (page: Page, name: string, action: BalanceAction, text: string): Promise<Locator> => {
+  const popover = await openMoveDgs(page, name, action);
   await popover.getByRole('textbox').fill(text);
-  await popover.getByRole('button', { name: action, exact: true }).click();
+  await popover.getByTestId('move-dgs-submit').click();
   await settledReaction(popover, 'popover-result');
 
   return popover;

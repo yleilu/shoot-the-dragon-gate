@@ -1,13 +1,14 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { formatClock } from '../src/game/format';
 import { chainTime, messageLog, tick } from './support/console';
 import { clickScreensUntil, sendPreset, sendRanks, tableState } from './support/flow';
 import type { RankNames } from './support/flow';
 import type { Preset } from './support/next-cards';
-import { expectHint, expectReaction, logLength, stateOf } from './support/reaction';
+import { expectHint, expectReaction, logLength, settledReaction, stateOf } from './support/reaction';
 import type { ExpectedReaction } from './support/reaction';
-import { cardButton, lowerBetTo, onTurnCard, quickStep, raiseBetTo } from './support/scenarios';
-import { deposit, openTestTable, rowAction } from './support/table';
+import { recordStates } from './support/pending';
+import { cardButton, lowerBetTo, onTurnCard, quickStep, raiseBetTo, takesFocus } from './support/scenarios';
+import { deposit, openTestTable, playerRow, rowAction } from './support/table';
 import type { OpenConsoleOptions } from './support/console';
 import { expect, test } from './support/test';
 
@@ -52,12 +53,58 @@ const expectCardRefusal = async (page: Page, button: 'Shoot' | 'Pass', expected:
   expect(await stateOf(page, table)).toEqual(before);
 };
 
-/** Two presses of a card button in one task of the page, so that the first send cannot end before the second press. */
-const pressTwice = (button: Locator): Promise<void> =>
-  button.evaluate((element: HTMLElement) => {
-    element.click();
-    element.click();
+/**
+ * A press of Shoot, then a press of Pass of the card while the Shoot is pending: the press of Pass
+ * comes when the card shows the disabled Shoot, before the Shoot can end.
+ */
+const pressShootThenPass = (page: Page): Promise<void> =>
+  onTurnCard(page).evaluate(async (card: HTMLElement) => {
+    const button = (label: string): HTMLButtonElement => {
+      const found = [...card.querySelectorAll('button')].find((element) => element.textContent?.trim() === label);
+      if (found === undefined) {
+        throw new Error(`The card has no button ${label}`);
+      }
+
+      return found;
+    };
+    button('Shoot').click();
+    await new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (button('Shoot').getAttribute('aria-disabled') === 'true') {
+          observer.disconnect();
+          resolve();
+        }
+      });
+      observer.observe(card, { subtree: true, childList: true, attributes: true });
+    });
+    button('Pass').click();
   });
+
+/**
+ * Records, after each change of the page, the spinner and the disabled state of the Pass and Shoot
+ * buttons of the card while the card shows the turn screen of `player`.
+ *
+ * @returns A function that gives the records so far.
+ */
+const watchScreenButtons = async (page: Page, player: string): Promise<() => Promise<readonly { spinner: boolean; disabled: boolean }[]>> => {
+  await page.evaluate((shownPlayer) => {
+    const records: { spinner: boolean; disabled: boolean }[] = [];
+    (window as unknown as { __screenButtons: typeof records }).__screenButtons = records;
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="turn-player"]')?.textContent !== shownPlayer) {
+        return;
+      }
+      const buttons = [...(document.querySelector('[data-testid="on-turn-card"]')?.querySelectorAll('button') ?? [])].filter((element) =>
+        ['Pass', 'Shoot'].includes(element.textContent?.trim() ?? ''),
+      );
+      for (const button of buttons) {
+        records.push({ spinner: button.querySelector('[data-slot="spinner"]') !== null, disabled: button.getAttribute('aria-disabled') === 'true' });
+      }
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  }, player);
+
+  return () => page.evaluate(() => (window as unknown as { __screenButtons: { spinner: boolean; disabled: boolean }[] }).__screenButtons);
+};
 
 test('demo#8 cases 8 to 10: a bet below one blind, a 25% step below one blind and a bet above the pot are refused', async ({
   page,
@@ -167,13 +214,22 @@ test('demo#8 cases 15 and 18: the deadline lock disables the bet controls with a
   await Promise.all([...betControls, ...sides].map((control) => expect(control).toBeEnabled()));
 
   await tick(page);
-  await expect(page.getByTestId('readout-deadline')).toHaveText(`${LOCK_SECONDS} s`);
+  await expect(page.getByTestId('readout-deadline')).toHaveText(`${LOCK_SECONDS} s left`);
   const bet = await page.getByTestId('bet-amount').textContent();
+  const choice = await Promise.all(sides.map((side) => side.getAttribute('aria-checked')));
   await [...betControls, ...sides, onTurnCard(page).getByRole('slider')].reduce(async (previous, control) => {
     await previous;
     await expectHint(page, control, DEADLINE_LOCK_HINT);
   }, Promise.resolve());
+  // The locked slider looks dim: its root and its thumb have aria-disabled and an opacity below 1.
+  for (const part of [onTurnCard(page).locator('[data-slot="slider"]'), onTurnCard(page).locator('[data-slot="slider-thumb"]')]) {
+    await expect(part).toHaveAttribute('aria-disabled', 'true');
+    expect(Number(await part.evaluate((element) => getComputedStyle(element).opacity))).toBeLessThan(1);
+  }
+  // The keys of the keyboard change neither the bet nor the choice of the locked controls.
+  await onTurnCard(page).getByRole('slider').press('ArrowRight');
   await expect(page.getByTestId('bet-amount')).toHaveText(bet ?? '');
+  expect(await Promise.all(sides.map((side) => side.getAttribute('aria-checked')))).toEqual(choice);
   await expect(cardButton(page, 'Shoot')).toBeEnabled();
   await expect(cardButton(page, 'Pass')).toBeEnabled();
 
@@ -189,14 +245,6 @@ test('demo#8 cases 15 and 18: the deadline lock disables the bet controls with a
   expect((await messageLog(page)).filter(({ op }) => op === 'Timeout')).toEqual([]);
 });
 
-/** True when the control takes the focus. A control in an inert part of the page does not. */
-const takesFocus = (control: Locator): Promise<boolean> =>
-  control.evaluate((element: HTMLElement) => {
-    element.focus();
-
-    return document.activeElement === element;
-  });
-
 test('demo#8 case 15: under the waiting overlay, Pass and Shoot of the expired turn take the focus, and the rest of the turn is inert', async ({ page }) => {
   await seatBobOnTurn(page, { bob: '50', alice: '50', cards: 'Inside', console: { maintainerTon: '0.05' } });
 
@@ -211,7 +259,7 @@ test('demo#8 case 15: under the waiting overlay, Pass and Shoot of the expired t
   expect(inert).toEqual([true, true, true]);
 });
 
-test('demo#8 case 15: the waiting overlay makes a covered adjacent-gates card inert', async ({ page }) => {
+test('demo#8 case 17 (no overlay): no Timeout overlay covers a waiting adjacent-gates card, and its button stays enabled', async ({ page }) => {
   // Bob gets adjacent gates, so the adjacent-gates card waits while the next turn expires. No Timeout comes.
   await openTestTable(page, { maintainerTon: '0.05' });
   await deposit(page, 'Bob', '50');
@@ -226,48 +274,94 @@ test('demo#8 case 15: the waiting overlay makes a covered adjacent-gates card in
   await tick(page, TURN_SECONDS + 1);
 
   // The next round has gates from random(), so the turn of Alice or, after adjacent gates, of Bob expires.
-  await expect(page.getByTestId('timeout-overlay')).toContainText(/^⚠ (Alice|Bob)'s turn is expired\./);
-  await expect(notice).toBeVisible();
-  expect(await takesFocus(notice)).toBe(false);
+  await expect(page.getByTestId('next-step')).toContainText(/^⚠ (Alice|Bob)'s turn is expired\./);
+  await expect(page.getByTestId('timeout-overlay')).toHaveCount(0);
+  await expect(notice).toBeEnabled();
+  expect(await takesFocus(notice)).toBe(true);
 });
 
-test('demo#8 case 16: a second press of Shoot on the same screen sends nothing and gives C6', async ({ page }) => {
+test('demo#8 case 16: a press of Pass while the Shoot of the same screen is pending sends nothing and gives C6', async ({ page }) => {
   const table = await seatBobOnTurn(page, { bob: '50', alice: '50', cards: 'Inside' });
   // The next round deals Inside again, so that the card shows a turn after the Shoot.
   await sendPreset(page, 'Inside');
   const shown = (await tableState(page, table)).roundId;
   const start = await logLength(page);
+  const states = await recordStates(page, { area: '[data-testid="on-turn-card"]', buttons: ['Shoot', 'Pass'], result: 'card-result' });
 
-  await pressTwice(cardButton(page, 'Shoot'));
+  await pressShootThenPass(page);
 
   await expect(page.getByTestId('turn-player')).toHaveText('Alice');
   const round = (await tableState(page, table)).roundId;
-  await expectReaction(page, 'card-result', {
+  // The card shows the next screen, so the reaction of the Pass of Bob shows in the result area of his row.
+  await expect(playerRow(page, 'Bob').getByTestId('row-card-Bob')).toContainText('Pass (card)');
+  await expectReaction(playerRow(page, 'Bob'), 'row-card-result-Bob', {
     code: 'C6 StaleScreen',
-    why: `This screen shows round ${shown}. The chain is at round ${round}.`,
+    why: `This screen shows round ${shown}. The chain is at round ${round}, or a Shoot or a Pass of round ${shown} waits for its result.`,
     fix: 'Read the current screen, then act again.',
   });
-  const shoots = (await messageLog(page)).slice(start).filter(({ op }) => op === 'Shoot');
-  expect(shoots.map(({ from, ok }) => ({ from, ok }))).toEqual([{ from: 'Bob', ok: true }]);
+  await expect(page.getByTestId('card-result')).toHaveText('');
+  const sent = (await messageLog(page)).slice(start).filter(({ op }) => op === 'Shoot' || op === 'Pass');
+  expect(sent.map(({ from, op, ok }) => ({ from, op, ok }))).toEqual([{ from: 'Bob', op: 'Shoot', ok: true }]);
+  // While the Shoot is pending, its button is disabled with a spinner, and Pass stays enabled. The
+  // Shoot ends with ok on the chain (the log above). The card keeps the reaction of its last press, the Pass.
+  const shootPending = { spinner: true, disabled: true };
+  const passEnabled = { spinner: false, disabled: false };
+  expect(states()).toContainEqual(expect.objectContaining({ result: 'sending', buttons: { Shoot: shootPending, Pass: passEnabled } }));
 });
 
-test('demo#8 case 16: a second press of Pass on the same screen sends nothing and gives C6', async ({ page }) => {
-  const table = await seatBobOnTurn(page, { bob: '50', alice: '50', cards: 'Inside' });
+test('demo#8 case 44: a Shoot whose turn moves to the next player before the result shows its result in the row of the first player, and none on the next card', async ({
+  page,
+}) => {
+  await seatBobOnTurn(page, { bob: '50', alice: '50', cards: 'Inside' });
+  // The next round deals Inside again, so that the card shows a turn after the Shoot.
   await sendPreset(page, 'Inside');
-  const shown = (await tableState(page, table)).roundId;
-  const start = await logLength(page);
+  // In simulated mode the Shoot of Bob is pending only a short time after the turn moves. The
+  // observer records each state of the buttons of the card while the card shows the screen of Alice.
+  const aliceScreen = await watchScreenButtons(page, 'Alice');
 
-  await pressTwice(cardButton(page, 'Pass'));
+  await cardButton(page, 'Shoot').click();
 
   await expect(page.getByTestId('turn-player')).toHaveText('Alice');
-  const round = (await tableState(page, table)).roundId;
-  await expectReaction(page, 'card-result', {
-    code: 'C6 StaleScreen',
-    why: `This screen shows round ${shown}. The chain is at round ${round}.`,
-    fix: 'Read the current screen, then act again.',
+  await expect(page.getByTestId('card-result')).toHaveText('');
+  await expect(cardButton(page, 'Pass')).toBeEnabled();
+  await expect(cardButton(page, 'Shoot')).toBeEnabled();
+  // The pending Shoot of Bob belongs to his screen: no state of the screen of Alice has a spinner or a disabled button.
+  const shown = await aliceScreen();
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown.filter(({ spinner, disabled }) => spinner || disabled)).toEqual([]);
+  await expect(playerRow(page, 'Bob').getByTestId('row-card-Bob')).toContainText('Shoot (card)');
+  await settledReaction(playerRow(page, 'Bob'), 'row-card-result-Bob');
+  await expect(playerRow(page, 'Alice').getByTestId('row-card-Alice')).toHaveCount(0);
+});
+
+test('demo#8 card reaction after a page change: the card of the same screen shows its reaction, and the reaction of another screen does not show', async ({ page }) => {
+  const table = await seatBobOnTurn(page, { bob: '50', alice: '50', cards: 'Inside' });
+  await expect(page.getByTestId('readout-pot')).toHaveText('1.00');
+  await lowerBetTo(page, '0.00');
+  const refusal = {
+    code: '1400 BetBelowBlind',
+    why: 'The bet is 0.00 DGS. The blind is 1.00 DGS.',
+    fix: 'Set a bet of 1.00 DGS or more, for example with Min.',
+  };
+  await expectCardRefusal(page, 'Shoot', refusal);
+
+  await page.evaluate(() => {
+    window.location.hash = '#/';
   });
-  const passes = (await messageLog(page)).slice(start).filter(({ op }) => op === 'Pass');
-  expect(passes.map(({ from, ok }) => ({ from, ok }))).toEqual([{ from: 'Bob', ok: true }]);
+  await expect(page.getByTestId('next-step')).toHaveCount(0);
+  await page.evaluate((address) => {
+    window.location.hash = `#/table/${address}`;
+  }, table);
+
+  await expect(page.getByTestId('turn-player')).toHaveText('Bob');
+  await expectReaction(page, 'card-result', refusal);
+  await expect(playerRow(page, 'Bob').getByTestId('row-card-Bob')).toHaveCount(0);
+
+  // The turn moves to Alice. Her screen has another key, so her card shows no reaction of Bob.
+  await sendPreset(page, 'Inside');
+  await cardButton(page, 'Pass').click();
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+  await expect(page.getByTestId('card-result')).toHaveText('');
 });
 
 test('demo#8 case 17: the button of an adjacent-gates card after the chain moved on sends no message and shows the next screen', async ({
@@ -287,6 +381,9 @@ test('demo#8 case 17: the button of an adjacent-gates card after the chain moved
     .poll(async () => (await tableState(page, table)).history.some(({ outcome }) => outcome === 'timeout'))
     .toBe(true);
   await expect(page.getByTestId('lag-line')).toBeVisible();
+  // Before the click, no Timeout overlay covers the card, and its button is enabled.
+  await expect(page.getByTestId('timeout-overlay')).toHaveCount(0);
+  await expect(onTurnCard(page).getByRole('button', { name: 'No move, next round' })).toBeEnabled();
   const sent = await logLength(page);
   const timedOut = page.getByTestId('timeout-overlay').filter({ hasText: 'has timed out' });
 
@@ -324,4 +421,8 @@ test('demo#8 case 19: each quick step above the max bet is disabled, and its hin
     );
   }, Promise.resolve());
   await expect(quickStep(page, 'Max')).toBeEnabled();
+  // A key press on a disabled quick step leaves the bet as it is.
+  const bet = await page.getByTestId('bet-amount').textContent();
+  await quickStep(page, '75%').press('Enter');
+  await expect(page.getByTestId('bet-amount')).toHaveText(bet ?? '');
 });

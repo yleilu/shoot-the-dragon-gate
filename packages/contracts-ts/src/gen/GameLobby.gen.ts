@@ -237,6 +237,95 @@ export const OpenTable = {
 }
 
 /**
+ > struct (0xb1fa99ab) TableReady {
+ >     tableIndex: uint64
+ > }
+ */
+export interface TableReady {
+    readonly $: 'TableReady'
+    tableIndex: uint64
+}
+
+export const TableReady = {
+    PREFIX: 0xb1fa99ab,
+
+    create(args: {
+        tableIndex: uint64
+    }): TableReady {
+        return {
+            $: 'TableReady',
+            ...args
+        }
+    },
+    fromSlice(s: c.Slice): TableReady {
+        loadAndCheckPrefix32(s, 0xb1fa99ab, 'TableReady');
+        return {
+            $: 'TableReady',
+            tableIndex: s.loadUintBig(64),
+        }
+    },
+    store(self: TableReady, b: c.Builder): void {
+        b.storeUint(0xb1fa99ab, 32);
+        b.storeUint(self.tableIndex, 64);
+    },
+    toCell(self: TableReady): c.Cell {
+        return makeCellFrom<TableReady>(self, TableReady.store);
+    }
+}
+
+/**
+ > struct (0xaaa28c5e) TableOpened {
+ >     queryId: uint64
+ >     opener: address?
+ >     tableIndex: uint64
+ >     table: address
+ > }
+ */
+export interface TableOpened {
+    readonly $: 'TableOpened'
+    queryId: uint64
+    opener: c.Address | null
+    tableIndex: uint64
+    table: c.Address
+}
+
+export const TableOpened = {
+    PREFIX: 0xaaa28c5e,
+
+    create(args: {
+        queryId: uint64
+        opener: c.Address | null
+        tableIndex: uint64
+        table: c.Address
+    }): TableOpened {
+        return {
+            $: 'TableOpened',
+            ...args
+        }
+    },
+    fromSlice(s: c.Slice): TableOpened {
+        loadAndCheckPrefix32(s, 0xaaa28c5e, 'TableOpened');
+        return {
+            $: 'TableOpened',
+            queryId: s.loadUintBig(64),
+            opener: s.loadMaybeAddress(),
+            tableIndex: s.loadUintBig(64),
+            table: s.loadAddress(),
+        }
+    },
+    store(self: TableOpened, b: c.Builder): void {
+        b.storeUint(0xaaa28c5e, 32);
+        b.storeUint(self.queryId, 64);
+        b.storeAddress(self.opener);
+        b.storeUint(self.tableIndex, 64);
+        b.storeAddress(self.table);
+    },
+    toCell(self: TableOpened): c.Cell {
+        return makeCellFrom<TableOpened>(self, TableOpened.store);
+    }
+}
+
+/**
  > struct (0x807324c9) TableOpenRefused {
  >     queryId: uint64
  >     exitCode: uint16
@@ -428,20 +517,57 @@ export const LobbyStorage = {
 }
 
 /**
+ > struct (0xd53276db) ReturnExcessesBack {
+ >     queryId: uint64
+ > }
+ */
+export interface ReturnExcessesBack {
+    readonly $: 'ReturnExcessesBack'
+    queryId: uint64
+}
+
+export const ReturnExcessesBack = {
+    PREFIX: 0xd53276db,
+
+    create(args: {
+        queryId: uint64
+    }): ReturnExcessesBack {
+        return {
+            $: 'ReturnExcessesBack',
+            ...args
+        }
+    },
+    fromSlice(s: c.Slice): ReturnExcessesBack {
+        loadAndCheckPrefix32(s, 0xd53276db, 'ReturnExcessesBack');
+        return {
+            $: 'ReturnExcessesBack',
+            queryId: s.loadUintBig(64),
+        }
+    },
+    store(self: ReturnExcessesBack, b: c.Builder): void {
+        b.storeUint(0xd53276db, 32);
+        b.storeUint(self.queryId, 64);
+    },
+    toCell(self: ReturnExcessesBack): c.Cell {
+        return makeCellFrom<ReturnExcessesBack>(self, ReturnExcessesBack.store);
+    }
+}
+
+/**
  > struct (0x2e0e02c5) InitTable {
- >     sendExcessesTo: address
+ >     config: Cell<TableConfig>
  > }
  */
 export interface InitTable {
     readonly $: 'InitTable'
-    sendExcessesTo: c.Address
+    config: CellRef<TableConfig>
 }
 
 export const InitTable = {
     PREFIX: 0x2e0e02c5,
 
     create(args: {
-        sendExcessesTo: c.Address
+        config: CellRef<TableConfig>
     }): InitTable {
         return {
             $: 'InitTable',
@@ -452,12 +578,12 @@ export const InitTable = {
         loadAndCheckPrefix32(s, 0x2e0e02c5, 'InitTable');
         return {
             $: 'InitTable',
-            sendExcessesTo: s.loadAddress(),
+            config: loadCellRef<TableConfig>(s, TableConfig.fromSlice),
         }
     },
     store(self: InitTable, b: c.Builder): void {
         b.storeUint(0x2e0e02c5, 32);
-        b.storeAddress(self.sendExcessesTo);
+        storeCellRef<TableConfig>(self.config, b, TableConfig.store);
     },
     toCell(self: InitTable): c.Cell {
         return makeCellFrom<InitTable>(self, InitTable.store);
@@ -507,6 +633,74 @@ export const Version = {
     }
 }
 
+/**
+ > struct TableConfig {
+ >     version: Version
+ >     jettonMaster: address
+ >     maintainer: address
+ >     blind: coins
+ >     turnTime: uint32
+ >     deckCount: uint8
+ >     minPlayers: uint8
+ >     maxSeats: uint8
+ > }
+ */
+export interface TableConfig {
+    readonly $: 'TableConfig'
+    version: Version
+    jettonMaster: c.Address
+    maintainer: c.Address
+    blind: coins
+    turnTime: uint32
+    deckCount: uint8
+    minPlayers: uint8
+    maxSeats: uint8
+}
+
+export const TableConfig = {
+    create(args: {
+        version: Version
+        jettonMaster: c.Address
+        maintainer: c.Address
+        blind: coins
+        turnTime: uint32
+        deckCount: uint8
+        minPlayers: uint8
+        maxSeats: uint8
+    }): TableConfig {
+        return {
+            $: 'TableConfig',
+            ...args
+        }
+    },
+    fromSlice(s: c.Slice): TableConfig {
+        return {
+            $: 'TableConfig',
+            version: Version.fromSlice(s),
+            jettonMaster: s.loadAddress(),
+            maintainer: s.loadAddress(),
+            blind: s.loadCoins(),
+            turnTime: s.loadUintBig(32),
+            deckCount: s.loadUintBig(8),
+            minPlayers: s.loadUintBig(8),
+            maxSeats: s.loadUintBig(8),
+        }
+    },
+    store(self: TableConfig, b: c.Builder): void {
+        Version.store(self.version, b);
+        b.storeAddress(self.jettonMaster);
+        b.storeAddress(self.maintainer);
+        b.storeCoins(self.blind);
+        b.storeUint(self.turnTime, 32);
+        b.storeUint(self.deckCount, 8);
+        b.storeUint(self.minPlayers, 8);
+        b.storeUint(self.maxSeats, 8);
+    },
+    toCell(self: TableConfig): c.Cell {
+        return makeCellFrom<TableConfig>(self, TableConfig.store);
+    }
+}
+
 // ————————————————————————————————————————————
 //    class GameLobby
 //
@@ -546,9 +740,10 @@ function calculateDeployedAddress(code: c.Cell, data: c.Cell, options: DeployedA
 }
 
 export class GameLobby implements c.Contract {
-    static CodeCell = c.Cell.fromBase64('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ERERFhERERERFRERERERFBERERERExEREREREhERVQhYWVoB/jBXIlR9y1R9y1R9y1R9yvAEbvLksHAugCD0hm+lMpEBmwGkUR+AIPR8b6Uy6DBWILny5LIhVhOBAQv0Cm+hk/oA0ZIwcOJWGb7y5LMggguThwC+8uRMIcj6Us+EIFQg34Ag9EMspIsCyM+HIM6CEETzh7bPC4FSMPpSHssfyXB2AKg3Nzc3N21tbW1wbW2LAsjPkJ4ybIJWEM8LP1Lg+lLPh8AjbpQzAs+Blc+DE8sH4iFukzHPgZTPg8sA4s+EAsnIz4cgEs5xzwthzMkh+wAQSxA6SYcB+BCtEJwQixB9EGwQWxBNEDxL3FYRVhnwBSKOFlNqgCD0DvKJ+kjSADHSADHTATHRU4STbShw4osCyM+HIM6CEKTGkNXPC4ESyz8S+lTLH8lw+wARHhEfER4RHREeER0RHBEdERwRGxEcERsRGhEbERoRGREaERkRGBEZERhXAOwRFxEYERcRFhEXERYRFREWERUNESANEKwQmxCKEHkQaBBXEEYQNUAUESET8AYwER4RHxEeCxEeCxETER0RExETERwRExETERsRExETERoRExETERkRExETERgRExETERcRExETERYRExETERURExETERQRE1UKAf4wODhXIAPy5RRTaoAg9A7yifpI0gDSANMBMdEiViLHBfLlFfgjUAe58uUWJ4ILk4cAvvLkTCHI+lLKABXKAM+EgEB7gCD0Q21tbW1wbW2LAsjPkJ4ybIIvzws/G/pSz4bAIm6UbBLPgZXPgxLLB+IhbpMxz4GUz4PLAOLPhALJWwPM1ywid+JgdI9bMTMC1ywiZUHuROMPDhEdDg0RHA0RGhEbERoRGREaERkRGBEZERgRFxEYERcRFhEXERYRFREWERURFBEVERQRExEUERMREhETERIRERESERECERACHxCtCwxVgOMNXV5fAf4wBvLlFFOdgCD0DvKJ+kjSANIA0wEx0VMkxwXy5RX4I1AKufLlFhEj1ywljC6d1PK/+gDTAAGS0wCSbQHi0SFWHL7y5XghVhW78uV5IlYWgQEL9ApvoZP6ANGSMHDiLIANqQgsgA2pCLpzcuMEI6i+8uV6K4ANqQgrgA2pCLogbQH6yM+HIBnOcc8LYRjMySf7ABBKEJwQixBHEDZFE0BMHVYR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ygAbygDPhIACEREdgCD0Q21tbW1wERAZbeMEERi2C4sCyM+QnjJsglYSzws/F/pSHcsCLW5yAfyUPQzPgZXPgx3LB+JWF26WVxcRFs+BmM+DAREXAcsA4gEREfoCUAn6AsnIz4cgEs5xzwthzMkq+wAQahCcEIsQZxBtBRESBRBNECNMvVYhVhnwBSKOFlNqgCD0DvKJ+kjSADHSADHTATHRU4STbShw4osCyM+HIM6CEKTGkNVzAvzPC4ESyz8S+lTLH8lw+wARHhEfER4RHREeER0RHBEdERwRGxEcERsRGhEbERoRGREaERkRGBEZERgRFxEYERcRFhEXERYRFREWERURERESEREREREhERENESANVRoRIfAGMPgnbxABER+hcLYJcvsCyM+FCAERHwH6UonPFsl0dQAzAAAAAAAAAAAAAAAAAAGqZO22AAAAAAAAAAEACoEAgvsAAdD7ACWRcI4ecCGAIPSGb6UykQGbAaRREoAg9HxvpTLoMFYWusMA4pMyVyDjDfgnbxBQDKFwtgly+wLIz4UIAREfAfpSjQaAAAAAAAAAAAAAAAAAAGqZO22AAAAAAAAAAEDPFsmBAIL7AHcB9hEeER8RHhEdER4RHREcER0RHBEbERwRGxEaERsRGhEZERoRGREYERkRGBEXERgRFxEWERcRFhEVERYRFQ0RIA1VsBEh8AYwCxEeCxETER0RExETERwRExETERsRExETERoRExETERkRExETERgRExETERcRExETERYRE3gAHBETERURExETERQRE1UJABk+CX4FSL4EUMw8AEBgAG07aLt+3SOLSGAQPSGb6WzkjF/jhMB+kgx+gAx0x/RIqKCAVGAu8MA4pNb2zHgWIBA9FswAeQwg');
+    static CodeCell = c.Cell.fromBase64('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zMntVAH+MFcjVH3LVH3LVH3LVH3K8ARu8uSwcC6AIPSGb6UykQGbAaRRH4Ag9HxvpTLoMFYVufLksiFWE4EBC/QKb6GT+gDRkjBw4lYZvvLks4IIB7iQcPg2c6m2ACG78uRMIcj6Us+EIFQg34Ag9EMspIsCyM+HIM6CEETzh7bPC4FSMFUD0NcsItONfqSPXdcsJYwundTjDxEdER4RHREcER0RHBEbERwRGwkRGwkREBEaERAREBEZERAREBEYERAREBEXERAREBEWERAREBEVERAREBEUERAREBETERAREBESERAREBERERBVCOMNWFlaAv5bVxVXE18DVxFXEVcRVxFXEVcRVxFXEQdWFMcF8uPwERDy0/ERE9csIXBwFizyv9TR0NMP0w/TD/pI+kj6ANMf0wfTB9MH0SLBAZF/lSLCD8MA4pOBA+jjDiBukvLw4TCBZZBw+DaBAWxxAXD4OKCBD6Bw+DaggQFscQFw+Digfn8AYAoRGAoJERcJAREWAQcRFQcGERQGBRETBRESAxERAwIREAIQSxCKECkQSBBHRgVAEwHe+lIeyx/JcPsAJZFwjh5wIYAg9IZvpTKRAZsBpFESgCD0fG+lMugwVha6wwDikzJXIeMN+CdvEFAMoXC2CXL7AsjPhQgBESAB+lKNBoAAAAAAAAAAAAAAAAAAapk7bYAAAAAAAAAAQM8WyYEAgvsAVgH2ESARIREgER8RIREfER0RHhEdERwRHREcERsRHBEbERoRGxEaERkRGhEZERgRGREYERcRGBEXERYRFxEWERURFhEVERQRFREUDREhDVWwESLwBjARHhEfER4RHREeER0LER0LERIRHBESERIRGxESERIRGhESERIRGRESVwBMERIRGBESERIRFxESERIRFhESERIRFRESERIRFBESERIRExESVQkB/jAG8uUUU52AIPQO8on6SNIA0gDTATHRUyTHBfLlFfgjUAq58uUWESTXLCWMLp3U8r/6ANMAAZLTAJJtAeLRIVYcvvLleCFWFbvy5XkiVhaBAQv0Cm+hk/oA0ZIwcOIsgA2pCCyADakIunNy4wQjqL7y5XorgA2pCCuADakIuiBbAyjXLCNyE9jUjwnXLCJ34mB04w/jDWNkZQP4MFcjVH3LVH3LVH3LVH3K8AQgbvLUsYIIB9fQcPg2c6m2ACK78uRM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EE0QPEvcVhFWGfAFIo4WU2qAIPQO8on6SNIAMdIAMdMBMdFThJNtKHDiiwLIz4cgzoIQpMaQ1c8LgRLLPxL6VMsfyXD7ABEgESERIBEfESERHxEdER4RHREcER0RHBEbERwRGxEaERsRGhEZERoRGXwAMwAAAAAAAAAAAAAAAAABqmTttgAAAAAAAAABAfQRGBEZERgRFxEYERcRFhEXERYRFREWERURFBEVERQNESENEKwQmxCKEHkQaBBXEEYQNUAUESIT8AYwER8RIBEfER4RHxEeER0RHhEdCxEdCxESERwREhESERsREhESERoREhESERkREhESERgREhESERcREhESERYREn0AKBESERUREhESERQREhESERMRElUKAGAhwQKTgQPpjiYgwgqTgQPqjhxcvJOBA+uOEyScI4EOELyTgQPukW3ik4ED7eLi4uIC/oFOIHD4NqBwUwD4OKBwUwD4OKCBQmhw+DaggQK2cQFw+Digc6m2AFYQu/LkTFNigQCDcCCTIME0lwGqAyexAaToMAanNPgnbxABERShcLYJcvsC+CjIz4UIG/pSjQaAAAAAAAAAAAAAAAAAABY7XLmAAAAAAAAAAEDPFhr6UomAgQABQAAOzxbJgwb7AA==');
 
     static Errors = {
+        'LobbyError.NotLobbyTable': 1801,
     }
 
     readonly address: c.Address
@@ -586,6 +781,12 @@ export class GameLobby implements c.Contract {
         return OpenTable.toCell(OpenTable.create(body));
     }
 
+    static createCellOfTableReady(body: {
+        tableIndex: uint64
+    }) {
+        return TableReady.toCell(TableReady.create(body));
+    }
+
     async sendDeploy(provider: ContractProvider, via: Sender, msgValue: coins, extraOptions?: ExtraSendOptions) {
         return provider.internal(via, {
             value: msgValue,
@@ -601,6 +802,16 @@ export class GameLobby implements c.Contract {
         return provider.internal(via, {
             value: msgValue,
             body: OpenTable.toCell(OpenTable.create(body)),
+            ...extraOptions
+        });
+    }
+
+    async sendTableReady(provider: ContractProvider, via: Sender, msgValue: coins, body: {
+        tableIndex: uint64
+    }, extraOptions?: ExtraSendOptions) {
+        return provider.internal(via, {
+            value: msgValue,
+            body: TableReady.toCell(TableReady.create(body)),
             ...extraOptions
         });
     }
@@ -623,14 +834,9 @@ export class GameLobby implements c.Contract {
         return r.readBigInt();
     }
 
-    async getTableAddress(provider: ContractProvider, params: TableParams, tableIndex: bigint): Promise<c.Address> {
+    async getTableAddress(provider: ContractProvider, index: bigint): Promise<c.Address> {
         const r = StackReader.fromGetMethod(1, await provider.get('get_table_address', [
-            { type: 'int', value: params.blind },
-            { type: 'int', value: params.turnTime },
-            { type: 'int', value: params.deckCount },
-            { type: 'int', value: params.minPlayers },
-            { type: 'int', value: params.maxSeats },
-            { type: 'int', value: tableIndex },
+            { type: 'int', value: index },
         ]));
         return r.readSlice().loadAddress();
     }

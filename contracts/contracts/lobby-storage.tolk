@@ -21,14 +21,10 @@ struct LobbyStorage {
     openOrder: map<uint64, address>         // key: table index, value: table address
 }
 
-// The config of the table that the lobby opens with `params` at `tableIndex`.
-fun LobbyStorage.tableConfig(self, params: TableParams, tableIndex: int): TableConfig {
+// The config of the table that the lobby opens with `params`. The lobby sends it in InitTable.
+fun LobbyStorage.tableConfig(self, params: TableParams): TableConfig {
     return {
         version: self.version,
-        origin: TableOrigin {
-            lobby: contract.getAddress(),
-            tableIndex: tableIndex,
-        }.toCell(),
         jettonMaster: self.jettonMaster,
         maintainer: self.maintainer,
         blind: params.blind,

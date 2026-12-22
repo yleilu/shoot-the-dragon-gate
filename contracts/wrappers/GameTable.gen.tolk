@@ -58,14 +58,14 @@ fun GameTable.deploy(self, from: address, config: SendParams = {}): SendResultLi
 fun GameTable.sendInitTable(
     self,
     from: address,
-    sendExcessesTo: address,
+    config_: TableConfig,
     config: SendParams = {},
 ): SendResultList {
     val genericMsg = createMessage({
         bounce: config.bounce,
         value: config.value,
         dest: self.address,
-        body: InitTable { sendExcessesTo },
+        body: InitTable { config: config_.toCell() },
     });
     return net.send(from, genericMsg);
 }
@@ -207,7 +207,11 @@ fun GameTable.getVersion(self): (int, int, int) {
     return net.runGetMethod(self.address, "get_version");
 }
 
-fun GameTable.getConfig(self): TableConfig {
+fun GameTable.getOrigin(self): TableOrigin {
+    return net.runGetMethod(self.address, "get_origin");
+}
+
+fun GameTable.getConfig(self): TableConfig? {
     return net.runGetMethod(self.address, "get_config");
 }
 

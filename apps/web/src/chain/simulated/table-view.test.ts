@@ -4,8 +4,9 @@ import { gameTable } from '@stdg/contracts-ts';
 import { UNIT } from '../../game/format';
 import { cardsIn, fullShoe } from '../../game/shoe-copy';
 import type { TableView } from '../types';
-import { seatTwo, startTestChain, testTableOf } from './support';
-import { foldEvents } from './table-view';
+import { startSimulated } from './start';
+import { seatTwo, START_MS, startTestChain, testTableOf } from './support';
+import { foldEvents, openTableView } from './table-view';
 
 const BOB = new Address(0, Buffer.alloc(32, 1));
 const CAROL = new Address(0, Buffer.alloc(32, 3));
@@ -19,6 +20,8 @@ const createTableView = (overrides: Partial<TableView> = {}): TableView => ({
   address: '0:00',
   isTestTable: true,
   label: 'Test table',
+  read: 'ready',
+  ready: true,
   config: { blind: UNIT, turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6, version: '0.1.0' },
   compatible: true,
   seats: [],
@@ -28,6 +31,8 @@ const createTableView = (overrides: Partial<TableView> = {}): TableView => ({
   lastPotChange: null,
   roundId: 3n,
   turn: { seatKey: 1, player: 'Bob', gate1: 2, gate2: 8, deadline: 0 },
+  prediction: null,
+  rollbacks: [],
   history: [],
   skipMarks: new Set(),
   shoeCopy: fullShoe(1),
@@ -36,6 +41,9 @@ const createTableView = (overrides: Partial<TableView> = {}): TableView => ({
   queueFiller: false,
   nextCardsResult: null,
   lastTimeout: null,
+  timeoutFailing: null,
+  readFailed: false,
+  outOfDateVersion: null,
   ...overrides,
 });
 
@@ -181,5 +189,24 @@ describe('table view', () => {
     expect(pot).toBe(2n * UNIT);
     expect(potNumber).toBe(2);
     expect(lastPotChange).toBe(UNIT);
+  });
+});
+
+describe('versioning#3 a table that is not ready', () => {
+  test('versioning#3 a test table with version 0.0.0 is not ready, has no config and is compatible', async () => {
+    const world = await startSimulated({ nowSeconds: START_MS / 1e3, initTestTable: false });
+
+    const view = await openTableView(world.testTable, { label: 'Test table', isTestTable: true }, NAMES);
+
+    expect(await world.testTable.getVersion()).toEqual([0n, 0n, 0n]);
+    expect(view).toMatchObject({ ready: false, config: null, compatible: true });
+  });
+
+  test('versioning#3 a test table with a config is ready and has its config', async () => {
+    const world = await startSimulated({ nowSeconds: START_MS / 1e3 });
+
+    const view = await openTableView(world.testTable, { label: 'Test table', isTestTable: true }, NAMES);
+
+    expect(view).toMatchObject({ ready: true, compatible: true, config: { deckCount: 1, maxSeats: 6 } });
   });
 });

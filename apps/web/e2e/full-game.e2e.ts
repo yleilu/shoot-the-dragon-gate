@@ -16,7 +16,7 @@ const DEPOSITS = 100 * CENTS;
 
 const newest = (page: Page) => page.getByTestId('history-entry').first();
 
-test('demo#2 a full game with the network blocked', async ({ page }) => {
+const playFullGame = async (page: Page): Promise<void> => {
   const table = await openTestTable(page);
   await deposit(page, 'Alice', '50');
   await deposit(page, 'Bob', '50');
@@ -79,4 +79,14 @@ test('demo#2 a full game with the network blocked', async ({ page }) => {
     databases: (await indexedDB.databases()).length,
   }));
   expect(stored).toEqual({ local: 0, session: 0, databases: 0 });
+};
+
+test('demo#2 a full game with the network blocked', async ({ page }) => {
+  await playFullGame(page);
+});
+
+test('demo#1 after a full game in simulated mode localStorage holds no key', async ({ page }) => {
+  await playFullGame(page);
+
+  expect(await page.evaluate(() => localStorage.length)).toBe(0);
 });

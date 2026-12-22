@@ -17,6 +17,9 @@ const names: Readonly<Record<number, string>> = {
   1004: 'NotInitialState',
   1005: 'BlindZero',
   1006: 'TurnTimeTooLong',
+  1007: 'NotInitialized',
+  1008: 'NotLobby',
+  1009: 'AlreadyInitialized',
   1100: 'NotEnoughTon',
   1200: 'AlreadySeated',
   1201: 'NotSeated',
@@ -43,6 +46,7 @@ const names: Readonly<Record<number, string>> = {
   1701: 'CardValue',
   1702: 'NotInShoe',
   1800: 'OpenTonTooLow',
+  1801: 'NotLobbyTable',
   0xffff: 'UnknownOpcode',
 };
 

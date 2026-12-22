@@ -41,7 +41,11 @@ get fun get_version(): (int, int, int) {
     return getVersion(contract.getData());
 }
 
-get fun get_config(): TableConfig {
+get fun get_origin(): TableOrigin {
+    return getOrigin(contract.getData());
+}
+
+get fun get_config(): TableConfig? {
     return getConfig(contract.getData());
 }
 

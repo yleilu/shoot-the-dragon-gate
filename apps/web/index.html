@@ -6,7 +6,37 @@
     <title>Shoot the Dragon's Gate</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="flex min-h-screen flex-col">
+        <header class="flex flex-wrap items-center gap-x-3 gap-y-2.5 border-b bg-card px-8 py-3">
+          <h1 class="text-[17px] font-bold">Shoot the Dragon's Gate</h1>
+          <span id="start-mode" class="inline-flex items-center rounded-md bg-[#222226] px-2 py-0.5 text-xs text-muted-foreground"></span>
+        </header>
+        <main class="mx-auto flex w-full max-w-[1360px] flex-auto flex-col gap-6 px-8 pt-6">
+          <p class="flex items-center gap-2 text-sm text-muted-foreground">
+            <svg class="size-4 animate-spin" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>
+            <span id="start-line"></span>
+          </p>
+        </main>
+      </div>
+    </div>
+    <script>
+      // The start view shows the mode before the console script runs. The mode is the URL parameter
+      // `mode`, then the build mode, then simulated mode (the same order as main.tsx).
+      (function () {
+        var modeOf = function (text) {
+          return text === 'testnet' || text === 'simulated' ? text : null;
+        };
+        var mode =
+          modeOf(new URLSearchParams(window.location.search).get('mode')) ||
+          modeOf('%VITE_STDG_MODE%') ||
+          'simulated';
+
+        document.getElementById('start-mode').textContent = mode === 'testnet' ? 'TON testnet' : 'simulated chain · offline';
+        document.getElementById('start-line').textContent =
+          mode === 'testnet' ? 'Connecting to the backend…' : 'Starting the simulated chain…';
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

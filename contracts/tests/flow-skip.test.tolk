@@ -205,7 +205,7 @@ get fun `test table-flow#6 a loss that leaves a balance of exactly 0 gives a sho
     val p1 = player(1).address;
     val p2 = player(2).address;
     // After the blind, p1 has 2 blinds. The post takes 2 × the bet of one blind.
-    val shot = table.sendShoot(p1, TEST_BLIND, null, { value: MIN_TON_SHOOT, bounce: true });
+    val shot = table.sendShoot(p1, TEST_BLIND, null, { value: minTonShoot(), bounce: true });
     expect(shot).toHaveSuccessfulTx({ to: table.address });
     expect(expectEvent<RoundEnded>(shot, table.address).outcome).toEqual(Outcome.Post);
     expect(table.getBalance(p1)).toEqual(0);

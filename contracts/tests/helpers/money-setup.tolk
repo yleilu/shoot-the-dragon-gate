@@ -117,16 +117,17 @@ fun expectLedgerBalanced<T>(table: T) {
     expect(sum + ledger.pot).toEqual(ledger.acceptedTotal - ledger.withdrawnTotal);
 }
 
-// `from` sends a Withdraw of `amount` to `table` with `value` TON. `table` is a TestGameTable or a
-// GameTable.
+// `from` sends a Withdraw of `amount` to `table` with `value` TON, or with the minimum TON when
+// `value` is null. `table` is a TestGameTable or a GameTable.
 fun sendWithdraw<T>(
     table: T,
     from: address,
     amount: int,
-    value: coins = MIN_TON_WITHDRAW,
+    value: coins? = null,
 ): SendResultList {
     val body: cell = Withdraw { amount: amount }.toCell();
-    return table.sendAny(from, body, { value: value, bounce: true });
+    val ton = value == null ? minTonWithdraw() : value;
+    return table.sendAny(from, body, { value: ton, bounce: true });
 }
 
 // The body of a bounce as the network builds it for BounceMode.Only256BitsOfBody: the prefix
@@ -170,7 +171,7 @@ fun deliverBounce<T>(table: T, from: address, body: cell): SendResultList {
 fun withdrawUndelivered<T>(table: T, from: address, amount: int): cell {
     val withdraw = createMessage({
         bounce: true,
-        value: MIN_TON_WITHDRAW,
+        value: minTonWithdraw(),
         dest: table.address,
         body: Withdraw { amount: amount },
     });

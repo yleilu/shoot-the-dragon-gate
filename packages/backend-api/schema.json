@@ -1,0 +1,992 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stdg:backend-api",
+  "title": "Backend API of Shoot the Dragon Gate",
+  "$defs": {
+    "FeePricesMessage": {
+      "type": "object",
+      "properties": {
+        "gas": {
+          "type": "object",
+          "properties": {
+            "flatGasLimit": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "flatGasPrice": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "gasPrice": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            }
+          },
+          "required": [
+            "flatGasLimit",
+            "flatGasPrice",
+            "gasPrice"
+          ],
+          "additionalProperties": false
+        },
+        "forward": {
+          "type": "object",
+          "properties": {
+            "lumpPrice": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "bitPrice": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "cellPrice": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            }
+          },
+          "required": [
+            "lumpPrice",
+            "bitPrice",
+            "cellPrice"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "gas",
+        "forward"
+      ],
+      "additionalProperties": false
+    },
+    "LastTimeoutMessage": {
+      "type": "object",
+      "properties": {
+        "roundId": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "sentAt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "state": {
+          "enum": [
+            "sent",
+            "confirmed"
+          ]
+        }
+      },
+      "required": [
+        "roundId",
+        "sentAt",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "MaintainerField": {
+      "type": "object",
+      "properties": {
+        "lastTimeout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LastTimeoutMessage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timeoutFailing": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "exitCode": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "exitCode"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "lastTimeout",
+        "timeoutFailing"
+      ],
+      "additionalProperties": false
+    },
+    "SeatMessage": {
+      "type": "object",
+      "properties": {
+        "seatKey": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "player": {
+          "type": "string",
+          "minLength": 1
+        },
+        "paid": {
+          "type": "boolean"
+        },
+        "pendingSkip": {
+          "type": "boolean"
+        },
+        "timeoutCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "seatKey",
+        "player",
+        "paid",
+        "pendingSkip",
+        "timeoutCount"
+      ],
+      "additionalProperties": false
+    },
+    "TurnMessage": {
+      "type": "object",
+      "properties": {
+        "seatKey": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "player": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gate1": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gate2": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deadline": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "seatKey",
+        "player",
+        "gate1",
+        "gate2",
+        "deadline"
+      ],
+      "additionalProperties": false
+    },
+    "TableStateMessage": {
+      "type": "object",
+      "properties": {
+        "seats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SeatMessage"
+          }
+        },
+        "balances": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "player": {
+                "type": "string",
+                "minLength": 1
+              },
+              "balance": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              }
+            },
+            "required": [
+              "player",
+              "balance"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "pot": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "roundId": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TurnMessage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "seats",
+        "balances",
+        "pot",
+        "roundId",
+        "turn"
+      ],
+      "additionalProperties": false
+    },
+    "PredictedTurnMessage": {
+      "type": "object",
+      "properties": {
+        "seatKey": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "player": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gate1": {
+          "type": "null"
+        },
+        "gate2": {
+          "type": "null"
+        },
+        "deadline": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "seatKey",
+        "player",
+        "gate1",
+        "gate2",
+        "deadline"
+      ],
+      "additionalProperties": false
+    },
+    "PredictedTableMessage": {
+      "type": "object",
+      "properties": {
+        "seats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SeatMessage"
+          }
+        },
+        "balances": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "player": {
+                "type": "string",
+                "minLength": 1
+              },
+              "balance": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]*)$"
+              }
+            },
+            "required": [
+              "player",
+              "balance"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "pot": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "roundId": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PredictedTurnMessage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "seats",
+        "balances",
+        "pot",
+        "roundId",
+        "turn"
+      ],
+      "additionalProperties": false
+    },
+    "PredictedMessage": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "timeout",
+            "pass",
+            "leave"
+          ]
+        },
+        "hash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "roundId": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "player": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sentAt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "endsRound": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "hash",
+        "roundId",
+        "player",
+        "sentAt",
+        "endsRound"
+      ],
+      "additionalProperties": false
+    },
+    "PredictionField": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/$defs/PredictedTableMessage"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PredictedMessage"
+          }
+        }
+      },
+      "required": [
+        "table",
+        "messages"
+      ],
+      "additionalProperties": false
+    },
+    "RemovedPredictionMessage": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "timeout",
+            "pass",
+            "leave"
+          ]
+        },
+        "hash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "roundId": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "player": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcome": {
+          "enum": [
+            "confirmed",
+            "rolledBack"
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "differs",
+                "exitCode",
+                "roundChanged",
+                "messageExpired",
+                "timeoutFailing"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exitCode": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "hash",
+        "roundId",
+        "player",
+        "outcome",
+        "reason",
+        "exitCode"
+      ],
+      "additionalProperties": false
+    },
+    "TableConfigMessage": {
+      "type": "object",
+      "properties": {
+        "blind": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "turnTime": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deckCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minPlayers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxSeats": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "blind",
+        "turnTime",
+        "deckCount",
+        "minPlayers",
+        "maxSeats"
+      ],
+      "additionalProperties": false
+    },
+    "TableVersionMessage": {
+      "type": "object",
+      "properties": {
+        "major": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "patch": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "additionalProperties": false
+    },
+    "TableEventMessage": {
+      "type": "object",
+      "properties": {
+        "lt": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "hash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "lt",
+        "hash",
+        "body"
+      ],
+      "additionalProperties": false
+    },
+    "RefusedTransactionMessage": {
+      "type": "object",
+      "properties": {
+        "sender": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exitCode": {
+          "type": "integer"
+        },
+        "hash": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "sender",
+        "exitCode",
+        "hash"
+      ],
+      "additionalProperties": false
+    },
+    "StateMessage": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "state"
+        },
+        "table": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableStateMessage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tableStatus": {
+          "enum": [
+            "ready",
+            "notReady",
+            "outOfDate"
+          ]
+        },
+        "config": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableConfigMessage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableVersionMessage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "blockTime": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "feePrices": {
+          "$ref": "#/$defs/FeePricesMessage"
+        },
+        "events": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/TableEventMessage"
+          }
+        },
+        "refused": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/RefusedTransactionMessage"
+          }
+        },
+        "maintainer": {
+          "$ref": "#/$defs/MaintainerField"
+        },
+        "prediction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PredictionField"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "removedPredictions": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/RemovedPredictionMessage"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "table",
+        "tableStatus",
+        "config",
+        "version",
+        "blockTime",
+        "feePrices",
+        "events",
+        "refused",
+        "maintainer",
+        "prediction",
+        "removedPredictions"
+      ],
+      "additionalProperties": false
+    },
+    "MaintainerStatusMessage": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ton": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "timeoutsSent": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastTimeout": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "table": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "timeout": {
+                  "$ref": "#/$defs/LastTimeoutMessage"
+                }
+              },
+              "required": [
+                "table",
+                "timeout"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "enum": [
+            "ok",
+            "low",
+            "too low",
+            "lost contact"
+          ]
+        }
+      },
+      "required": [
+        "address",
+        "ton",
+        "timeoutsSent",
+        "lastTimeout",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "OpenResultMessage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "refused"
+            },
+            "queryId": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "exitCode": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "queryId",
+            "exitCode"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "bounced"
+            },
+            "queryId": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "exitCode": {
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "queryId",
+            "exitCode"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "opened"
+            },
+            "queryId": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "table": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "queryId",
+            "table"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "accepted"
+            },
+            "queryId": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            },
+            "openedAt": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "queryId",
+            "openedAt"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "WalletMessage": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seqno": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ton": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        },
+        "dgs": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)$"
+        }
+      },
+      "required": [
+        "address",
+        "seqno",
+        "ton",
+        "dgs"
+      ],
+      "additionalProperties": false
+    },
+    "ConsoleMessage": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "console"
+        },
+        "blockTime": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lobby": {
+          "type": "string",
+          "minLength": 1
+        },
+        "jettonMaster": {
+          "type": "string",
+          "minLength": 1
+        },
+        "feePrices": {
+          "$ref": "#/$defs/FeePricesMessage"
+        },
+        "maintainer": {
+          "$ref": "#/$defs/MaintainerStatusMessage"
+        },
+        "tables": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "openResults": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OpenResultMessage"
+          }
+        },
+        "wallets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WalletMessage"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "blockTime",
+        "lobby",
+        "jettonMaster",
+        "feePrices",
+        "maintainer",
+        "tables",
+        "openResults",
+        "wallets"
+      ],
+      "additionalProperties": false
+    },
+    "HelloMessage": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "hello"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        }
+      },
+      "required": [
+        "kind",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "ConsoleHello": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "wallets"
+        },
+        "addresses": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "addresses"
+      ],
+      "additionalProperties": false
+    },
+    "RelayRequest": {
+      "type": "object",
+      "properties": {
+        "boc": {
+          "type": "string",
+          "minLength": 1,
+          "contentEncoding": "base64"
+        }
+      },
+      "required": [
+        "boc"
+      ],
+      "additionalProperties": false
+    },
+    "RelayResponse": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "const": true
+            },
+            "hash": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "ok",
+            "hash"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "const": false
+            },
+            "error": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "ok",
+            "error"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

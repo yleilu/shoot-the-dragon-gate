@@ -29,7 +29,7 @@ test('demo#4 round#1 adjacent gates show one button and wait for the click', asy
   await expect(card.getByRole('button', { name: 'Pass' })).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Shoot' })).toHaveCount(0);
   await expect(page.getByTestId('bet-amount')).toHaveCount(0);
-  await expect(page.getByTestId('next-step')).toHaveText('Click "No move, next round" on the on-turn card');
+  await expect(page.getByTestId('next-step')).toContainText('Click "No move, next round" to go to it.');
   const sent = (await messageLog(page)).length;
 
   await card.getByRole('button', { name: 'No move, next round' }).click();
@@ -91,7 +91,7 @@ test('demo#2 round#6 the maintainer sends the Timeout at the deadline', async ({
   await expect(statusBar.getByTestId('timeout-state')).toHaveText('Timeout due at 12:01:00');
   await expect(page.getByTestId('seat-ring').locator('[data-testid^="ring-seat-"]').first()).toHaveAttribute(
     'data-testid',
-    'ring-seat-Alice',
+    'ring-seat-Bob',
   );
 });
 
@@ -111,9 +111,11 @@ test('demo#2 the Timeout overlay covers the card with no button, then shows the 
   await page.getByTestId('status-bar').getByRole('button', { name: 'Faucet +10 TON' }).click();
 
   await expect(overlay).toContainText('Bob has timed out');
-  await expect(overlay).toContainText('Next on turn: Alice');
+  await expect(overlay).not.toContainText('Next on turn');
   await expect(overlayButton(page)).toBeVisible();
-  await expect(page.getByTestId('next-step')).toHaveText('Click "Timed out, next round" on the on-turn card');
+  await expect(page.getByTestId('next-step')).toHaveText(
+    /^Alice's turn runs · \d+ s left\. Click "Timed out, next round" to go to it\.$/,
+  );
   const sent = (await messageLog(page)).length;
 
   await overlayButton(page).click();
@@ -134,7 +136,7 @@ test('demo#2 the Timeout overlay names the player of the adjacent-gates round th
   await timeOut(page, 30, 1);
 
   await expect(overlay).toContainText('Bob has timed out');
-  await expect(overlay).toContainText('Next on turn: Alice');
+  await expect(overlay).not.toContainText('Next on turn');
   await overlayButton(page).click();
   await expect(page.getByTestId('notice-gate-1')).toHaveAttribute('data-value', '4');
   await onTurnCard(page).getByRole('button', { name: 'No move, next round' }).click();
@@ -166,4 +168,32 @@ test('demo#2 round#6 a second Timeout in a row shows that the player leaves the 
 
   await expect(page.getByTestId('bench-row-Bob')).toBeVisible();
   await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+});
+
+const expectNoPrediction = async (page: Page): Promise<void> => {
+  await expect(page.locator('[data-testid^="pending-"]')).toHaveCount(0);
+  await expect(page.getByTestId('rollback-line')).toHaveCount(0);
+  await expect(page.getByTestId('history-rollback')).toHaveCount(0);
+};
+
+test('architecture#12 simulated mode shows no prediction', async ({ page }) => {
+  await openTestTable(page);
+  await seatTwo(page, { first: 'Bob', second: 'Alice', queue: [2, 8, 1, 9, 3, 10, 15, 21] });
+  await deposit(page, 'Carol', '50');
+  await rowAction(page, 'Carol', 'Join');
+  await expect(page.getByTestId('seated-row-Carol')).toBeVisible();
+  await expectNoPrediction(page);
+
+  await timeOut(page, 30, 1);
+  await expectNoPrediction(page);
+
+  await overlayButton(page).click();
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+  await cardButton(page, 'Pass').click();
+  await expect(page.getByTestId('turn-player')).toHaveText('Carol');
+  await expectNoPrediction(page);
+
+  await rowAction(page, 'Carol', 'Leave');
+  await expect(page.getByTestId('bench-row-Carol')).toBeVisible();
+  await expectNoPrediction(page);
 });

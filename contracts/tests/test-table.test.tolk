@@ -16,10 +16,6 @@ import "@wrappers/TestGameTable.gen"
 import "@tests/helpers/money-setup"
 import "@tests/helpers/table-setup"
 
-fun setNextCardsBody(values: array<int>): cell {
-    return SetNextCards { cards: nextCardsOf(values) as Cell<NextCards> }.toCell();
-}
-
 // The nextCards reference of the stored root cell. Test helper: the table has no queue getter.
 fun queueOf(table: TestGameTable): cell {
     val account = testing.getAccountState(table.address)!;
@@ -94,7 +90,7 @@ get fun `test test-table#2 SetNextCards with a card value of 52 fails with 1701 
 get fun `test test-table#2 SetNextCards with a card that the shoe does not hold fails with 1702`() {
     val one = deployTestTable({ deckCount: 1 });
     expectCardsRejected(one, [4, 4], 1702);
-    val two = deployTestTable({ deckCount: 2 });
+    val two = deployTestTable({ deckCount: 2, tableIndex: 1 });
     expect(sendCards(two, [4, 4])).toHaveSuccessfulTx({ to: two.address });
     expect(queueOf(two).hash()).toEqual(nextCardsOf([4, 4]).hash());
 }
@@ -130,8 +126,8 @@ get fun `test test-table#2 queuePick with an empty queue gives the randomPick ca
 get fun `test test-table#2 after SetNextCards 4 9 6 the round draws 4 and 9 as gates and 6 as the hit card`() {
     val table = deployTestTable({});
     queueCards(table, [4, 9, 6]);
-    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
-    val join = table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(player(1).address, { value: minTonJoin(), bounce: true });
+    val join = table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true });
     val started = expectEvent<RoundStarted>(join, table.address);
     expect(started.roundId).toEqual(1);
     expect(started.gate1).toEqual(4);
@@ -140,7 +136,7 @@ get fun `test test-table#2 after SetNextCards 4 9 6 the round draws 4 and 9 as g
         player(1).address,
         TEST_BLIND,
         null,
-        { value: MIN_TON_SHOOT, bounce: true },
+        { value: minTonShoot(), bounce: true },
     );
     expect(result).toHaveSuccessfulTx({ to: table.address });
     val ended = eventsOf<RoundEnded>(result, table.address).get(0);
@@ -155,15 +151,15 @@ get fun `test test-table#2 a draw from the queue lowers cardsLeft by 1`() {
         table,
         [4, 9, 6, 28, 35],
     );
-    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
-    table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(player(1).address, { value: minTonJoin(), bounce: true });
+    table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true });
     expect(table.getShoe().cardsLeft).toEqual(52 - 2);
     expect(
         table.sendShoot(
             player(1).address,
             TEST_BLIND,
             null,
-            { value: MIN_TON_SHOOT, bounce: true },
+            { value: minTonShoot(), bounce: true },
         ),
     ).toHaveSuccessfulTx({ to: table.address });
     expect(table.getShoe().cardsLeft).toEqual(52 - 5);
@@ -245,23 +241,23 @@ fun parityStep(at: address, step: int): SendResultList {
     val onTurn = step == 3 || step == 4 ? GameTable.fromAddress(at).getRound().turn!.player : null;
     var from = player(1).address;
     var body: cell = Join {}.toCell();
-    var value = MIN_TON_JOIN;
+    var value = minTonJoin();
     if (step < 3) {
         from = player(step + 1).address;
     } else if (step == 3) {
         from = onTurn!;
         body = Pass {}.toCell();
-        value = MIN_TON_PASS;
+        value = minTonPass();
     } else if (step == 4) {
         from = onTurn!;
         body = Shoot {
             bet: TEST_BLIND,
             choice: Choice.High,
         }.toCell();
-        value = MIN_TON_SHOOT;
+        value = minTonShoot();
     } else {
         body = Leave {}.toCell();
-        value = MIN_TON_LEAVE;
+        value = minTonLeave();
     }
     val message = createMessage({ bounce: true, value: value, dest: at, body: body });
     val result = net.send(from, message);

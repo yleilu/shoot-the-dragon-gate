@@ -1,3 +1,5 @@
+import type { Mode } from '../chain/types';
+
 /** The why text and the fix text of one code (demo.md *Error texts*). `<slot>` marks a value slot. */
 export interface ErrorText {
   readonly code: string;
@@ -62,12 +64,6 @@ export const ERROR_TEXTS: readonly ErrorText[] = [
     why: 'The blind is 0. A bet of 0 is never legal, so the blind must be more than 0.',
     fix: 'Set a blind above 0.',
   },
-  {
-    code: '1200',
-    name: 'AlreadySeated',
-    why: '<player> already has seat <place>.',
-    fix: 'Press Join on the row of a bench player. To leave the seat, press Leave.',
-  },
   { code: '1201', name: 'NotSeated', why: '<player> has no seat at this table.', fix: 'Press Join first.' },
   {
     code: '1202',
@@ -78,7 +74,7 @@ export const ERROR_TEXTS: readonly ErrorText[] = [
   {
     code: '1203',
     name: 'JoinBelowBlind',
-    why: 'The balance of <player> is <balance> DGS. A Join needs one blind: <blind> DGS.',
+    why: 'The table balance of <player> is <balance> DGS. A Join needs one blind: <blind> DGS.',
     fix: 'Deposit <short> DGS or more, then press Join.',
   },
   {
@@ -158,7 +154,7 @@ export const ERROR_TEXTS: readonly ErrorText[] = [
   {
     code: 'C6',
     name: 'StaleScreen',
-    why: 'This screen shows round <shown>. The chain is at round <round>.',
+    why: 'This screen shows round <shown>. The chain is at round <round>, or a Shoot or a Pass of round <shown> waits for its result.',
     fix: 'Read the current screen, then act again.',
   },
   {
@@ -167,7 +163,59 @@ export const ERROR_TEXTS: readonly ErrorText[] = [
     why: 'The amount is 0 DGS. The <action> must move an amount greater than 0.',
     fix: 'Type an amount greater than 0.',
   },
+  {
+    code: 'C8',
+    name: 'OpenNoReply',
+    why: 'The lobby got no reply from the table before the open expired at <expiry>. The table may stay without its jetton wallet.',
+    fix: 'Open a new table.',
+  },
 ];
+
+/** The rows of the testnet codes of demo.md *Error texts*, in the order of the spec. */
+export const TESTNET_ERROR_TEXTS: readonly ErrorText[] = [
+  {
+    code: '-1',
+    name: 'BackendVersionMismatch',
+    why: 'The backend has version <backendVersion>. The console has version <consoleVersion>. The console sends no action of a player wallet through a backend with a different MAJOR.MINOR.',
+    fix: 'Use a backend of version <consoleVersion>. Or use a console build of version <backendVersion>.',
+  },
+  {
+    code: 'R1',
+    name: 'RelayRefused',
+    why: 'The relay of the backend refused the message: <error>.',
+    fix: 'Report it as a defect, with the reason.',
+  },
+  {
+    code: 'R2',
+    name: 'BackendUnreachable',
+    why: 'The console could not reach the relay of the backend, or the relay gave no answer within 10 s.',
+    fix: 'Check that the backend runs and that this browser has a network connection. Then act again.',
+  },
+  {
+    code: 'R3',
+    name: 'MessageExpired',
+    why: 'The message of the <action> did not reach the chain before it expired at <expiry>. 10 s after that time, the console still had no event and no refusal of it.',
+    fix: 'Act again. When this repeats, check that the backend runs.',
+  },
+  {
+    code: 'R4',
+    name: 'TableReadFailed',
+    why: 'The backend could not read the table from the chain, also after its tries.',
+    fix: 'Wait: the console connects again in 10 s. When this repeats, check that the backend runs and that the TON HTTP API answers.',
+  },
+];
+
+/** The fix text of each code in testnet mode, which has no faucet (demo.md *Error texts*). */
+export const TESTNET_FIXES: Readonly<Record<string, string>> = {
+  '47': 'Deposit <wallet> DGS or less.',
+  C5: 'Send TON to <address>',
+};
+
+/** The lines of a bounced open whose exit code the backend could not read (demo.md *Open a table form*). */
+export const BOUNCE_NO_CODE_TEXT = {
+  why: 'The deploy of the table bounced. The backend could not read the exit code of the failed table transaction.',
+  fix: 'Open a new table.',
+} as const;
 
 /** The why text and the fix text of a code that no action of the console causes (demo.md *Error texts*). */
 export const FALLBACK_TEXT = {
@@ -183,14 +231,19 @@ export const fillSlots = (template: string, values: SlotValues): string =>
 
 /**
  * The reaction to a refused action: the code and its name, the why line and the fix line, with the
- * current value in each slot. A code with no row gets the fallback lines.
+ * current value in each slot. A code with no row gets the fallback lines. In testnet mode, a code
+ * with a fix that names the faucet gets the fix text with no faucet step.
  *
  * @param code - The code, for example `1203` or `C5`.
  * @param name - The name of the code.
  * @param values - The value of each slot.
+ * @param mode - The mode of the console.
  */
-export const refusedReaction = (code: string, name: string, values: SlotValues): RefusedReaction => {
-  const text = ERROR_TEXTS.find((row) => row.code === code) ?? FALLBACK_TEXT;
+export const refusedReaction = (code: string, name: string, values: SlotValues, mode: Mode): RefusedReaction => {
+  // A testnet code and a code of the first table can share the code -1, so the name picks the row.
+  const testnetText = TESTNET_ERROR_TEXTS.find((row) => row.code === code && row.name === name) ?? null;
+  const text = testnetText ?? ERROR_TEXTS.find((row) => row.code === code) ?? FALLBACK_TEXT;
+  const fix = (mode === 'testnet' ? TESTNET_FIXES[code] : undefined) ?? text.fix;
 
-  return { kind: 'refused', head: `${code} ${name}`, why: `Why: ${fillSlots(text.why, values)}`, fix: `Fix: ${fillSlots(text.fix, values)}` };
+  return { kind: 'refused', head: `${code} ${name}`, why: `Why: ${fillSlots(text.why, values)}`, fix: `Fix: ${fillSlots(fix, values)}` };
 };

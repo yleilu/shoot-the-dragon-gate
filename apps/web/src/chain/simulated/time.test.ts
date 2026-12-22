@@ -113,6 +113,22 @@ describe('chain time', () => {
     expect(clockReads.count).toBeGreaterThan(readsAtStart);
   });
 
+  test('demo#2 a block runs one tick at its start', async () => {
+    const clock = createFakeClock();
+    const timer = createFakeTimer();
+    const run = createSerialRunner();
+    const chain = await createSimulatedChain({ clock, timer, run, blockMs: 400 });
+    await chain.testControls.moveChainTime(60);
+
+    clock.advance(1200);
+    timer.fire();
+    await run(async () => undefined);
+
+    expect(timer.intervals()).toEqual([400]);
+    expect(chain.blockNumber()).toBe(1);
+    expect(chain.snapshot().chainTime).toBe(secondsOf(clock.now()) + 60);
+  });
+
   test('demo#2 a failed tick goes to the error handler and the next tick still runs', async () => {
     const clock = createFakeClock();
     const timer = createFakeTimer();

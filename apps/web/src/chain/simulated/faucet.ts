@@ -1,8 +1,9 @@
 import type { Address } from '@ton/core';
 import { UNIT } from '../../game/format';
-import type { TestControls } from '../types';
+import type { ActionResult, TestControls } from '../types';
 import type { ActionContext } from './actions';
 import { mintDgs } from './jetton';
+import type { LoggedSend } from './tables';
 
 export type Faucets = Pick<TestControls, 'faucetTon' | 'faucetDgs' | 'faucetMaintainer'>;
 
@@ -14,13 +15,14 @@ const TON_TRANSFER = 'TonTransfer';
 const MINT = 'MintNewJettons';
 
 /**
- * Creates the faucets of the test controls. Each runs on the serial runner, sends from `operator`
- * and logs the message. The maintainer faucet only adds TON to the maintainer wallet.
+ * Creates the faucets of the test controls. Each runs on the serial runner and puts its message from
+ * `operator` on the list of the next block. It waits for the result outside the job and logs the
+ * message (`demo.md` *Blocks*). The maintainer faucet only adds TON to the maintainer wallet.
  *
- * @param context - The world, the table registry, the serial runner and the publish step.
+ * @param context - The world, the table registry, the serial runner and the step after a send.
  */
 export const createFaucets = (context: ActionContext): Faucets => {
-  const { world, tables, run, publish } = context;
+  const { world, tables, run, afterSend } = context;
   const { operator, minter } = world;
 
   const walletOf = (player: string): Address => {
@@ -32,32 +34,28 @@ export const createFaucets = (context: ActionContext): Faucets => {
     return found.wallet.address;
   };
 
-  const sendTon = (to: Address) =>
-    run(async () => {
-      const result = await tables.sendOther({
-        from: 'operator',
-        to,
-        op: TON_TRANSFER,
-        send: () => operator.send({ to, value: FAUCET_TON, bounce: false }),
-      });
-      await publish();
+  const sendFaucet = async (message: LoggedSend): Promise<ActionResult> => {
+    const { settled } = await run(async () => {
+      const sent = await tables.enqueue(message);
+      await afterSend(sent.settled);
 
-      return result;
+      return sent;
     });
+
+    return settled;
+  };
+
+  const sendTon = (to: Address): Promise<ActionResult> =>
+    sendFaucet({ from: 'operator', to, op: TON_TRANSFER, send: () => operator.send({ to, value: FAUCET_TON, bounce: false }) });
 
   return {
     faucetTon: (player) => sendTon(walletOf(player)),
     faucetDgs: (player) =>
-      run(async () => {
-        const result = await tables.sendOther({
-          from: 'operator',
-          to: minter.address,
-          op: MINT,
-          send: () => mintDgs({ operator, minter }, walletOf(player), FAUCET_DGS),
-        });
-        await publish();
-
-        return result;
+      sendFaucet({
+        from: 'operator',
+        to: minter.address,
+        op: MINT,
+        send: () => mintDgs({ operator, minter }, walletOf(player), FAUCET_DGS),
       }),
     faucetMaintainer: () => sendTon(world.maintainer.address),
   };

@@ -5,6 +5,7 @@ import { ranksOf, sendRanks, tableState } from './support/flow';
 import { openTablePage, openTable } from './support/lobby';
 import { nextCardsButton, nextCardsPopover, openNextCards, selectRank, sendFromPopover } from './support/next-cards';
 import { expectHint, expectReaction } from './support/reaction';
+import { cardButton } from './support/scenarios';
 import { deposit, openTestTable, rowAction } from './support/table';
 import { expect, test } from './support/test';
 
@@ -39,7 +40,7 @@ const drawEachSix = async (page: Page): Promise<string> => {
   await rowAction(page, 'Bob', 'Join');
   await rowAction(page, 'Alice', 'Join');
   const second = await sendRanks(page, ['6', '6', '2']);
-  await rowAction(page, 'Bob', 'Pass');
+  await cardButton(page, 'Pass').click();
   await expect(page.getByTestId('turn-player')).toHaveText('Alice');
   const gates = [first, second].map(ranksOf).flatMap((ranks) => ranks.slice(-3, -1));
   expect(gates).toEqual([SIX, SIX, SIX, SIX]);
@@ -114,7 +115,11 @@ test('demo#8 case 40: with adjacent gate ranks, the Hit card select is disabled,
   await selectRank(page, 'Gate 1', '5');
   await selectRank(page, 'Gate 2', '6');
 
+  const rank = await hitCard.inputValue();
   await expectHint(page, hitCard, 'Adjacent gates draw no hit card. Pick gate ranks that are not adjacent to enable it.');
+  // The keys of the keyboard leave the rank of the disabled select as it is.
+  await hitCard.press('ArrowDown');
+  expect(await hitCard.inputValue()).toBe(rank);
   await selectRank(page, 'Gate 2', '9');
   await expect(hitCard).toBeEnabled();
 });

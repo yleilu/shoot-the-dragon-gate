@@ -8,6 +8,10 @@ enum TableError {
     NotInitialState = 1004
     BlindZero = 1005
     TurnTimeTooLong = 1006
+    // Init
+    NotInitialized = 1007
+    NotLobby = 1008
+    AlreadyInitialized = 1009
     // Fees
     NotEnoughTon = 1100
     // Seats

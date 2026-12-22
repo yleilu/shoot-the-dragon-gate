@@ -4,5 +4,11 @@ docs/scratch/
 node_modules/
 .impeccable.md
 apps/web/dist/
+apps/web/dist-demo/
 apps/web/test-results/
 apps/web/playwright-report/
+.env
+.env.*
+!.env.example
+*.local.json
+*.keys.json

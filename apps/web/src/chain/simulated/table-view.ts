@@ -4,7 +4,7 @@ import { gameTable } from '@stdg/contracts-ts';
 import type { TestGameTable } from '@stdg/contracts-ts';
 import { afterDraw } from '../../game/queue-copy';
 import { applyRoundStarted, fullShoe, removeCard } from '../../game/shoe-copy';
-import { CLIENT_VERSION } from '../../version';
+import { CLIENT_VERSION, majorMinor } from '../../version';
 import type { Choice, HistoryEntry, Outcome, RoundEntry, SeatView, TableConfigView, TableView, TurnView } from '../types';
 import type { TableEvent } from './events';
 
@@ -52,9 +52,6 @@ const signedAmount = (outcome: Outcome, amount: bigint): bigint => {
 
   return LOSSES.has(outcome) ? -amount : 0n;
 };
-
-/** The MAJOR.MINOR of a version, for example `0.1` of `0.1.7` (`versioning.md` *Checks of the web client*). */
-export const majorMinor = (version: string): string => version.split('.').slice(0, 2).join('.');
 
 interface Fold {
   readonly view: TableView;
@@ -123,6 +120,9 @@ const foldEvent = (fold: Fold, event: TableEvent, events: readonly TableEvent[],
     case 'RoundStarted': {
       const gate1 = Number(event.gate1);
       const gate2 = Number(event.gate2);
+      if (view.config === null) {
+        throw new Error(`RoundStarted ${event.roundId} on the table ${view.address}, which is not ready`);
+      }
       const reshuffled = applyRoundStarted(view.shoeCopy, view.config.deckCount, gate1, gate2);
 
       return {
@@ -177,12 +177,58 @@ const foldEvent = (fold: Fold, event: TableEvent, events: readonly TableEvent[],
  * @param names - The player names by raw address.
  */
 export const foldEvents = (view: TableView, events: readonly TableEvent[], names: PlayerNames): TableView =>
-  events.reduce<Fold>((fold, event) => foldEvent(fold, event, events, names), { view, gates: new Map(), pot: view.pot })
-    .view;
+  foldEventGroups(view, [events], names);
 
-const readConfig = async (table: SandboxContract<TestGameTable>): Promise<TableConfigView> => {
-  const config = await table.getConfig();
+/**
+ * Folds the events of several messages, in order, into the event parts of a table view. The gates
+ * of a `RoundStarted` stay for the `RoundEnded` of a later message.
+ *
+ * @param view - The table view before the first message.
+ * @param groups - The events of each message, in order.
+ * @param names - The player names by raw address.
+ * @param after - An optional change of the view after the events of the message `index`.
+ */
+export const foldEventGroups = (
+  view: TableView,
+  groups: readonly (readonly TableEvent[])[],
+  names: PlayerNames,
+  after?: (index: number, view: TableView) => TableView,
+): TableView => foldEachGroup(view, groups, names, after).at(-1) ?? view;
+
+/**
+ * Folds the events of several messages, in order, as `foldEventGroups` does. Gives the view after
+ * each message, so that a caller can tell which message made each history entry.
+ *
+ * @param view - The table view before the first message.
+ * @param groups - The events of each message, in order.
+ * @param names - The player names by raw address.
+ * @param after - An optional change of the view after the events of the message `index`.
+ */
+export const foldEachGroup = (
+  view: TableView,
+  groups: readonly (readonly TableEvent[])[],
+  names: PlayerNames,
+  after?: (index: number, view: TableView) => TableView,
+): readonly TableView[] =>
+  groups
+    .reduce<readonly Fold[]>((folds, events, index) => {
+      const outer = folds.at(-1) ?? { view, gates: new Map(), pot: view.pot };
+      const folded = events.reduce<Fold>((fold, event) => foldEvent(fold, event, events, names), outer);
+
+      return [...folds, after === undefined ? folded : { ...folded, view: after(index, folded.view) }];
+    }, [])
+    .map((fold) => fold.view);
+
+/** The config of a table, or `null` when `get_version()` gives 0.0.0: the table is not ready (`demo.md` *Table not ready*). */
+const readConfig = async (table: SandboxContract<TestGameTable>): Promise<TableConfigView | null> => {
   const [major, minor, patch] = await table.getVersion();
+  if (major === 0n && minor === 0n && patch === 0n) {
+    return null;
+  }
+  const config = await table.getConfig();
+  if (config === null) {
+    throw new Error(`Table ${table.address.toRawString()} has the version ${major}.${minor}.${patch} and no config`);
+  }
 
   return {
     blind: config.blind,
@@ -255,8 +301,9 @@ export const readTableView = async (
 
   return {
     ...view,
+    ready: config !== null,
     config,
-    compatible: majorMinor(config.version) === majorMinor(CLIENT_VERSION),
+    compatible: config === null || majorMinor(config.version) === majorMinor(CLIENT_VERSION),
     seats: await readSeats(table, names),
     balances: await readBalances(table),
     pot,
@@ -283,6 +330,8 @@ export const openTableView = async (
   const start: TableView = {
     address: table.address.toRawString(),
     ...identity,
+    read: 'ready',
+    ready: false,
     config,
     compatible: false,
     seats: [],
@@ -292,14 +341,19 @@ export const openTableView = async (
     lastPotChange: null,
     roundId: 0n,
     turn: null,
+    prediction: null,
+    rollbacks: [],
     history: [],
     skipMarks: new Set(),
-    shoeCopy: fullShoe(config.deckCount),
+    shoeCopy: config === null ? [] : fullShoe(config.deckCount),
     cardsLeft: 0,
     queueCopy: [],
     queueFiller: false,
     nextCardsResult: null,
     lastTimeout: null,
+    timeoutFailing: null,
+    readFailed: false,
+    outOfDateVersion: null,
   };
 
   return readTableView(table, start, names);

@@ -5,7 +5,8 @@ import type { LoggedMessage } from '../../src/chain/simulated/chain';
 import { messageLog } from './console';
 import { closeNextCards, openNextCards, selectRank, sendFromPopover } from './next-cards';
 import type { Preset } from './next-cards';
-import { deposit, rowAction } from './table';
+import { cardButton, cardShoot } from './scenarios';
+import { deposit, openTestTable, rowAction } from './table';
 
 /** Reads the state of `table` through `window.__stdgSim`. The read writes nothing. */
 export const tableState = async (page: Page, table: string): Promise<HandleTable> => {
@@ -99,13 +100,10 @@ export const clickScreensUntil = async (page: Page, target: Locator | null = nul
   return clicked;
 };
 
-/** Clicks the row action `action` of `name` and waits for its message in the message log. */
-export const rowMessage = async (page: Page, name: string, action: 'Join' | 'Leave' | 'Pass'): Promise<LoggedMessage> => {
+/** Runs `press` and waits until the message log holds the message `action` from `name`. Gives that message. */
+const sentBy = async (page: Page, name: string, action: string, press: () => Promise<void>): Promise<LoggedMessage> => {
   const start = (await messageLog(page)).length;
-  await page
-    .locator(`[data-testid="seated-row-${name}"], [data-testid="bench-row-${name}"]`)
-    .getByRole('button', { name: action, exact: true })
-    .click();
+  await press();
   await expect.poll(async () => (await messagesFrom(page, start)).some(({ op, from }) => op === action && from === name)).toBe(true);
   const sent = (await messagesFrom(page, start)).find(({ op, from }) => op === action && from === name);
   if (sent === undefined) {
@@ -113,6 +111,25 @@ export const rowMessage = async (page: Page, name: string, action: 'Join' | 'Lea
   }
 
   return sent;
+};
+
+/** Clicks the row action `action` of `name` and waits for its message in the message log. */
+export const rowMessage = async (page: Page, name: string, action: 'Join' | 'Leave'): Promise<LoggedMessage> =>
+  sentBy(page, name, action, () =>
+    page
+      .locator(`[data-testid="seated-row-${name}"], [data-testid="bench-row-${name}"]`)
+      .getByRole('button', { name: action, exact: true })
+      .click(),
+  );
+
+/**
+ * Checks that the on-turn card shows the turn of `name`, presses its button `action` and waits for
+ * the message in the message log.
+ */
+export const cardMessage = async (page: Page, name: string, action: 'Shoot' | 'Pass'): Promise<LoggedMessage> => {
+  await expect(page.getByTestId('turn-player')).toHaveText(name);
+
+  return sentBy(page, name, action, () => cardButton(page, action).click());
 };
 
 /** The player on turn on the chain. */
@@ -164,13 +181,13 @@ export const sendWinningRanks = async (page: Page, candidates: readonly RankName
 
 /**
  * Sends winning ranks with the next cards control during the waiting turn, then the player on turn
- * passes with the row button. The chain connection drops the filler before the Pass, so the next
+ * passes on the on-turn card. The chain connection drops the filler before the Pass, so the next
  * round deals the ranks. Gives the player that passed.
  */
 export const passWithPreset = async (page: Page, table: string): Promise<string> => {
   const player = await playerOnTurn(page, table);
   await sendWinningRanks(page);
-  const pass = await rowMessage(page, player, 'Pass');
+  const pass = await cardMessage(page, player, 'Pass');
   expect(pass.ok).toBe(true);
   // The log records the message before the table view folds its events, so wait for the new turn.
   await expect.poll(async () => (await tableState(page, table)).turn?.player).not.toBe(player);
@@ -200,3 +217,33 @@ export const hasEntry =
   (kind: 'round' | 'skip' | 'removal', player: string) =>
   ({ history }: HandleTable): boolean =>
     history.some((entry) => entry.kind === kind && entry.player === player);
+
+// A balance of 0 can have no ledger entry.
+export const balanceOf = async (page: Page, table: string, name: string): Promise<string> =>
+  (await tableState(page, table)).balances[name] ?? '0';
+
+/**
+ * Seats Carol, Bob and Alice in this order, with the Post preset before the first Join. Carol
+ * deposits 3 blinds and pays the blind at her first turn. Her Shoot of one blind hits a post and
+ * loses 2 blinds, so her balance is 0. Gives the table address.
+ */
+export const carolLosesHerBalance = async (page: Page): Promise<string> => {
+  const table = await openTestTable(page);
+  await deposit(page, 'Carol', '3');
+  await deposit(page, 'Bob', '50');
+  await deposit(page, 'Alice', '50');
+  await sendPreset(page, 'Post');
+  await rowAction(page, 'Carol', 'Join');
+  await rowAction(page, 'Bob', 'Join');
+  await rowAction(page, 'Alice', 'Join');
+  await expect(page.getByTestId('turn-player')).toHaveText('Carol');
+  await expect(page.getByTestId('bet-amount')).toHaveText('1.00');
+
+  await cardShoot(page);
+
+  await expect.poll(() => balanceOf(page, table, 'Carol')).toBe('0');
+  // The gates of the next round come from random(). They can be adjacent, so the card can wait.
+  await clickScreensUntil(page);
+
+  return table;
+};

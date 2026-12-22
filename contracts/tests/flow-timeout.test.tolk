@@ -17,11 +17,11 @@ import "@tests/helpers/table-setup"
 get fun `test round#6 the turn deadline is the block time plus the turn time`() {
     val table = deployTestTable({ minPlayers: 2, turnTime: 60 });
     queueCards(table, [2, 9]);
-    table.sendJoin(player(1).address, { value: MIN_TON_JOIN, bounce: true });
+    table.sendJoin(player(1).address, { value: minTonJoin(), bounce: true });
     val t0 = testing.getNow();
     testing.setNow(t0 + 10);
     expect(
-        table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true }),
+        table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true }),
     ).toHaveSuccessfulTx({ to: table.address });
     expect(table.getRound().turn!.deadline).toEqual(t0 + 10 + 60);
     expect(table.getUpkeepState().turnDeadline).toEqual(t0 + 10 + 60);
@@ -29,7 +29,7 @@ get fun `test round#6 the turn deadline is the block time plus the turn time`() 
 
 // p1 is on turn with the gates 3 and 9. The queue also holds the gates 28 and 35 of p2.
 fun timeoutTable(turnTime: int): TestGameTable {
-    val table = deployTestTable({ minPlayers: 2, turnTime: turnTime });
+    val table = deployTestTable({ minPlayers: 2, turnTime: turnTime, tableIndex: turnTime });
     queueCards(
         table,
         [3, 9, 28, 35],
@@ -39,7 +39,7 @@ fun timeoutTable(turnTime: int): TestGameTable {
 }
 
 fun sendTimeoutFrom(table: TestGameTable, from: address, roundId: int): SendResultList {
-    return table.sendTimeout(from, roundId, { value: MIN_TON_TIMEOUT, bounce: true });
+    return table.sendTimeout(from, roundId, { value: minTonTimeout(), bounce: true });
 }
 
 // The Timeout fails with `exitCode`, and no getter value changes.
@@ -153,7 +153,7 @@ get fun `test round#6 a second Timeout with the same round id fails and changes 
 }
 
 get fun `test round#6 a Timeout when no turn waits fails with 1304`() {
-    val table = deployTestTable({ minPlayers: 2, turnTime: 65 });
+    val table = deployTestTable({ minPlayers: 2, tableIndex: 65 });
     queueCards(
         table,
         [3, 9, 28, 35],
@@ -164,7 +164,7 @@ get fun `test round#6 a Timeout when no turn waits fails with 1304`() {
     expectTimeoutRejected(table, maintainer().address, 0, 1304);
     // Positive: when a turn waits, a Timeout for it succeeds at its deadline.
     expect(
-        table.sendJoin(player(2).address, { value: MIN_TON_JOIN, bounce: true }),
+        table.sendJoin(player(2).address, { value: minTonJoin(), bounce: true }),
     ).toHaveSuccessfulTx({ to: table.address });
     testing.setNow(table.getUpkeepState().turnDeadline);
     timeoutOnTurn(table);
@@ -176,10 +176,10 @@ get fun `test round#6 after the deadline a Shoot and a Pass from the player on t
     testing.setNow(table.getUpkeepState().turnDeadline);
     val before = table.snapshot();
     expect(
-        table.sendShoot(p1, TEST_BLIND, null, { value: MIN_TON_SHOOT, bounce: true }),
+        table.sendShoot(p1, TEST_BLIND, null, { value: minTonShoot(), bounce: true }),
     ).toHaveFailedTx({ to: table.address, exitCode: 1302 });
     expect(table.snapshot()).toEqual(before);
-    expect(table.sendPass(p1, { value: MIN_TON_PASS, bounce: true })).toHaveFailedTx({
+    expect(table.sendPass(p1, { value: minTonPass(), bounce: true })).toHaveFailedTx({
         to: table.address,
         exitCode: 1302,
     });
@@ -197,7 +197,7 @@ fun timeoutAtDeadline(table: TestGameTable): SendResultList {
 }
 
 get fun `test round#6 a second Timeout in a row removes the seat and moves no money`() {
-    val table = deployTestTable({ minPlayers: 2, turnTime: 67 });
+    val table = deployTestTable({ minPlayers: 2, tableIndex: 67 });
     queueCards(
         table,
         [
@@ -249,7 +249,7 @@ get fun `test round#6 a second Timeout in a row removes the seat and moves no mo
 }
 
 get fun `test round#6 a second Timeout of the last player in the seat order wraps the turn`() {
-    val table = deployTestTable({ minPlayers: 2, turnTime: 68 });
+    val table = deployTestTable({ minPlayers: 2, tableIndex: 68 });
     queueCards(
         table,
         [
@@ -287,9 +287,9 @@ get fun `test round#6 a second Timeout of the last player in the seat order wrap
 }
 
 // p1 gets a Timeout, a Shoot or a Pass (`act`) in a later turn, then a Timeout. p2 passes between.
-// The turn time differs for each table, so each table has its own address.
+// The table index differs for each table, so each table has its own address.
 fun timeoutActTimeout(act: int, turnTime: int): TestGameTable {
-    val table = deployTestTable({ minPlayers: 2, turnTime: turnTime });
+    val table = deployTestTable({ minPlayers: 2, turnTime: turnTime, tableIndex: turnTime });
     // The hit card 11 (rank 11) is outside the gates 41 and 48 (ranks 2 and 9): the Shoot loses.
     if (act == 0) {
         queueCards(
@@ -338,7 +338,7 @@ fun timeoutActTimeout(act: int, turnTime: int): TestGameTable {
         passOnTurn(table);
     } else {
         expect(
-            table.sendShoot(p1, TEST_BLIND, null, { value: MIN_TON_SHOOT, bounce: true }),
+            table.sendShoot(p1, TEST_BLIND, null, { value: minTonShoot(), bounce: true }),
         ).toHaveSuccessfulTx({ to: table.address });
     }
     // The valid Pass or Shoot sets the timeout count to 0.
@@ -360,7 +360,7 @@ get fun `test round#6 a Shoot or a Pass between two Timeouts keeps the seat`() {
 }
 
 get fun `test round#6 the timeout count stays when a pot ends`() {
-    val table = deployTestTable({ minPlayers: 3, turnTime: 70 });
+    val table = deployTestTable({ minPlayers: 3, tableIndex: 70 });
     // p2 gets 15 and 22, and the hit card 31 (rank 5) wins.
     queueCards(
         table,
@@ -386,7 +386,7 @@ get fun `test round#6 the timeout count stays when a pot ends`() {
         player(2).address,
         150,
         null,
-        { value: MIN_TON_SHOOT, bounce: true },
+        { value: minTonShoot(), bounce: true },
     );
     expect(shot).toHaveSuccessfulTx({ to: table.address });
     expect(eventsOf<PotEnded>(shot, table.address).size()).toEqual(1);

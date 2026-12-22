@@ -15,6 +15,21 @@ struct (0x51c813df) OpenTable {
     params: TableParams
 }
 
+// Sent by a table to the lobby of its origin when it stores its table wallet (contracts/lobby.md,
+// Table ready). It carries the TON that is left from InitTable.
+struct (0xb1fa99ab) TableReady {
+    tableIndex: uint64
+}
+
+// The event of the lobby when it accepts a TableReady. `opener` is null and `queryId` is 0 when
+// the pending open expired.
+struct (0xaaa28c5e) TableOpened {
+    queryId: uint64
+    opener: address?
+    tableIndex: uint64
+    table: address
+}
+
 // Sent to the opener when a check of the open fails. It carries the remaining TON.
 struct (0x807324c9) TableOpenRefused {
     queryId: uint64

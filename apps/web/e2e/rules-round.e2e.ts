@@ -3,7 +3,7 @@ import type { LoggedMessage } from '../src/chain/simulated/chain';
 import { messageLog, tick } from './support/console';
 import { CENTS, expectMoney } from './support/money';
 import { cardButton, cardShoot, lowerBetTo, onTurnCard, raiseBetTo } from './support/scenarios';
-import { deposit, openTestTable, rowAction, seatTwo } from './support/table';
+import { deposit, openTestTable, seatTwo } from './support/table';
 import { expect, test } from './support/test';
 
 // Card value v is rank v % 13 (A = 0) of suit floor(v / 13): ♠, ♥, ♦, ♣. Each queue holds each card
@@ -184,9 +184,9 @@ test('round#6 only the maintainer ends an expired turn, and the second Timeout i
   await seatTwo(page, { first: 'Bob', second: 'Alice', queue: [2, 8, 1, 9, 3, 10] });
 
   await tick(page, PAST_DEADLINE_SECONDS);
-  await rowAction(page, 'Bob', 'Pass');
+  await cardButton(page, 'Pass').click();
 
-  await expect(page.getByTestId('row-result-Bob')).toHaveText('1302 TurnExpired');
+  await expect(page.getByTestId('card-result')).toHaveText('1302 TurnExpired');
   expect(await messages(page, 'Timeout')).toHaveLength(0);
 
   await page.getByTestId('status-bar').getByRole('button', { name: 'Faucet +10 TON' }).click();

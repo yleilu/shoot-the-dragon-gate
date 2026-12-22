@@ -7,16 +7,10 @@ import {
   gameLobby,
   JettonWallet,
   jettonWallet,
-  MIN_TON_JOIN,
-  MIN_TON_LEAVE,
-  MIN_TON_OPEN_TABLE,
-  MIN_TON_PASS,
-  MIN_TON_SET_NEXT_CARDS,
-  MIN_TON_SHOOT,
-  MIN_TON_TIMEOUT,
-  MIN_TON_WITHDRAW,
+  minTon,
   testGameTable,
 } from '@stdg/contracts-ts';
+import type { FeeMessage } from '@stdg/contracts-ts';
 import { UNIT } from '../src/game/format';
 import { firstFailedTransaction, startSimulated } from '../src/chain/simulated/start';
 import type { SimulatedWorld } from '../src/chain/simulated/start';
@@ -84,35 +78,36 @@ describe('gas probe', () => {
     const bob = playerWallet(world, 'Bob');
     const carol = playerWallet(world, 'Carol');
     const bounce = { bounce: true };
+    const ton = (message: FeeMessage): bigint => minTon(message, world.feePrices());
 
     expectSuccess('Deposit Alice', await deposit(world, 'Alice', 50n * UNIT));
     expectSuccess('Deposit Bob', await deposit(world, 'Bob', 50n * UNIT));
     expectSuccess(
       'SetNextCards',
-      await testTable.sendSetNextCards(operator.getSender(), MIN_TON_SET_NEXT_CARDS, { cards: { ref: nextCards(QUEUE) } }, bounce),
+      await testTable.sendSetNextCards(operator.getSender(), ton('SetNextCards'), { cards: { ref: nextCards(QUEUE) } }, bounce),
     );
-    expectSuccess('Join Bob', await testTable.sendJoin(bob.getSender(), MIN_TON_JOIN, {}, bounce));
-    expectSuccess('Join Alice', await testTable.sendJoin(alice.getSender(), MIN_TON_JOIN, {}, bounce));
-    expectSuccess('Shoot', await testTable.sendShoot(bob.getSender(), MIN_TON_SHOOT, { bet: UNIT, choice: null }, bounce));
-    expectSuccess('Pass', await testTable.sendPass(alice.getSender(), MIN_TON_PASS, {}, bounce));
+    expectSuccess('Join Bob', await testTable.sendJoin(bob.getSender(), ton('Join'), {}, bounce));
+    expectSuccess('Join Alice', await testTable.sendJoin(alice.getSender(), ton('Join'), {}, bounce));
+    expectSuccess('Shoot', await testTable.sendShoot(bob.getSender(), ton('Shoot'), { bet: UNIT, choice: null }, bounce));
+    expectSuccess('Pass', await testTable.sendPass(alice.getSender(), ton('Pass'), {}, bounce));
 
     const { roundId, turn } = await testTable.getRound();
     if (turn === null) {
       throw new Error('No turn waits for Bob');
     }
     world.blockchain.now = Number(turn.deadline) + 1;
-    expectSuccess('Timeout', await testTable.sendTimeout(maintainer.getSender(), MIN_TON_TIMEOUT, { roundId }, bounce));
+    expectSuccess('Timeout', await testTable.sendTimeout(maintainer.getSender(), ton('Timeout'), { roundId }, bounce));
     const after = await testTable.getRound();
     expect(after.turn === null ? null : after.turn.player.equals(alice.address)).toBe(true);
 
-    expectSuccess('Leave', await testTable.sendLeave(bob.getSender(), MIN_TON_LEAVE, {}, bounce));
+    expectSuccess('Leave', await testTable.sendLeave(bob.getSender(), ton('Leave'), {}, bounce));
     const bobBalance = await testTable.getBalance(bob.address);
     expect(bobBalance).toBeGreaterThan(0n);
-    expectSuccess('Withdraw', await testTable.sendWithdraw(bob.getSender(), MIN_TON_WITHDRAW, { amount: bobBalance }, bounce));
+    expectSuccess('Withdraw', await testTable.sendWithdraw(bob.getSender(), ton('Withdraw'), { amount: bobBalance }, bounce));
     expect(await testTable.getBalance(bob.address)).toBe(0n);
 
     const params = gameLobby.TableParams.create({ blind: UNIT, turnTime: 30n, deckCount: 1n, minPlayers: 2n, maxSeats: 6n });
-    expectSuccess('OpenTable', await lobby.sendOpenTable(carol.getSender(), MIN_TON_OPEN_TABLE, { queryId: 1n, params }, bounce));
+    expectSuccess('OpenTable', await lobby.sendOpenTable(carol.getSender(), ton('OpenTable'), { queryId: 1n, params }, bounce));
     expect(await lobby.getNextTableIndex()).toBe(1n);
   });
 });

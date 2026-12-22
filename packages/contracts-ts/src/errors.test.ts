@@ -44,6 +44,13 @@ describe('errorName', () => {
     expect(errorName(0xffff)).toBe('UnknownOpcode');
   });
 
+  test('demo#1 errorName names the init codes 1007 to 1009 and the lobby code 1801', () => {
+    expect(errorName(1007)).toBe('NotInitialized');
+    expect(errorName(1008)).toBe('NotLobby');
+    expect(errorName(1009)).toBe('AlreadyInitialized');
+    expect(errorName(1801)).toBe('NotLobbyTable');
+  });
+
   test('demo#1 errorName gives exit <code> for another code', () => {
     expect(errorName(7)).toBe('exit 7');
   });

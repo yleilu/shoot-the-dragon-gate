@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { UNIT } from '../../game/format';
 import type { LoggedMessage, SimulatedChain } from './chain';
-import { expectOk, seatTwo, startTestChain, testTableOf, tickAt } from './support';
+import { expectOk, inBlocks, jobsDone, nextBlock, seatTwo, startTestChain, testTableOf, tickAt } from './support';
+import type { Settle } from './support';
 
 describe('next cards', () => {
   test('demo#4 SetNextCards replaces the queue and an empty list clears it', async () => {
@@ -17,8 +18,8 @@ describe('next cards', () => {
     expect(cleared).toEqual({ ok: true });
     expect(testTableOf(chain).queueCopy).toEqual([]);
     expect(chain.messageLog().filter(({ op }) => op === 'SetNextCards')).toEqual([
-      { from: 'operator', to: address, op: 'SetNextCards', cards: [5, 18, 31], roundId: null, ok: true },
-      { from: 'operator', to: address, op: 'SetNextCards', cards: [], roundId: null, ok: true },
+      { from: 'operator', to: address, op: 'SetNextCards', cards: [5, 18, 31], roundId: null, ok: true, block: 0, lastBlock: 0 },
+      { from: 'operator', to: address, op: 'SetNextCards', cards: [], roundId: null, ok: true, block: 0, lastBlock: 0 },
     ]);
   });
 
@@ -52,8 +53,8 @@ const turnRanks = (chain: SimulatedChain): readonly number[] => {
 };
 
 /** Seats Bob, Alice and, with `three`, Carol. Bob is on turn with 3♠ 9♠ (2 and 8). */
-const seatPlayers = async (chain: SimulatedChain, three: boolean): Promise<string> => {
-  const address = await seatTwo(chain, { queue: [2, 8] });
+const seatPlayers = async (chain: SimulatedChain, three: boolean, settle?: Settle): Promise<string> => {
+  const address = await seatTwo(chain, { queue: [2, 8], settle });
   if (three) {
     expectOk('Carol deposit', await chain.deposit('Carol', address, 50n * UNIT));
     expectOk('Carol join', await chain.join('Carol', address));
@@ -182,5 +183,64 @@ describe('demo#4 Send of the next cards control during a waiting turn', () => {
       { op: 'SetNextCards', cards: earlier, ok: true },
     ]);
     expect(testTableOf(chain)).toMatchObject({ queueCopy: earlier, queueFiller: true });
+  });
+
+  test('demo#4 demo#2 the filler guard with blocks', async () => {
+    const blockMs = 400;
+    const test = await startTestChain({ maintainerTon: 1n, blockMs });
+    const { chain } = test;
+    const settle = inBlocks(test, blockMs);
+    const address = await seatPlayers(chain, false, settle);
+    expectOk('send', await settle(chain.testControls.sendNextCards(address, POST)));
+    const earlier = chain.messageLog().at(-1)?.cards ?? [];
+    test.clock.set((testTableOf(chain).turn?.deadline ?? 0) * 1e3);
+    await nextBlock(test, blockMs);
+    const start = chain.messageLog().length;
+
+    expect(await settle(chain.pass('Bob', address))).toEqual({ ok: false, exitCode: 1302, name: 'TurnExpired' });
+    await jobsDone(test.run);
+    for (let blocks = 0; chain.messageLog().length < start + 3 && blocks < 30; blocks += 1) {
+      await nextBlock(test, blockMs);
+    }
+
+    const messages = chain.messageLog().slice(start);
+    expect(opsFrom(messages, 0)).toEqual([
+      { op: 'SetNextCards', cards: earlier.slice(1), ok: true },
+      { op: 'Pass', cards: null, ok: false },
+      { op: 'SetNextCards', cards: earlier, ok: true },
+    ]);
+    const [drop, pass, again] = messages;
+    // The SetNextCards and the Pass go on the list of one block, the SetNextCards first (demo.md *Next cards control*).
+    expect(pass?.block).toBe(drop?.block ?? -1);
+    // The SetNextCards with the earlier list goes on the list of the block after the result of the Pass.
+    expect(again?.block).toBe((pass?.lastBlock ?? 0) + 2);
+    expect(testTableOf(chain)).toMatchObject({ queueCopy: earlier, queueFiller: true });
+  });
+
+  test('demo#4 demo#2 after a Timeout ends the round, a refused Pass sends the earlier list no more', async () => {
+    const blockMs = 400;
+    const test = await startTestChain({ blockMs });
+    const { chain } = test;
+    const settle = inBlocks(test, blockMs);
+    const address = await seatPlayers(chain, false, settle);
+    expectOk('send', await settle(chain.testControls.sendNextCards(address, POST)));
+    const earlier = chain.messageLog().at(-1)?.cards ?? [];
+    const { roundId, turn } = testTableOf(chain);
+    // The Pass goes on the list before the turn deadline, and it reaches the table after the deadline.
+    test.clock.set((turn?.deadline ?? 0) * 1e3 - blockMs);
+    const start = chain.messageLog().length;
+
+    expect(await settle(chain.pass('Bob', address))).toEqual({ ok: false, exitCode: 1302, name: 'TurnExpired' });
+    await jobsDone(test.run);
+    for (let blocks = 0; blocks < 5; blocks += 1) {
+      await nextBlock(test, blockMs);
+    }
+
+    const messages = chain.messageLog().slice(start);
+    expect(messages.filter(({ op }) => op === 'Timeout')).toEqual([expect.objectContaining({ roundId, ok: true })]);
+    expect(messages.filter(({ op, cards }) => op === 'SetNextCards' && cards?.length === earlier.length)).toEqual([]);
+    expect(testTableOf(chain).roundId).toBe(roundId + 1n);
+    expect(turnRanks(chain)).toEqual([2, 8]);
+    expect(testTableOf(chain)).toMatchObject({ queueCopy: earlier.slice(3), queueFiller: false });
   });
 });

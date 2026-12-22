@@ -68,6 +68,21 @@ fun GameLobby.sendOpenTable(
     return net.send(from, genericMsg);
 }
 
+fun GameLobby.sendTableReady(
+    self,
+    from: address,
+    tableIndex: uint64,
+    config: SendParams = {},
+): SendResultList {
+    val genericMsg = createMessage({
+        bounce: config.bounce,
+        value: config.value,
+        dest: self.address,
+        body: TableReady { tableIndex },
+    });
+    return net.send(from, genericMsg);
+}
+
 /// Send message to the contract with a custom body cell
 fun GameLobby.sendAny(self, from: address, body: cell, config: SendParams = {}): SendResultList {
     val genericMsg = createMessage({
@@ -87,8 +102,8 @@ fun GameLobby.getNextTableIndex(self): int {
     return net.runGetMethod(self.address, "get_next_table_index");
 }
 
-fun GameLobby.getTableAddress(self, params: TableParams, tableIndex: int): address {
-    return net.runGetMethod(self.address, "get_table_address", [params, tableIndex]);
+fun GameLobby.getTableAddress(self, index: int): address {
+    return net.runGetMethod(self.address, "get_table_address", [index]);
 }
 
 fun GameLobby.getPendingOpens(self): map<address, PendingOpen> {

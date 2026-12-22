@@ -35,6 +35,7 @@ This spec sets how the system splits the work between the contracts, the backend
 10. The backend must fold each relayed Leave and each relayed Join into the current prediction at once. So the predicted next player follows the seat order.
 11. The backend must remove a prediction in three cases: the chain confirms its message, the message fails, or the confirmed state shows that the message cannot apply. Each state message must give each removed prediction with its outcome and the reason of a rollback. So each browser of the table reverts the same prediction for the same reason.
 12. Predictions must apply only in testnet mode and in the local demo of `demo.md`. Simulated mode makes no prediction.
+13. While browser tabs stay open with no user, the deployed backend must stay within the free-plan limit of 100,000 Durable Object rows written each day. An idle browser connection must cost the backend no more than a closed one. So no table object and no console object makes a periodic read for it. A connection is idle while its tab is hidden, or while its visible page gets no input for 5 minutes. A connection that sends no activity report within 30 s of its open counts as idle. The reads that a Timeout needs continue on an idle table (principle 9).
 
 ### Mandated mechanism
 - **MM1.** The backend computes each prediction with one implementation of the turn pass, the seat removal and the pot check. A differential test on the sandbox compares each prediction with the result of the contract, in the same way as `apps/web/src/chain/simulated/table-fold-differential.test.ts` — serves intent 9.
@@ -67,6 +68,9 @@ This spec sets how the system splits the work between the contracts, the backend
 - **Console object:** the Durable Object of the backend that reads the lobby data, the wallet data and the maintainer status for the testnet console (see *Console object*).
 - **Console channel:** the WebSocket from a browser of the testnet console to the console object.
 - **Console message:** a message that the console object sends to each browser through the console channel (see *Console object*).
+- **Activity report:** a message from a browser to the backend on a table WebSocket or on a console channel. It gives the state of that connection: active or idle (see *Idle connections*).
+- **Idle connection:** a table WebSocket or a console channel whose last activity report gives idle. A connection that sent no activity report within 30 s of its open is also idle (see *Idle connections*).
+- **Active connection:** a table WebSocket or a console channel that is open and not idle.
 - **Failed Timeout:** a Timeout that reached the table, whose transaction in the table failed with an exit code. It changed nothing (principle 6).
 - **Refused transaction:** a transaction of a table that failed with an exit code, whose sender is not the maintainer wallet and not GameLobby. The backend cannot tell a player wallet from a different sender. So a failed message from a different contract, for example a jetton wallet, is also a refused transaction. Also, the relay sends messages for a table. A failed transaction on the trace of such a message is also a refused transaction of the table (see *Chain reads*, time 2). An example is a jetton wallet of a player that refuses a Deposit with 47 before the table gets a message. It changed nothing (principle 6).
 - **Recent events:** the last 50 events of a table that its table object folded (see *State message*).
@@ -153,7 +157,7 @@ A prediction is not a copy of the state. The confirmed copy never holds a predic
 
 ### Backend platform
 
-Serves intents 2, 3 and 4.
+Serves intents 2, 3, 4 and 13.
 
 The backend runs on Cloudflare Workers, on the free plan. The free plan has these limits, and the operator accepts them:
 
@@ -161,7 +165,9 @@ The backend runs on Cloudflare Workers, on the free plan. The free plan has thes
 - When the free plan reaches a daily limit, the backend stops until 00:00 UTC. The game pauses (see *Backend stop*).
 - The free plan documents no CPU limit for a Durable Object.
 
-**Capacity.** The Durable Object duration limit of the free plan binds first. It is 13,000 GB-s each day, and the free plan bills 128 MB for each active Durable Object. A table object that reads the chain about every 2 s never sleeps. The console object that reads about every 5 s never sleeps either. In a full day, one such object uses about 10,800 GB-s. So the free plan gives about 29 object-hours each day. A demo with the console open and 1 table with a connected browser uses 2 objects, so it can run about 14 hours each day. With 2 such tables, it can run about 9 hours each day. A table object with no connected browser uses duration only for its reads at the times of *Chain reads*. The console object with no open console channel uses no duration.
+**Capacity.** The Durable Object duration limit of the free plan binds first. It is 13,000 GB-s each day, and the free plan bills 128 MB for each active Durable Object. A table object that reads the chain about every 2 s never sleeps. The console object that reads about every 5 s never sleeps either. In a full day, one such object uses about 10,800 GB-s. So the free plan gives about 29 object-hours each day. A demo with the console in use and 1 table with an active connection uses 2 objects, so it can run about 14 hours each day. With 2 such tables, it can run about 9 hours each day. A table object with no active connection uses duration only for its reads at the times 2 to 4 of *Chain reads*. The console object with no active console channel uses no duration.
+
+**Rows written.** The free plan allows 100,000 rows written each day for all Durable Objects together. Each `setAlarm` writes 1 row, and each storage write writes at least 1 row. So a table object that reads about every 2 s writes at least 43,200 rows in a full day. The console object that reads about every 5 s writes at least 17,280. Over the limit, each request to a Durable Object fails until 00:00 UTC (see *Backend stop*). An idle connection gets no periodic read (see *Idle connections*). So a tab that stays open with no user writes no more rows than a closed tab (intent 13).
 
 The backend has these parts:
 
@@ -196,10 +202,10 @@ Serves intents 2 and 4.
 
 | Source | Requests | Rate |
 |---|---|---|
-| Table object, read every 2 s with a connected browser | The account of the table and the block time: 2. The new transactions, when the last `lt` changed: 1. Total up to 3 | 1.5 each second |
+| Table object, read every 2 s with an active connection | The account of the table and the block time: 2. The new transactions, when the last `lt` changed: 1. Total up to 3 | 1.5 each second |
 | Table object, fee prices | Config parameters 21 and 25: 2, at most one time each 60 s | 0.03 each second |
 | Table object, search every 3 s for a Timeout in flight or a relayed message | 1 for each search | 0.33 each second for each message |
-| Console object, read every 5 s with an open console channel | One batched read of the accounts of the maintainer wallet and GameLobby, one batched read of the test player wallets, one batched read of their jetton wallets, and the block time: 4. The new transactions of GameLobby, when its last `lt` changed: 1. Total up to 5 | 1 each second |
+| Console object, read every 5 s with an active console channel | One batched read of the accounts of the maintainer wallet and GameLobby, one batched read of the test player wallets, one batched read of their jetton wallets, and the block time: 4. The new transactions of GameLobby, when its last `lt` changed: 1. Total up to 5 | 1 each second |
 | Console object, fee prices | 2, at most one time each 60 s | 0.03 each second |
 | Wallet object, each Timeout | The seqno of the maintainer wallet: 1, and 1 more each 1 s while the message before it waits (see *Wallet object*). The send: 1 | 2 or more for each Timeout |
 
@@ -218,7 +224,7 @@ These reads do not repeat at a fixed rate, so the table does not hold them:
 
 Only the console object reads the maintainer balance (see *State message*). The Timeout count comes from the wallet object, so it needs no request (see *Wallet object*).
 
-The demo has 2 tables with a connected browser, the console object, one Timeout in flight on each table and one relayed message. For it, the estimate is about 2 × 1.5 + 1 + 3 × 0.03 + 3 × 0.33 = about 5.1 requests each second. This is less than the limit of 10 requests each second.
+The demo has 2 tables with an active connection, the console object, one Timeout in flight on each table and one relayed message. For it, the estimate is about 2 × 1.5 + 1 + 3 × 0.03 + 3 × 0.33 = about 5.1 requests each second. This is less than the limit of 10 requests each second.
 
 A first start can make a short burst above 10 requests in one second. For example, the first connect of the console makes about 38 requests. The backend accepts this burst. The retry of **Rate limit answer** below covers it.
 
@@ -243,13 +249,13 @@ The table object keeps a copy of the state of one table in its storage:
 - It ignores a transaction with an `lt` at or below the last applied `lt`. So a transaction that it reads two times changes the state one time only.
 - At its first start, it reads the state from the getters of GameTable. Then it folds the events after that state.
 
-The table object sends the state to each browser of the table through a WebSocket. It uses WebSocket Hibernation, so the table object can leave memory while the WebSockets stay open.
+The table object sends the state to each browser of the table through a WebSocket. It uses WebSocket Hibernation, so the table object can leave memory while the WebSockets stay open. It keeps the state of each WebSocket, active or idle, in the attachment of that WebSocket (see *Idle connections*).
 
 The copy is not the source of the state (see *Client reads*).
 
 ### Chain reads
 
-Serves intent 4 and principle 9.
+Serves intents 4 and 13, and principle 9.
 
 A read of the chain has two steps:
 
@@ -258,19 +264,19 @@ A read of the chain has two steps:
 
 The table object reads the chain at these times only:
 
-1. **Connected browser:** while at least one browser of the table is connected, about every 2 s. After each read, it sends a state message to each browser of the table.
+1. **Active connection:** while at least one active connection of the table exists (see *Idle connections*), about every 2 s. After each read, it sends a state message to each browser of the table, active or idle.
 2. **Relay:** each time the relay sends a message for an open table that the backend knows (see *Player message relay*, step 5), the relay wakes the table object with the hash and the expiry time of the message. Every 3 s, the table object then looks for the transaction of the table in the trace of that message. It finds the trace by the hash of the message. It also checks each other transaction on that trace. When a transaction on the trace failed, the table object adds a refused transaction to its list (see *State message*). That refused transaction holds the exit code of the failed transaction and the hash of the message. The end time of the search is 7 s after the expiry time. So the last lookup and its state message come before the console shows `R3 MessageExpired`, 10 s after the expiry time (`demo.md`, *Reactions*). The table object stops at the first of these: the transaction of the table, a failed transaction on the trace, or the end time. At the end time, it does one last lookup. So it finds a message that reached the chain just before its expiry time (`demo.md`, *Reactions*). Then it reads the chain one time.
 3. **Turn deadline:** when the alarm of a pending turn deadline fires (see *Timeout scheduling*).
 4. **Timeout in flight:** every 3 s while an in-flight marker exists (see *In-flight marker*). After the Timeout, the table object reads the new turn deadline.
 
-While no browser of the table is connected, the table object does no periodic read, except the search every 3 s while an in-flight marker exists or a relayed message waits (times 2 and 4). After each read, the table object sets its alarm:
+While no active connection of the table exists, the table object does no periodic read. The one exception is the search every 3 s while an in-flight marker exists or a relayed message waits (times 2 and 4). No active connection means that no browser is connected, or that each connected browser is idle. An idle table keeps the reads of times 2, 3 and 4. It keeps them also while the Timeouts continue until the contract removes each idle seat (principle 9). Each read sends a state message to each browser of the table, also to each idle one. After each read, the table object sets its alarm:
 
 - When a turn deadline is pending, it sets the alarm to the turn deadline plus the alarm margin.
-- When no turn deadline is pending, no browser is connected, no in-flight marker exists and no relayed message waits, it sets no alarm.
+- When no turn deadline is pending, no active connection exists, no in-flight marker exists and no relayed message waits, it sets no alarm.
 
 The table object uses one alarm for the reads, the searches, the in-flight checks and the Timeout. It sets the alarm to the earliest of these times.
 
-The backend keeps no stream open and has no global block watcher. So the table object knows only the turn deadlines that a read found. When the copy of the table object has no pending turn deadline, a message that reaches the chain without the relay is found only at the next relay for the table or the next browser connection. Until then, the backend sends no Timeout for that table (see *Backend stop*).
+The backend keeps no stream open and has no global block watcher. So the table object knows only the turn deadlines that a read found. When the copy of the table object has no pending turn deadline, a message that reaches the chain without the relay is found only at the next relay for the table or the next active connection. Until then, the backend sends no Timeout for that table (see *Backend stop*).
 
 ### Timeout scheduling
 
@@ -484,15 +490,15 @@ The relay never holds the key of a player. It cannot sign a message, and it neve
 
 ### Console object
 
-Serves intents 2 and 4, `demo.md` intents 3 and 6, and principle 1.
+Serves intents 2, 4 and 13, `demo.md` intents 3 and 6, and principle 1.
 
 The console object is one Durable Object for the testnet console. It gives the console the data that no table object has: the lobby data, the wallet data and the maintainer status. The API key stays in the backend, as for the relay.
 
 1. When the testnet console opens, the browser opens the console channel. It keeps the channel open on each page of the console.
 2. In its first message, the browser sends the addresses of its 5 test player wallets. These addresses are public, so the console object holds no key of a player.
-3. While at least one console channel is open, the console object reads the chain about every 5 s (see *TON HTTP API*, *Request rate*).
+3. While at least one active console channel exists (see *Idle connections*), the console object reads the chain about every 5 s (see *TON HTTP API*, *Request rate*).
 4. After each read, it sends one console message to each open console channel. When the first read for a channel fails after its tries, the console object closes that channel with 4001 `readFailed` (see *TON HTTP API*, **Failed reads**). When a later read fails, the channel stays open, and the console object reads again at its next read time.
-5. When the last console channel closes, the console object stops its reads and sets no alarm. It uses WebSocket Hibernation, as the table object does.
+5. When the last console channel closes, or the last active console channel becomes idle, the console object stops its reads and sets no alarm. It uses WebSocket Hibernation, as the table object does. It keeps the state of each console channel, active or idle, in the attachment of that WebSocket (see *Idle connections*).
 
 Each read gets these values through the TON HTTP API:
 
@@ -523,9 +529,41 @@ Each console message holds these values:
 - The open results: each `TableOpenRefused` and each `TableDeployBounced` message to a test player wallet of that channel, with its `queryId` and its exit code. Each event `TableOpened` whose opener is a test player wallet of that channel, with its `queryId` and its table address. Each open of a test player wallet of that channel that passed all checks of the lobby, with its `queryId` and its time of the open (`demo.md`, *Open a table form*).
 - For each test player wallet of that channel: its address, its seqno, its TON balance and its DGS balance.
 
+### Idle connections
+
+Serves intents 4 and 13, `demo.md` intent 12, and principle 9.
+
+The browser decides whether each of its connections is active or idle, and it reports the state on each channel. The table object and the console object count the reports. They never judge the activity of a user on their own.
+
+**Browser.** The testnet console follows these rules (`demo.md`, *Chain connection*):
+
+1. A connection is idle while its tab is hidden: `document.visibilityState` is `hidden`.
+2. A connection is idle while its tab is visible and the page got no input for 5 minutes. An input is one of these events: `pointermove`, `pointerdown`, `wheel`, `touchstart` and `keydown`.
+3. A connection becomes active when its tab becomes visible, with no input. A visible tab that is idle because of no input becomes active at its next input.
+4. Both channels of a page have the same state, because they belong to one tab.
+5. The browser sends its current state on a channel at once after each open of that channel. It sends the state again on each channel each time the state changes. On the console channel, the activity report follows the hello of step 2 of *Console object*.
+
+The idle time of 5 minutes is one named constant in the web code. A test can set a shorter value. No URL parameter sets it.
+
+**Backend.** The table object and the console object follow these rules:
+
+1. Each object keeps the state of each WebSocket in the attachment of that WebSocket: the open time and the state of the last activity report. So the state stays correct after the object hibernates.
+2. A WebSocket with no activity report counts as active from its open for at most 30 s. After 30 s with no activity report, it counts as idle. So a tab with an old web build stops the reads.
+3. The periodic read counts only active connections (*Chain reads*, time 1, and *Console object*, step 3).
+4. An idle connection stays open. The object still sends each state message and each console message to it.
+5. When a WebSocket reports active, and the last read of the object is at least one read interval old, the object reads the chain at once. The read interval is 2 s for a table object and 5 s for the console object. After the read, the object sends a state message or a console message to each browser. Then the periodic reads continue. When the last read is younger, the next periodic read comes at its usual time.
+6. When the last active connection becomes idle, a table object sets its alarm again with the rules of *Chain reads*. The console object deletes its alarm.
+7. An activity report with a state other than active and idle changes nothing.
+
+The table object keeps the reads of times 2, 3 and 4 of *Chain reads* for an idle table (principle 9).
+
+The browser shows an idle channel as paused until the first message after the connection becomes active again (`demo.md`, *Status bar*). So the console never shows old data as live.
+
 ### Backend messages
 
-Serves intent 4.
+Serves intents 4 and 13.
+
+- The browser sends an activity report on each table WebSocket and on each console channel: `{"kind": "activity", "state": "active"}` or `{"kind": "activity", "state": "idle"}`. The backend API schema holds it (`versioning.md`, *Backend API schema*). On a table WebSocket, the activity report is the only message of the browser. On a console channel, it follows the hello.
 
 - Each address in a message of the backend to a browser has the raw form `0:<hex>`: the workchain 0, a colon and the 64 hex digits of the account id.
 - The Worker closes a table WebSocket with one of these codes:
@@ -557,6 +595,7 @@ These checks need a live Cloudflare deploy and testnet TON. The operator must lo
 
 - The block lag on a live deploy.
 - A full Timeout on testnet from a deployed backend.
+- The rows written with idle tabs (intent 13). After a deploy, the operator leaves the lobby page and one table page open and idle for one night. Pass: the Durable Objects rows written of that UTC day stay below 50,000 in the Cloudflare dashboard, and no request fails with the rows-written error. The check reads the dashboard, so it needs a human step. When a command can read the rows written of one day, a script runs the check, and this exception ends.
 
 The automated tests run the backend in workerd with a fake TON HTTP API and a fake block time. They use no network (principle 5). The exceptions are the full-stack test and the smoke check of the local demo of `demo.md`. They run the backend on the local machine against a sandbox chain that answers as toncenter, with the real clock (see *Local run*). A fixed random seed makes their results repeat (principle 5).
 
@@ -582,17 +621,17 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test makes the round change before the re-check time. After the re-check time, the table object removes the in-flight marker and sends no Timeout. (intent 2)
 - [ ] A backend test starts a table object with no latency sample. The alarm time is a finite number: the turn deadline plus 1.5 s. (intent 3)
 - [ ] A backend test gives a table object 19 samples of block lag. The alarm margin is 1.5 s. After the 20th sample, the alarm margin is the 95th percentile of the block lag of the samples plus 0.5 s. (intent 3)
-- [ ] A backend test connects one browser to a table object. The table object reads the fake TON HTTP API about every 2 s and sends a state message after each read. After the browser disconnects, with no pending turn deadline, the table object sets no alarm and makes no read. (intent 4)
+- [ ] A backend test connects one browser to a table object, and the browser reports active. The table object reads the fake TON HTTP API about every 2 s and sends a state message after each read. After the browser disconnects, with no pending turn deadline, the table object sets no alarm and makes no read. (intent 4)
 - [ ] A backend test with no connected browser and a pending turn deadline makes no read until the alarm of the turn deadline fires. (intent 4)
 - [ ] A backend test with a fake clock relays a message for an open table whose `TableOpened` event the backend knows, with no connected browser. The fake TON HTTP API applies the message 7 s after the relay. Every 3 s, the table object looks for the transaction of the table in the trace of the message. After the fake API applies the message, the table object reads the chain one time. When the read finds a pending turn deadline, the table object sets its alarm to that turn deadline plus the alarm margin. (intent 4)
 - [ ] A backend test with a fake clock relays a message that the fake TON HTTP API never applies. The table object looks every 3 s until 7 s after the expiry time of the message. At that time, it does one last lookup and stops its search. Then it reads the chain one time, and with no pending turn deadline and no connected browser, it sets no alarm. (intent 4)
 - [ ] A backend test makes the fake TON HTTP API apply each Timeout of one round id as a failed Timeout with exit code 1100. After the third failed Timeout, the table object sends no fourth Timeout for that round id, also after the turn deadline. The maintainer field of the state message shows the state Timeout failing with exit code 1100. After the round id changes, the table object sends a Timeout again at the next turn deadline. (intent 2)
-- [ ] A backend test in workerd with a fake TON HTTP API and a fake clock opens one console channel and sends 5 player wallet addresses. The console object reads the fake API about every 5 s and sends one console message after each read. The message holds the block time, the fee prices, the maintainer status, the lobby table list, the open results, and the seqno, the TON balance and the DGS balance of each of the 5 wallets. The test uses no network. (intent 4, `demo.md` intent 6)
+- [ ] A backend test in workerd with a fake TON HTTP API and a fake clock opens one console channel, sends 5 player wallet addresses and reports active. The console object reads the fake API about every 5 s and sends one console message after each read. The message holds the block time, the fee prices, the maintainer status, the lobby table list, the open results, and the seqno, the TON balance and the DGS balance of each of the 5 wallets. The test uses no network. (intent 4, `demo.md` intent 6)
 - [ ] A backend test in workerd with a fake TON HTTP API starts the console object with a lobby whose `get_next_table_index()` is 3. Index 1 has no table wallet, the other two have one. The first console message lists the tables of index 0 and 2. Then the fake API adds a lobby transaction with a `TableOpened` event for index 3. The next console message lists three tables, and its open results hold that `TableOpened` when its opener is a test player wallet of the channel. The test uses no network. (intent 4)
 - [ ] The same test closes the console channel. After that, the console object makes no read and sets no alarm. (intent 4)
 - [ ] A backend test with a fake clock lets the fake TON HTTP API fail each read of the maintainer wallet. The next console message shows the maintainer state lost contact. (intent 4, `demo.md` intent 6)
 - [ ] A backend test sends 2 Timeouts from 2 table objects through one wallet object. The Timeout count in the console message is 2. The fake TON HTTP API receives no request for the count. (intent 2)
-- [ ] A backend test with a fake clock counts the requests to the fake TON HTTP API for 60 s, with 2 tables with a connected browser and one open console channel. The count is less than 600. (intent 4)
+- [ ] A backend test with a fake clock counts the requests to the fake TON HTTP API for 60 s, with 2 tables with an active connection and one active console channel. The count is less than 600. (intent 4)
 - [ ] A backend test sends to the relay a BOC whose internal message goes to an address that is not a contract of this game. The relay sends nothing to the fake TON HTTP API and returns an error. A BOC to a wallet with a different code gets the same result. (intent 1)
 - [ ] A backend test sends to the relay a valid BOC of a test player wallet. The fake TON HTTP API receives the same BOC, byte for byte. (intent 1)
 - [ ] A backend test sends to the relay a valid BOC with a Join to a table that passes the relay check and whose `TableOpened` event the backend does not know. The fake TON HTTP API receives the BOC. No table object of that table exists: the list of table object ids is empty. (intent 4, `versioning.md` intent 3)
@@ -633,6 +672,14 @@ The automated tests run the backend in workerd with a fake TON HTTP API and a fa
 - [ ] A backend test opens two browsers on one table and rolls back one prediction. Both browsers get the same removed prediction, with the same outcome and the same reason. (intent 11)
 - [ ] A differential test on the sandbox plays random sequences of Timeouts, Passes, Leaves and Joins. For each predicted message, the values of the prediction equal the values of the contract after the transaction of that message. (intent 9, MM1)
 - [ ] A test of simulated mode plays a Timeout, a Pass and a Leave. No state of the console holds a prediction. (intent 12)
+- [ ] A backend test in workerd with the fake TON HTTP API and the fake clock opens one table WebSocket with no pending turn deadline. Then the test sends an idle report. After the current read, the table object makes no read for 10 minutes of fake time and sets no alarm. Then the test sends an active report. The table object reads at once and sends one state message. File: `apps/backend/test/idle-reads.test.ts`. Command: `bun run backend:test -- idle-reads`. (intent 13)
+- [ ] The same test file opens an idle table WebSocket with a pending turn deadline. The table object sets its alarm to the turn deadline plus the alarm margin, and then it sends the Timeout. (intent 13, principle 9)
+- [ ] The same test file opens an idle table WebSocket with an in-flight marker. The table object searches every 3 s until the marker ends. (intent 13, principle 9)
+- [ ] The same test file opens an idle table WebSocket with a relayed message that waits. The table object searches every 3 s until the search ends. (intent 13)
+- [ ] The same test file opens two table WebSockets, one active and one idle. The table object reads about every 2 s. When the active one closes, the reads stop. (intent 13)
+- [ ] The same test file opens one table WebSocket that sends no activity report. The table object reads about every 2 s for 30 s after the open. After that, it makes no periodic read. (intent 13)
+- [ ] The same test file opens one console channel that reports idle. The console object makes no periodic read and sets no alarm. An active report gives one read at once and one console message. (intent 13)
+- [ ] The same test file reads the attachment of an idle table WebSocket and of an idle console channel. Each attachment holds the open time and the state idle. (intent 13)
 
 ## Open questions
 

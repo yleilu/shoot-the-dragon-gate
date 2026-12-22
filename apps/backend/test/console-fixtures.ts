@@ -5,7 +5,7 @@ import { maintainerWalletOf } from '../src/wallet-object';
 import { advanceBy } from './fake-clock';
 import { addressSlice, setJettonWallet, setLobbyTable, setNextTableIndex } from './fake-lobby';
 import { EMPTY_TABLE, setTableGetters } from './fake-table';
-import { addressOf, openSocket } from './sockets';
+import { type ActivityOption, addressOf, openSocket, reportActivity } from './sockets';
 import type { Cell } from '@ton/core';
 import type { ConsoleMessage } from '@stdg/backend-api';
 import type { FakeTonApi } from './fake-ton-api';
@@ -128,13 +128,19 @@ export const openTable = (queryId: bigint): Cell => beginCell().storeUint(OpenTa
  * the first console message.
  *
  * @param wallets - The test player wallets of the hello.
+ * @param options - `activity` sets the state of the report that follows the hello (default `'active'`). `'none'` sends nothing.
  */
 export const connectConsole = async (
-  wallets: readonly Address[] = WALLETS
+  wallets: readonly Address[] = WALLETS,
+  options: ActivityOption = {}
 ): Promise<{ readonly socket: ClientSocket; readonly hello: unknown; readonly first: ConsoleMessage }> => {
   const socket = await openSocket('/console');
   const hello = await socket.next();
   socket.send({ kind: 'wallets', addresses: wallets.map((wallet) => wallet.toString()) });
+  const { activity = 'active' } = options;
+  if (activity !== 'none') {
+    reportActivity(socket, activity);
+  }
   const first = (await socket.next()) as ConsoleMessage;
 
   return { socket, hello, first };

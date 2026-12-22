@@ -1,5 +1,8 @@
 import { Address } from '@ton/core';
+import type { ActivityReport } from '@stdg/backend-api';
 import { exports } from 'cloudflare:workers';
+
+export type ActivityState = ActivityReport['state'];
 
 /** A test address in the basechain whose 32 hash bytes all equal `byte`. */
 export const addressOf = (byte: number): Address => new Address(0, Buffer.alloc(32, byte));
@@ -58,8 +61,37 @@ export const openSocket = async (path: string): Promise<ClientSocket> => {
   return client;
 };
 
-/** Opens the WebSocket of a table, with its address in the user-friendly form. */
-export const openTableSocket = (table: Address): Promise<ClientSocket> => openSocket(`/tables/${table.toString()}`);
+/**
+ * Sends an activity report, as the console page does.
+ *
+ * @param socket - The client side of the WebSocket.
+ * @param state - The state to report.
+ */
+export const reportActivity = (socket: ClientSocket, state: ActivityState): void => {
+  socket.send({ kind: 'activity', state } satisfies ActivityReport);
+};
+
+/** What a helper does about the activity report: it sends this state, or it sends nothing. */
+export interface ActivityOption {
+  readonly activity?: ActivityState | 'none';
+}
+
+/**
+ * Opens the WebSocket of a table, with its address in the user-friendly form. The helper sends an
+ * activity report at once after the open, so the table keeps its reads after the grace.
+ *
+ * @param table - The address of the table.
+ * @param options - `activity` sets the state to report (default `'active'`). `'none'` sends nothing.
+ */
+export const openTableSocket = async (table: Address, options: ActivityOption = {}): Promise<ClientSocket> => {
+  const socket = await openSocket(`/tables/${table.toString()}`);
+  const { activity = 'active' } = options;
+  if (activity !== 'none') {
+    reportActivity(socket, activity);
+  }
+
+  return socket;
+};
 
 /** Closes each WebSocket that the test opened. */
 export const closeSockets = (): void => {

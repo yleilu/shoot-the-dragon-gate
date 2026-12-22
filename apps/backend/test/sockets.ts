@@ -1,6 +1,9 @@
 import { Address } from '@ton/core';
 import type { ActivityReport } from '@stdg/backend-api';
-import { exports } from 'cloudflare:workers';
+import { listDurableObjectIds, runInDurableObject } from 'cloudflare:test';
+import { env, exports } from 'cloudflare:workers';
+import { activityOf } from '../src/activity';
+import { until } from './until';
 
 export type ActivityState = ActivityReport['state'];
 
@@ -71,6 +74,44 @@ export const reportActivity = (socket: ClientSocket, state: ActivityState): void
   socket.send({ kind: 'activity', state } satisfies ActivityReport);
 };
 
+// The number of WebSockets of the table object whose attachment holds the reported state `state`.
+const recordedCount = (table: Address, state: ActivityState): Promise<number> =>
+  runInDurableObject(exports.TableObject.getByName(table.toRawString()), (_, ctx) =>
+    ctx.getWebSockets().filter((socket) => activityOf(socket.deserializeAttachment())?.state === state).length
+  );
+
+// A table that is not ready has no table object. A read of its stub would make one.
+const hasTableObject = async (table: Address): Promise<boolean> => {
+  const id = env.TABLES.idFromName(table.toRawString());
+
+  return (await listDurableObjectIds(env.TABLES)).some((other) => other.equals(id));
+};
+
+/**
+ * Sends an activity report on a table WebSocket, and waits until the table object records it in the
+ * attachment of a WebSocket, or until the WebSocket closes. So a later advance of the fake clock
+ * cannot come before the table object handles the report. The socket must hold a different state.
+ *
+ * @param table - The address of the table.
+ * @param socket - The client side of the table WebSocket.
+ * @param state - The state to report.
+ */
+export const reportTableActivity = async (table: Address, socket: ClientSocket, state: ActivityState): Promise<void> => {
+  if (!(await hasTableObject(table))) {
+    reportActivity(socket, state);
+
+    return;
+  }
+
+  let closed = false;
+  void socket.closed.then(() => {
+    closed = true;
+  });
+  const before = await recordedCount(table, state);
+  reportActivity(socket, state);
+  await until(async () => closed || (await recordedCount(table, state)) > before);
+};
+
 /** What a helper does about the activity report: it sends this state, or it sends nothing. */
 export interface ActivityOption {
   readonly activity?: ActivityState | 'none';
@@ -78,7 +119,8 @@ export interface ActivityOption {
 
 /**
  * Opens the WebSocket of a table, with its address in the user-friendly form. The helper sends an
- * activity report at once after the open, so the table keeps its reads after the grace.
+ * activity report at once after the open, so the table keeps its reads after the grace. It waits
+ * until the table object records the report (see `reportTableActivity`).
  *
  * @param table - The address of the table.
  * @param options - `activity` sets the state to report (default `'active'`). `'none'` sends nothing.
@@ -87,7 +129,7 @@ export const openTableSocket = async (table: Address, options: ActivityOption = 
   const socket = await openSocket(`/tables/${table.toString()}`);
   const { activity = 'active' } = options;
   if (activity !== 'none') {
-    reportActivity(socket, activity);
+    await reportTableActivity(table, socket, activity);
   }
 
   return socket;

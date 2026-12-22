@@ -3,9 +3,14 @@ import {
   ACTIVITY_GRACE_MS,
   activityOf,
   activityReportOf,
+  activeSocketsOf,
   graceEndAt,
   isActive,
+  nextGraceEndOf,
 } from '../src/activity';
+
+// A WebSocket with an attachment, as `deserializeAttachment` gives it.
+const socketWith = (attachment: unknown): WebSocket => ({ deserializeAttachment: () => attachment }) as unknown as WebSocket;
 
 describe('activity of a WebSocket', () => {
   test('architecture#13 activityReportOf reads an activity report', () => {
@@ -56,5 +61,25 @@ describe('activity of a WebSocket', () => {
     expect(graceEndAt({ openedAt: 0, state: null }, ACTIVITY_GRACE_MS - 1)).toBe(ACTIVITY_GRACE_MS);
     expect(graceEndAt({ openedAt: 0, state: null }, ACTIVITY_GRACE_MS)).toBeNull();
     expect(graceEndAt({ openedAt: 0, state: null }, ACTIVITY_GRACE_MS + 5)).toBeNull();
+  });
+
+  test('architecture#13 activeSocketsOf keeps active sockets and sockets in grace, and drops idle sockets and sockets with no activity', () => {
+    const active = socketWith({ activity: { openedAt: 0, state: 'active' } });
+    const inGrace = socketWith({ activity: { openedAt: 0, state: null } });
+    const idle = socketWith({ activity: { openedAt: 0, state: 'idle' } });
+    const none = socketWith(null);
+
+    expect(activeSocketsOf([active, inGrace, idle, none], ACTIVITY_GRACE_MS - 1)).toEqual([active, inGrace]);
+    expect(activeSocketsOf([active, inGrace, idle, none], ACTIVITY_GRACE_MS)).toEqual([active]);
+  });
+
+  test('architecture#13 nextGraceEndOf gives the earliest grace end, or null when no socket is in its grace', () => {
+    const late = socketWith({ activity: { openedAt: 5_000, state: null } });
+    const early = socketWith({ activity: { openedAt: 1_000, state: null } });
+    const reported = socketWith({ activity: { openedAt: 0, state: 'active' } });
+
+    expect(nextGraceEndOf([late, early, reported], 2_000)).toBe(1_000 + ACTIVITY_GRACE_MS);
+    expect(nextGraceEndOf([late, reported], 5_000 + ACTIVITY_GRACE_MS)).toBeNull();
+    expect(nextGraceEndOf([], 0)).toBeNull();
   });
 });

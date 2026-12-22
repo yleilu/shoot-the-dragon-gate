@@ -44,3 +44,26 @@ export const graceEndAt = (activity: SocketActivity, now: number): number | null
   const end = activity.openedAt + ACTIVITY_GRACE_MS;
   return now < end ? end : null;
 };
+
+/**
+ * The WebSockets that count for the periodic read (architecture.md, *Idle connections*). A WebSocket
+ * with no activity in its attachment counts as idle.
+ */
+export const activeSocketsOf = (sockets: readonly WebSocket[], now: number): WebSocket[] =>
+  sockets.filter((socket) => {
+    const activity = activityOf(socket.deserializeAttachment());
+
+    return activity !== null && isActive(activity, now);
+  });
+
+/** The earliest grace end of the WebSockets, or null when no WebSocket is in its grace. */
+export const nextGraceEndOf = (sockets: readonly WebSocket[], now: number): number | null => {
+  const ends = sockets.flatMap((socket) => {
+    const activity = activityOf(socket.deserializeAttachment());
+    const end = activity === null ? null : graceEndAt(activity, now);
+
+    return end === null ? [] : [end];
+  });
+
+  return ends.length === 0 ? null : Math.min(...ends);
+};

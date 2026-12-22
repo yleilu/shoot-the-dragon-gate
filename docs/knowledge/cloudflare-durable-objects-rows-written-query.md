@@ -30,8 +30,8 @@ Source: https://developers.cloudflare.com/durable-objects/observability/metrics-
 
 Source: https://developers.cloudflare.com/durable-objects/platform/pricing/
 
-- The free plan allows 100,000 rows written each day. The count resets at 00:00 UTC. [READ]
 - A delete counts as a row written. [READ]
+- The limit values are in `cloudflare-workers-free-plan.md`.
 
 ## Query
 

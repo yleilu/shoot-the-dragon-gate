@@ -2,6 +2,7 @@ import type { ConsoleHello, ConsoleMessage } from '@stdg/backend-api';
 import type { Timer } from '../clock';
 import { openChannel, socketUrl } from './channel';
 import type { Connect } from './channel';
+import type { ActivityMonitor } from './activity';
 
 export interface ConsoleChannelOptions {
   readonly backendUrl: string;
@@ -16,6 +17,8 @@ export interface ConsoleChannelOptions {
   readonly onOpen?: () => void;
   /** Runs at each close of the WebSocket with its close code, before the channel waits to open again. */
   readonly onClose?: (code: number) => void;
+  /** The activity of the page. The activity report of each WebSocket follows the hello. */
+  readonly activity?: ActivityMonitor;
 }
 
 /**
@@ -27,7 +30,7 @@ export interface ConsoleChannelOptions {
  * @returns The stop of the channel.
  */
 export const openConsoleChannel = (options: ConsoleChannelOptions): (() => void) => {
-  const { backendUrl, connect, timer, addresses, onHello, onConsole, onOpen, onClose } = options;
+  const { backendUrl, connect, timer, addresses, onHello, onConsole, onOpen, onClose, activity } = options;
   const hello: ConsoleHello = { kind: 'wallets', addresses };
 
   return openChannel({
@@ -48,5 +51,6 @@ export const openConsoleChannel = (options: ConsoleChannelOptions): (() => void)
       }
     },
     onClose,
+    activity,
   });
 };

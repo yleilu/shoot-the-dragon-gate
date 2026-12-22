@@ -142,8 +142,10 @@ describe('activity monitor', () => {
     const { time, monitor, fire, listenerCount, calls } = setup('visible', 1_000);
 
     expect(listenerCount()).toBe(INPUT_EVENTS.length + 1);
+    expect(time.pending()).toBe(1);
     monitor.stop();
     expect(listenerCount()).toBe(0);
+    expect(time.pending()).toBe(0);
     time.advance(5_000);
     fire('keydown');
     expect(calls).toEqual([]);

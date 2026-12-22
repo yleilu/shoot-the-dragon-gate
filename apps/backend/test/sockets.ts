@@ -19,6 +19,8 @@ export interface ClientSocket {
   readonly send: (message: unknown) => void;
   /** Takes each message that came and that no `next` took yet, with no wait. */
   readonly drain: () => unknown[];
+  /** True while the WebSocket is open. A WebSocket that the server closed can send nothing. */
+  readonly isOpen: () => boolean;
 }
 
 const openSockets: ClientSocket[] = [];
@@ -57,7 +59,8 @@ export const openSocket = async (path: string): Promise<ClientSocket> => {
     closed,
     close: () => socket.close(1000, 'test end'),
     send: (message) => socket.send(JSON.stringify(message)),
-    drain: () => received.splice(0)
+    drain: () => received.splice(0),
+    isOpen: () => socket.readyState === WebSocket.OPEN
   };
   openSockets.push(client);
 
@@ -91,6 +94,7 @@ const hasTableObject = async (table: Address): Promise<boolean> => {
  * Sends an activity report on a table WebSocket, and waits until the table object records it in the
  * attachment of a WebSocket, or until the WebSocket closes. So a later advance of the fake clock
  * cannot come before the table object handles the report. The socket must hold a different state.
+ * A WebSocket that the server already closed, for example with 4000 or 4001, gets no report and no wait.
  *
  * @param table - The address of the table.
  * @param socket - The client side of the table WebSocket.
@@ -98,18 +102,20 @@ const hasTableObject = async (table: Address): Promise<boolean> => {
  */
 export const reportTableActivity = async (table: Address, socket: ClientSocket, state: ActivityState): Promise<void> => {
   if (!(await hasTableObject(table))) {
-    reportActivity(socket, state);
+    if (socket.isOpen()) {
+      reportActivity(socket, state);
+    }
 
     return;
   }
 
-  let closed = false;
-  void socket.closed.then(() => {
-    closed = true;
-  });
   const before = await recordedCount(table, state);
+  if (!socket.isOpen()) {
+    return;
+  }
+
   reportActivity(socket, state);
-  await until(async () => closed || (await recordedCount(table, state)) > before);
+  await until(async () => !socket.isOpen() || (await recordedCount(table, state)) > before);
 };
 
 /** What a helper does about the activity report: it sends this state, or it sends nothing. */

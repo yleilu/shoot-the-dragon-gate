@@ -60,6 +60,18 @@ const MS_PER_SECOND = 1e3;
 export const secondsOf = (ms: number): number => Math.floor(ms / MS_PER_SECOND);
 
 /**
+ * The channel state after a message with `blockTime` in ms. A message while the page is idle keeps
+ * the channel paused. The first message after the change to active ends the pause.
+ */
+export const channelAfterMessage = (blockTime: number, idle: boolean): ChannelState => ({ live: true, lastUpdate: secondsOf(blockTime), paused: idle });
+
+/** The channel state at an open or a change to idle while the WebSocket is open and the page is idle. */
+export const pausedChannel = (channel: ChannelState | null): ChannelState => ({ live: true, lastUpdate: channel === null ? null : channel.lastUpdate, paused: true });
+
+/** The channel state after a close. Offline wins over paused. */
+export const closedChannel = (channel: ChannelState | null): ChannelState => ({ live: false, lastUpdate: channel === null ? null : channel.lastUpdate, paused: false });
+
+/**
  * The backend version that differs from the console in MAJOR.MINOR: of the console channel first,
  * then of the table channel. `null` when each known version has the MAJOR.MINOR of the console
  * (`versioning.md` *Checks of the web client*, step 1).

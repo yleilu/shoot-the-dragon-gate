@@ -4,7 +4,7 @@ import { PlayerName } from '@/components/PlayerName';
 import { StaleValue } from '@/components/StaleValue';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { isOffline } from '@/game/channel';
+import { isMuted } from '@/game/channel';
 import { formatDgs, playerNames } from '@/game/format';
 import { routeAtom, snapshotAtom } from '@/state/atoms';
 
@@ -31,9 +31,9 @@ const tableState = ({ read, ready, turn }: TableView, names: ReadonlyMap<string,
   );
 };
 
-const TableRow = ({ table, offline, names }: { readonly table: TableView; readonly offline: boolean; readonly names: ReadonlyMap<string, string> }): React.JSX.Element => {
+const TableRow = ({ table, muted, names }: { readonly table: TableView; readonly muted: boolean; readonly names: ReadonlyMap<string, string> }): React.JSX.Element => {
   // A table with no state message has no old value to mute.
-  const stale = offline && table.read === 'ready';
+  const stale = muted && table.read === 'ready';
   const setRoute = useSetAtom(routeAtom);
   const { address, label, config, seats, pot, turn } = table;
   const open = (): void => setRoute({ page: 'table', table: address });
@@ -140,7 +140,7 @@ export const TablesList = (): React.JSX.Element => {
           </thead>
           <tbody>
             {tables.map((table) => (
-              <TableRow key={table.address} table={table} offline={isOffline(consoleChannel)} names={names} />
+              <TableRow key={table.address} table={table} muted={isMuted(consoleChannel)} names={names} />
             ))}
           </tbody>
         </table>

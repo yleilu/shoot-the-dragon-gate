@@ -1,5 +1,6 @@
-import type { ConsoleMessage, HelloMessage, StateMessage } from '@stdg/backend-api';
+import type { ActivityReport, ConsoleMessage, HelloMessage, StateMessage } from '@stdg/backend-api';
 import type { Timer } from '../clock';
+import type { ActivityMonitor } from './activity';
 
 /** The part of a browser `WebSocket` that a channel uses. */
 export interface SocketLike {
@@ -97,6 +98,11 @@ export interface ChannelOptions {
   readonly onMessage: (message: BackendMessage) => void;
   /** Runs at each close, before the channel waits `REOPEN_MS` to open again. */
   readonly onClose?: (code: number) => void;
+  /**
+   * The activity of the page. The channel sends its state after `onOpen` at each open, and each change
+   * while the WebSocket is open (`architecture.md`, *Idle connections*). With none, it sends no report.
+   */
+  readonly activity?: ActivityMonitor;
 }
 
 /**
@@ -107,10 +113,25 @@ export interface ChannelOptions {
  * @returns The stop of the channel.
  */
 export const openChannel = (options: ChannelOptions): (() => void) => {
-  const { url, connect, timer, onOpen, onMessage, onClose } = options;
+  const { url, connect, timer, onOpen, onMessage, onClose, activity } = options;
   let stopped = false;
   let socket: SocketLike | null = null;
+  // The socket between its open and its close. A change of the activity sends a report only on it.
+  let openSocket: SocketLike | null = null;
   let stopWait: (() => void) | null = null;
+
+  const report = (target: SocketLike, state: ActivityReport['state']): void => {
+    const message: ActivityReport = { kind: 'activity', state };
+    target.send(JSON.stringify(message));
+  };
+  const unsubscribe =
+    activity === undefined
+      ? () => {}
+      : activity.subscribe((state) => {
+          if (openSocket !== null) {
+            report(openSocket, state);
+          }
+        });
 
   const open = (): void => {
     const current = connect(url);
@@ -118,6 +139,10 @@ export const openChannel = (options: ChannelOptions): (() => void) => {
     current.onopen = () => {
       if (onOpen !== undefined) {
         onOpen((message) => current.send(JSON.stringify(message)));
+      }
+      openSocket = current;
+      if (activity !== undefined) {
+        report(current, activity.state());
       }
     };
     current.onmessage = ({ data }) => {
@@ -127,6 +152,7 @@ export const openChannel = (options: ChannelOptions): (() => void) => {
       }
     };
     current.onclose = ({ code }) => {
+      openSocket = null;
       if (onClose !== undefined) {
         onClose(code);
       }
@@ -145,6 +171,7 @@ export const openChannel = (options: ChannelOptions): (() => void) => {
 
   return () => {
     stopped = true;
+    unsubscribe();
     if (stopWait !== null) {
       stopWait();
     }

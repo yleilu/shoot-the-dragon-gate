@@ -171,6 +171,11 @@ export interface ChannelState {
   readonly live: boolean;
   /** The time of the last state message, in Unix seconds. `null` before the first message. */
   readonly lastUpdate: number | null;
+  /**
+   * True while `live` is true, from the change of the page to idle until the first message after the
+   * next change to active (`architecture.md`, *Idle connections*). Simulated mode: always false.
+   */
+  readonly paused: boolean;
 }
 
 /** The kind of a predicted message. */

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Cell, loadMessage } from '@ton/core';
 import { expect, type Page, type WebSocketRoute } from '@playwright/test';
-import type { ConsoleMessage, HelloMessage, RelayResponse, StateMessage } from '@stdg/backend-api';
+import type { ActivityReport, ConsoleMessage, HelloMessage, RelayResponse, StateMessage } from '@stdg/backend-api';
 import { START_TIME } from './console';
 
 const ONE_SECOND_MS = 1000;
@@ -42,6 +42,8 @@ export interface FakeBackendScript {
  */
 export type RelayMode = 'accept' | { readonly refuse: string } | 'unreachable' | 'hang';
 
+export type ActivityState = ActivityReport['state'];
+
 export interface FakeBackend {
   /** Each BOC that the relay got. */
   readonly relayed: readonly string[];
@@ -61,6 +63,10 @@ export interface FakeBackend {
   readonly closeConsole: (code: number) => Promise<void>;
   /** Changes the answer of the relay for the next requests. */
   readonly setRelay: (mode: RelayMode) => void;
+  /** Each activity report that the fake backend got on a channel, in order: `'console'` or a raw table address. */
+  readonly activity: (channel: 'console' | string) => readonly ActivityState[];
+  /** The `kind` of each message that the fake backend got on the console channel, in order. */
+  readonly consoleKinds: () => readonly string[];
 }
 
 const helloOf = (version: string | undefined): string => {
@@ -70,6 +76,15 @@ const helloOf = (version: string | undefined): string => {
 };
 
 const TABLE_PATH = /\/tables\/([^/?]+)$/;
+
+/** The parsed message of the browser, or `null` when it has no `kind`. */
+const browserMessage = (message: string | Buffer): { readonly kind: string; readonly [field: string]: unknown } | null => {
+  const parsed: unknown = JSON.parse(String(message));
+
+  return typeof parsed === 'object' && parsed !== null && 'kind' in parsed ? { ...parsed, kind: String(parsed.kind) } : null;
+};
+
+const isActivityState = (state: unknown): state is ActivityState => state === 'active' || state === 'idle';
 
 /**
  * Installs a fake backend in the page: `page.routeWebSocket` for `/console` and `/tables/*`, and
@@ -86,14 +101,25 @@ export const installFakeBackend = async (page: Page, script: FakeBackendScript):
   const tableSockets = new Map<string, WebSocketRoute>();
   let consoleSocket: WebSocketRoute | null = null;
   let relay: RelayMode = script.relay ?? 'accept';
+  const reports = new Map<string, ActivityState[]>();
+  const consoleKinds: string[] = [];
+  const record = (channel: string, message: { readonly kind: string; readonly state?: unknown } | null): void => {
+    if (message?.kind === 'activity' && isActivityState(message.state)) {
+      reports.set(channel, [...(reports.get(channel) ?? []), message.state]);
+    }
+  };
 
   await page.routeWebSocket('**/console', (socket: WebSocketRoute) => {
     consoleSocket = socket;
     socket.send(helloOf(script.version));
     socket.onMessage((message) => {
-      const hello: unknown = JSON.parse(String(message));
-      if (typeof hello === 'object' && hello !== null && 'addresses' in hello && Array.isArray(hello.addresses)) {
-        addresses = hello.addresses.map(String);
+      const received = browserMessage(message);
+      if (received !== null) {
+        consoleKinds.push(received.kind);
+      }
+      record('console', received);
+      if (received !== null && Array.isArray(received.addresses)) {
+        addresses = received.addresses.map(String);
         script.console(addresses).forEach((consoleMessage) => socket.send(JSON.stringify(consoleMessage)));
       }
     });
@@ -104,6 +130,7 @@ export const installFakeBackend = async (page: Page, script: FakeBackendScript):
     const count = (opens.get(table) ?? 0) + 1;
     opens.set(table, count);
     tableSockets.set(table, socket);
+    socket.onMessage((message) => record(table, browserMessage(message)));
     const first = script.tables === undefined ? undefined : script.tables[table];
     const tableScript = first === undefined || count === 1 || first.reopen === undefined ? first : first.reopen;
     if (tableScript === undefined) {
@@ -168,6 +195,8 @@ export const installFakeBackend = async (page: Page, script: FakeBackendScript):
     setRelay: (mode) => {
       relay = mode;
     },
+    activity: (channel) => reports.get(channel) ?? [],
+    consoleKinds: () => consoleKinds,
   };
 };
 

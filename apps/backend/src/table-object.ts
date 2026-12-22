@@ -1,6 +1,7 @@
 import { Address } from '@ton/core';
 import { minTon } from '@stdg/contracts-ts/src/fees';
 import { DurableObject } from 'cloudflare:workers';
+import { activeSocketsOf, activityOf, activityReportOf, nextGraceEndOf } from './activity';
 import { RelayedSearch } from './chain-search';
 import { nowMs } from './clock';
 import { FeePriceCache, feePricesOfMessage } from './fee-prices';
@@ -105,6 +106,7 @@ export class TableObject extends DurableObject<Env> {
   override async fetch(): Promise<Response> {
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ activity: { openedAt: nowMs(), state: null } });
     const hello: HelloMessage = { kind: 'hello', version: BACKEND_VERSION };
     server.send(JSON.stringify(hello));
     if ((await this.refresh()) === null && !(await this.reader.isLoaded())) {
@@ -167,7 +169,7 @@ export class TableObject extends DurableObject<Env> {
 
   /**
    * Runs at the alarm time. With an in-flight marker, the search or the re-check of the marker. Else
-   * the read for the connected browsers and the deadline check of *Timeout scheduling*. Only the alarm
+   * the read for the active browsers and the deadline check of *Timeout scheduling*. Only the alarm
    * sends a Timeout, and workerd runs one alarm at a time, so two Timeouts never start together.
    */
   override async alarm(): Promise<void> {
@@ -187,7 +189,7 @@ export class TableObject extends DurableObject<Env> {
     } else {
       await this.checkMarker(marker, now, read);
     }
-    if (this.ctx.getWebSockets().length > 0) {
+    if (this.activeSockets(now).length > 0) {
       const readAt = (await this.ctx.storage.get<number>(READ_AT_KEY)) ?? now;
       await this.feePrices.refresh(readAt + READ_INTERVAL_MS).catch((error: unknown) => console.error('The fee price read of table %s failed: %o', this.address, error));
     }
@@ -208,10 +210,15 @@ export class TableObject extends DurableObject<Env> {
     };
   }
 
-  // The read for the connected browsers: at most one each 2 s, so an alarm for a search only reads
+  // The WebSockets that count for the periodic read (architecture.md, *Idle connections*).
+  private activeSockets(now: number): WebSocket[] {
+    return activeSocketsOf(this.ctx.getWebSockets(), now);
+  }
+
+  // The read for the active browsers: at most one each 2 s, so an alarm for a search only reads
   // when the read of the browsers is due.
   private async browserRead(now: number, read: () => Promise<number | null>): Promise<void> {
-    if (this.ctx.getWebSockets().length === 0) {
+    if (this.activeSockets(now).length === 0) {
       return;
     }
 
@@ -228,8 +235,26 @@ export class TableObject extends DurableObject<Env> {
     return maintainerFieldOf(undefined, lastTimeout, undefined).lastTimeout;
   }
 
-  /** A browser sends no message to the table object, so the table object ignores each message. */
-  override async webSocketMessage(): Promise<void> {}
+  /**
+   * The activity report is the only message of a browser (architecture.md, *Idle connections*). The
+   * table object keeps its state in the attachment. An active report reads at once when the last read
+   * is 2 s old or older. A report of the stored state changes nothing. The table object ignores each
+   * other message.
+   */
+  override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const state = activityReportOf(message);
+    const activity = activityOf(socket.deserializeAttachment());
+    if (state === null || activity === null || state === activity.state) {
+      return;
+    }
+
+    socket.serializeAttachment({ activity: { ...activity, state } });
+    if (state === 'active') {
+      await this.browserRead(nowMs(), () => this.refresh());
+    }
+
+    await this.scheduleAlarm();
+  }
 
   /** Sets the alarm again for the browsers that stay. The closed WebSocket is no longer in `getWebSockets()`. */
   override async webSocketClose(): Promise<void> {
@@ -474,10 +499,12 @@ export class TableObject extends DurableObject<Env> {
       this.ctx.storage.get<number>(READ_AT_KEY)
     ]);
     const now = nowMs();
-    const browsers = this.ctx.getWebSockets().length;
+    const browsers = this.activeSockets(now).length;
     // Old fee prices get their read in the next budget step.
     const feeAt = browsers > 0 && (await this.feePrices.isOld()) ? nextStepAt(now) : null;
-    const next = nextAlarmAt({ now, browsers, lastReadAt, deadlineCheckAt: checkAt, marker });
+    // A WebSocket in its grace time stops to count at the grace end, so the object checks again then.
+    const graceEndAt = nextGraceEndOf(this.ctx.getWebSockets(), now);
+    const next = nextAlarmAt({ now, browsers, lastReadAt, deadlineCheckAt: checkAt, marker, graceEndAt });
     const alarm = [next, searchAt, feeAt].reduce<number | null>(
       (earliest, at) => (at === null ? earliest : earliest === null ? at : Math.min(earliest, at)),
       null

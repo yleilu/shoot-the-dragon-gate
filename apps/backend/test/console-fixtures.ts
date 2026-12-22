@@ -5,7 +5,7 @@ import { maintainerWalletOf } from '../src/wallet-object';
 import { advanceBy } from './fake-clock';
 import { addressSlice, setJettonWallet, setLobbyTable, setNextTableIndex } from './fake-lobby';
 import { EMPTY_TABLE, setTableGetters } from './fake-table';
-import { addressOf, openSocket } from './sockets';
+import { type ActivityOption, type ActivityState, addressOf, openSocket, reportObjectActivity } from './sockets';
 import type { Cell } from '@ton/core';
 import type { ConsoleMessage } from '@stdg/backend-api';
 import type { FakeTonApi } from './fake-ton-api';
@@ -124,17 +124,34 @@ export const tableOpened = (queryId: bigint, opener: Address | null, index: numb
 export const openTable = (queryId: bigint): Cell => beginCell().storeUint(OpenTable.PREFIX, 32).storeUint(queryId, 64).endCell();
 
 /**
+ * Sends an activity report on the console channel, and waits until the console object records it
+ * (see `reportObjectActivity`).
+ *
+ * @param socket - The console channel.
+ * @param state - The state to report.
+ */
+export const reportConsoleActivity = (socket: ClientSocket, state: ActivityState): Promise<void> =>
+  reportObjectActivity(consoleStub(), socket, state);
+
+/**
  * Opens the console channel, sends the hello of the wallets, and reads the hello of the backend and
  * the first console message.
  *
  * @param wallets - The test player wallets of the hello.
+ * @param options - `activity` sets the state of the report that follows the hello (default `'active'`). `'none'` sends nothing.
+ *   The helper waits until the console object records the report (see `reportConsoleActivity`).
  */
 export const connectConsole = async (
-  wallets: readonly Address[] = WALLETS
+  wallets: readonly Address[] = WALLETS,
+  options: ActivityOption = {}
 ): Promise<{ readonly socket: ClientSocket; readonly hello: unknown; readonly first: ConsoleMessage }> => {
   const socket = await openSocket('/console');
   const hello = await socket.next();
   socket.send({ kind: 'wallets', addresses: wallets.map((wallet) => wallet.toString()) });
+  const { activity = 'active' } = options;
+  if (activity !== 'none') {
+    await reportConsoleActivity(socket, activity);
+  }
   const first = (await socket.next()) as ConsoleMessage;
 
   return { socket, hello, first };

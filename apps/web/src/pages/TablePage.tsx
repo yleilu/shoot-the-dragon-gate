@@ -10,7 +10,7 @@ import { RoundArea } from '@/components/RoundArea';
 import { TestControls } from '@/components/TestControls';
 import { Spinner } from '@/components/ui/spinner';
 import { TIMEOUT_LABEL, lagLine, pendingNotice, waitLabel } from '@/game/card-wait';
-import { isOffline } from '@/game/channel';
+import { isMuted, isOffline } from '@/game/channel';
 import { estimatedCountdown, turnCountdown } from '@/game/countdown';
 import type { Countdown } from '@/game/countdown';
 import { ERROR_TEXTS, FALLBACK_TEXT, fillSlots, refusedReaction } from '@/game/error-texts';
@@ -125,12 +125,14 @@ export const TablePage = ({ table: address }: { readonly table: string }): React
   // The table channel of this render. The countdown and the Next step line both read it, so they agree on an offline table.
   const tableChannel = snapshot.tableChannels.get(address) ?? null;
   // The one countdown of this render: the row, the Next step line and the turn screen read it (demo.md **Turn countdown**).
-  const tableStale = isOffline(tableChannel);
-  const consoleStale = isOffline(snapshot.consoleChannel);
+  const tableStale = isMuted(tableChannel);
+  const consoleStale = isMuted(snapshot.consoleChannel);
+  // The confirmed countdown shows the offline text "≤ <s> s left" only while the channel is offline, not while it is paused.
+  const tableOffline = isOffline(tableChannel);
   // The shown turn: the confirmed turn, or the predicted turn with its estimated deadline (demo.md *Predictions*, **Shown copy**).
   const shown = shownTurn(table);
   const countdownOf = (turn: ShownTurn | null): Countdown | null =>
-    turn === null ? null : turn.kind === 'confirmed' ? turnCountdown(turn.turn, snapshot.chainTime, tableStale) : estimatedCountdown(turn.deadline, snapshot.chainTime, tableStale);
+    turn === null ? null : turn.kind === 'confirmed' ? turnCountdown(turn.turn, snapshot.chainTime, tableOffline) : estimatedCountdown(turn.deadline, snapshot.chainTime, tableStale);
   const countdown = countdownOf(shown);
   // The turn of the card: the confirmed turn while the overlay of a predicted Timeout waits, else the shown turn
   // (demo.md *Predictions*, **Predicted Timeout**, step 1). The card countdown follows it.

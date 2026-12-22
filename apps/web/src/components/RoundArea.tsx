@@ -1,6 +1,6 @@
 import { useAtom } from 'jotai';
 import type { ChainSnapshot, ChannelState, ReadyTableView, TableView } from '@/chain/types';
-import { isOffline } from '@/game/channel';
+import { isMuted } from '@/game/channel';
 import type { Countdown } from '@/game/countdown';
 import { playerNames } from '@/game/format';
 import { CardFace } from '@/components/CardFace';
@@ -49,7 +49,7 @@ interface RoundAreaProps {
  */
 export const RoundArea = ({ table, snapshot, countdown, tableChannel, waitLabel, screensAfter }: RoundAreaProps): React.JSX.Element => {
   const { gate1, gate2, hitCard } = roundCards(table);
-  const tableStale = isOffline(tableChannel);
+  const tableStale = isMuted(tableChannel);
   const [dismissed, setDismissed] = useAtom(dismissedRollbackAtom);
   // The newest rollback that is not a removal of the first state message and that the tester did not dismiss.
   const rollback = table.rollbacks.find(({ initial }) => !initial);
@@ -99,7 +99,7 @@ export const RoundArea = ({ table, snapshot, countdown, tableChannel, waitLabel,
           <PotPanel table={table} stale={tableStale} />
         </div>
         <div aria-hidden="true" className="w-px self-stretch bg-border" />
-        <SeatRing table={table} players={snapshot.players} names={names} tableStale={tableStale} consoleStale={isOffline(snapshot.consoleChannel)} />
+        <SeatRing table={table} players={snapshot.players} names={names} tableStale={tableStale} consoleStale={isMuted(snapshot.consoleChannel)} />
       </div>
       <RoundHistory rows={historyRows(table.history, table.rollbacks)} names={names} timeoutFailing={table.timeoutFailing} />
     </section>

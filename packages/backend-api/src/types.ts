@@ -220,6 +220,12 @@ export interface ConsoleHello {
   readonly addresses: readonly string[];
 }
 
+/** A message of the browser on each channel: the state of the connection, `architecture.md` *Idle connections*. */
+export interface ActivityReport {
+  readonly kind: 'activity';
+  readonly state: 'active' | 'idle';
+}
+
 /** A relay request: one signed external message as a base64 BOC. */
 export interface RelayRequest {
   readonly boc: string;

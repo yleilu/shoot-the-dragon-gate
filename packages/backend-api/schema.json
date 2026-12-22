@@ -936,6 +936,25 @@
       ],
       "additionalProperties": false
     },
+    "ActivityReport": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "activity"
+        },
+        "state": {
+          "enum": [
+            "active",
+            "idle"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "state"
+      ],
+      "additionalProperties": false
+    },
     "RelayRequest": {
       "type": "object",
       "properties": {

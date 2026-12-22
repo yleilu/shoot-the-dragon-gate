@@ -70,15 +70,15 @@ interface ChannelItemProps {
   /** The bound of the text, in `ch` of the mono font (rule 2). */
   readonly width: number;
   readonly text: string;
-  readonly muted: boolean;
+  readonly attention: boolean;
 }
 
-const ChannelItem = ({ testId, width, text, muted }: ChannelItemProps): React.JSX.Element => (
+const ChannelItem = ({ testId, width, text, attention }: ChannelItemProps): React.JSX.Element => (
   <span
     data-testid={testId}
     title={text}
     style={{ maxWidth: `${width}ch` }}
-    className={`min-w-0 truncate font-mono text-xs ${muted ? 'text-foreground' : 'text-muted-foreground'}`}
+    className={`min-w-0 truncate font-mono text-xs ${attention ? 'text-foreground' : 'text-muted-foreground'}`}
   >
     {text}
   </span>
@@ -158,7 +158,7 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
           testId="console-channel"
           width={CONSOLE_CHANNEL_WIDTH}
           text={channelText('backend', 'backend live', consoleChannel)}
-          muted={isMuted(consoleChannel)}
+          attention={isMuted(consoleChannel)}
         />
       )}
       {tableView === undefined || tableChannel === undefined ? null : (
@@ -166,7 +166,7 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
           testId="table-channel"
           width={TABLE_CHANNEL_WIDTH}
           text={channelText('table', 'table live', tableChannel)}
-          muted={isMuted(tableChannel)}
+          attention={isMuted(tableChannel)}
         />
       )}
       {/* The margin moves the maintainer status to the end of the bar, with no gap for a spacer. */}

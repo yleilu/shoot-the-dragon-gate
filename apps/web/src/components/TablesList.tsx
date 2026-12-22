@@ -31,9 +31,9 @@ const tableState = ({ read, ready, turn }: TableView, names: ReadonlyMap<string,
   );
 };
 
-const TableRow = ({ table, offline, names }: { readonly table: TableView; readonly offline: boolean; readonly names: ReadonlyMap<string, string> }): React.JSX.Element => {
+const TableRow = ({ table, muted, names }: { readonly table: TableView; readonly muted: boolean; readonly names: ReadonlyMap<string, string> }): React.JSX.Element => {
   // A table with no state message has no old value to mute.
-  const stale = offline && table.read === 'ready';
+  const stale = muted && table.read === 'ready';
   const setRoute = useSetAtom(routeAtom);
   const { address, label, config, seats, pot, turn } = table;
   const open = (): void => setRoute({ page: 'table', table: address });
@@ -140,7 +140,7 @@ export const TablesList = (): React.JSX.Element => {
           </thead>
           <tbody>
             {tables.map((table) => (
-              <TableRow key={table.address} table={table} offline={isMuted(consoleChannel)} names={names} />
+              <TableRow key={table.address} table={table} muted={isMuted(consoleChannel)} names={names} />
             ))}
           </tbody>
         </table>

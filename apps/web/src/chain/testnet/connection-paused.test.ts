@@ -111,3 +111,53 @@ describe('testnet chain connection, paused channels', () => {
     expect(tableChannel(testnet)).toEqual({ live: true, lastUpdate: START_SECONDS, paused: true });
   });
 });
+
+const maintainerState = ({ chain }: TestnetTestChain) => chain.snapshot().maintainer.state;
+
+describe('testnet chain connection, the 10 s rule on a paused console channel', () => {
+  test('demo#6 demo#12 a paused console channel gives no lost contact after 60 s, and the 10 s start again at the change to active', async () => {
+    const testnet = await startLive();
+    testnet.activity.change('idle');
+
+    testnet.time.advance(60_000);
+    expect(maintainerState(testnet)).toBe('ok');
+
+    testnet.activity.change('active');
+    testnet.time.advance(9_999);
+    expect(maintainerState(testnet)).toBe('ok');
+    testnet.time.advance(1);
+    expect(maintainerState(testnet)).toBe('lost contact');
+  });
+
+  test('demo#6 demo#12 an active console channel gives lost contact 10 s after the last console message', async () => {
+    const testnet = await startLive();
+
+    testnet.time.advance(9_999);
+    expect(maintainerState(testnet)).toBe('ok');
+    testnet.time.advance(1);
+    expect(maintainerState(testnet)).toBe('lost contact');
+  });
+
+  test('demo#6 demo#12 a console message while idle does not start the 10 s', async () => {
+    const testnet = await startLive();
+    testnet.activity.change('idle');
+
+    lastSocket(testnet, '/console').receive(consoleMessage({ blockTime: START_MS + 5_000 }));
+    testnet.time.advance(60_000);
+
+    expect(maintainerState(testnet)).toBe('ok');
+  });
+
+  test('demo#6 demo#12 a reopen of the console channel while idle does not start the 10 s', async () => {
+    const testnet = await startLive();
+    testnet.activity.change('idle');
+    lastSocket(testnet, '/console').closeWith(1006, '');
+    testnet.time.advance(REOPEN_MS);
+
+    lastSocket(testnet, '/console').openWith();
+    testnet.time.advance(60_000);
+
+    expect(consoleChannel(testnet)?.paused).toBe(true);
+    expect(maintainerState(testnet)).toBe('ok');
+  });
+});

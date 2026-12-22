@@ -137,11 +137,21 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     publish();
   };
 
-  // A one-shot timer of the 10 s rule. Each console message, each connect attempt and each open of the console channel start it again.
+  // The channels between their open and their close. A change to idle pauses only these.
+  let consoleOpen = false;
+  const openTables = new Set<string>();
+
+  // A one-shot timer of the 10 s rule. Each console message, each connect attempt, each open of the
+  // console channel and each change to active start it again. It does not run while the console
+  // channel is paused (`demo.md` *Maintainer status*).
   let stopContact: (() => void) | null = null;
   const restartContact = (): void => {
     if (stopContact !== null) {
       stopContact();
+      stopContact = null;
+    }
+    if (consoleOpen && isIdle()) {
+      return;
     }
     const stop = timer.every(CONTACT_MS, () => {
       stop();
@@ -160,10 +170,6 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
 
   // The `seq` of the newest history entry of a table before the state message, 0 for an empty history.
   const newestSeq = (table: string): number => tableViewOf(state, table, '').history[0]?.seq ?? 0;
-
-  // The channels between their open and their close. A change to idle pauses only these.
-  let consoleOpen = false;
-  const openTables = new Set<string>();
 
   const openTable = (table: string): void => {
     openTableChannel({
@@ -243,8 +249,12 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     },
   });
 
-  // A change to idle pauses each open channel. A change to active keeps the pause until the next message of each channel.
+  // A change to idle pauses each open channel and stops the 10 s. A change to active starts the 10 s
+  // again and keeps the pause until the next message of each channel.
   activity.subscribe((activityState) => {
+    if (activityState === 'active' || consoleOpen) {
+      restartContact();
+    }
     if (activityState !== 'idle') {
       return;
     }

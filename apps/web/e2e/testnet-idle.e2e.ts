@@ -146,3 +146,25 @@ test('architecture#13 after each reopen, each channel gets one report of the cur
   await expectReports(backend, ['active', 'active', 'idle']);
   await expect.poll(() => backend.consoleKinds()).toEqual(['wallets', 'activity', 'wallets', 'activity', 'wallets', 'activity']);
 });
+
+test('demo#6 demo#12 a paused console channel shows no lost contact after 60 s, and after the change to active lost contact shows at 10 s and not at 9 s', async ({
+  page,
+}) => {
+  await openTablePage(page);
+  const maintainerState = statusBar(page).getByTestId('maintainer-state');
+  const earlier = await maintainerState.innerText();
+  expect(earlier).not.toBe('lost contact');
+  await setVisibility(page, 'hidden');
+  await expect(statusBar(page).getByTestId('console-channel')).toHaveText('backend paused (tab idle) · last update 12:00:00');
+
+  await tick(page, 60);
+  await expect(maintainerState).toHaveText(earlier);
+
+  await setVisibility(page, 'visible');
+  await page.mouse.move(20, 20);
+  await tick(page, 9);
+  await expect(maintainerState).toHaveText(earlier);
+
+  await tick(page, 1);
+  await expect(maintainerState).toHaveText('lost contact');
+});

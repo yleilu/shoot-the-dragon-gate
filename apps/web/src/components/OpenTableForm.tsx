@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { WalletValue } from '@/components/WalletValue';
 import { checkAmountText } from '@/game/amount-text';
-import { isOffline } from '@/game/channel';
+import { isMuted } from '@/game/channel';
 import { formatClock, formatTonOrDash } from '@/game/format';
 import { SHORT_TURN_TIME_HINT, hintOf } from '@/game/hints';
 import { amountReaction, openReaction, sendingReaction } from '@/game/reactions';
@@ -182,7 +182,7 @@ export const OpenTableForm = (): React.JSX.Element => {
                 <SelectItem key={name} value={name}>
                   {name}{' '}
                   <span className="font-mono text-muted-foreground">
-                    · <WalletValue text={formatTonOrDash(ton, 2)} reading={ton === null} stale={isOffline(consoleChannel)} /> TON
+                    · <WalletValue text={formatTonOrDash(ton, 2)} reading={ton === null} stale={isMuted(consoleChannel)} /> TON
                   </span>
                 </SelectItem>
               ))}

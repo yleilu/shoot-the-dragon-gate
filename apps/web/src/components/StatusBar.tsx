@@ -1,11 +1,11 @@
 import { useAtomValue } from 'jotai';
 import { useState } from 'react';
-import type { ActionResult, ChannelState, TableView } from '@/chain/types';
+import type { ActionResult, TableView } from '@/chain/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { StaleValue } from '@/components/StaleValue';
 import { Separator } from '@/components/ui/separator';
-import { isOffline } from '@/game/channel';
+import { channelText, isMuted } from '@/game/channel';
 import { formatClock, formatTon, shortAddress } from '@/game/format';
 import { lastTimeoutText, timeoutStateText } from '@/game/timeout-status';
 import { chainAtom, snapshotAtom } from '@/state/atoms';
@@ -62,27 +62,23 @@ const TON_WIDTH = '9999.999'.length;
 const COUNT_WIDTH = 3;
 const EXIT_CODE_WIDTH = 5;
 
-const TABLE_CHANNEL_WIDTH = '⚠ table offline · last update 00:00:00'.length;
-const CONSOLE_CHANNEL_WIDTH = '⚠ backend offline · last update 00:00:00'.length;
-
-/** The text of a channel item (demo.md *Status bar*, **Table channel item** and **Console channel item**). */
-const channelText = (name: string, live: string, { live: open, lastUpdate }: ChannelState): string =>
-  open ? live : `⚠ ${name} offline · ${lastUpdate === null ? 'no update yet' : `last update ${formatClock(lastUpdate)}`}`;
+const TABLE_CHANNEL_WIDTH = 'table paused (tab idle) · last update 00:00:00'.length;
+const CONSOLE_CHANNEL_WIDTH = 'backend paused (tab idle) · last update 00:00:00'.length;
 
 interface ChannelItemProps {
   readonly testId: string;
   /** The bound of the text, in `ch` of the mono font (rule 2). */
   readonly width: number;
   readonly text: string;
-  readonly offline: boolean;
+  readonly muted: boolean;
 }
 
-const ChannelItem = ({ testId, width, text, offline }: ChannelItemProps): React.JSX.Element => (
+const ChannelItem = ({ testId, width, text, muted }: ChannelItemProps): React.JSX.Element => (
   <span
     data-testid={testId}
     title={text}
     style={{ maxWidth: `${width}ch` }}
-    className={`min-w-0 truncate font-mono text-xs ${offline ? 'text-foreground' : 'text-muted-foreground'}`}
+    className={`min-w-0 truncate font-mono text-xs ${muted ? 'text-foreground' : 'text-muted-foreground'}`}
   >
     {text}
   </span>
@@ -131,7 +127,7 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
   const tableChannel = table === null ? undefined : tableChannels.get(table);
   // On a table page, the state Timeout failing of the table takes the place of each other state (demo.md *Maintainer status*).
   const failing = tableView === undefined ? null : tableView.timeoutFailing;
-  const consoleStale = isOffline(consoleChannel);
+  const consoleStale = isMuted(consoleChannel);
   // The states ok and connecting are neutral. Each other state shows the mark ⚠.
   const warning = failing !== null || (state !== 'ok' && state !== 'connecting');
 
@@ -156,13 +152,13 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
       <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={`offset +${timeOffset} s`}>
         offset +<span data-testid="time-offset">{timeOffset}</span> s
       </span>
-      {tableView === undefined ? null : <TimeoutStatus table={tableView} stale={isOffline(tableChannel)} />}
+      {tableView === undefined ? null : <TimeoutStatus table={tableView} stale={isMuted(tableChannel)} />}
       {consoleChannel === null ? null : (
         <ChannelItem
           testId="console-channel"
           width={CONSOLE_CHANNEL_WIDTH}
           text={channelText('backend', 'backend live', consoleChannel)}
-          offline={!consoleChannel.live}
+          muted={isMuted(consoleChannel)}
         />
       )}
       {tableView === undefined || tableChannel === undefined ? null : (
@@ -170,7 +166,7 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
           testId="table-channel"
           width={TABLE_CHANNEL_WIDTH}
           text={channelText('table', 'table live', tableChannel)}
-          offline={!tableChannel.live}
+          muted={isMuted(tableChannel)}
         />
       )}
       {/* The margin moves the maintainer status to the end of the bar, with no gap for a spacer. */}
@@ -190,7 +186,7 @@ export const StatusBar = ({ table }: StatusBarProps): React.JSX.Element => {
           <span data-testid="maintainer-state">{state}</span>
         ) : (
           <>
-            <StaleValue stale={isOffline(tableChannel)}>
+            <StaleValue stale={isMuted(tableChannel)}>
               <span data-testid="maintainer-state">Timeout failing</span>
               <Bounded testId="maintainer-exit-code" width={EXIT_CODE_WIDTH} text={String(failing.exitCode)} />
             </StaleValue>

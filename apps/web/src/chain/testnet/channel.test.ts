@@ -60,7 +60,7 @@ describe('testnet channels, activity reports', () => {
 
     testnet.activity.change('idle');
 
-    expect(closedConsole.sent).toEqual([closedConsole.sent[0] ?? '', ACTIVE]);
+    expect(closedConsole.sent.slice(1)).toEqual([ACTIVE]);
     expect(closedTable.sent).toEqual([ACTIVE]);
 
     testnet.time.advance(REOPEN_MS);

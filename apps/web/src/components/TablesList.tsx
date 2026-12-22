@@ -4,7 +4,7 @@ import { PlayerName } from '@/components/PlayerName';
 import { StaleValue } from '@/components/StaleValue';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { isOffline } from '@/game/channel';
+import { isMuted } from '@/game/channel';
 import { formatDgs, playerNames } from '@/game/format';
 import { routeAtom, snapshotAtom } from '@/state/atoms';
 
@@ -140,7 +140,7 @@ export const TablesList = (): React.JSX.Element => {
           </thead>
           <tbody>
             {tables.map((table) => (
-              <TableRow key={table.address} table={table} offline={isOffline(consoleChannel)} names={names} />
+              <TableRow key={table.address} table={table} offline={isMuted(consoleChannel)} names={names} />
             ))}
           </tbody>
         </table>

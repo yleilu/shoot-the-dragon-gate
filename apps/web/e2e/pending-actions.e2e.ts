@@ -7,7 +7,7 @@ import { START_TIME, tick } from './support/console';
 import { installFakeBackend, openTestnetConsole } from './support/fake-backend';
 import type { FakeBackend } from './support/fake-backend';
 import { openButton, openTable } from './support/lobby';
-import { expectReaction } from './support/reaction';
+import { expectReaction, openMoveDgs } from './support/reaction';
 import { PENDING_HINT, expectPending, expectSettled, recordStates, spinnerOf, waitForResult } from './support/pending';
 import type { ControlState } from './support/pending';
 import { cardButton } from './support/scenarios';
@@ -51,6 +51,13 @@ const sendEventWithHash = (backend: FakeBackend, hash: string, table = tableStat
   backend.sendState(TABLE_A, stateMessage({ table, events: [{ ...skippedTurn(10 + backend.hashes.length, alice), hash }] }));
 };
 
+/** The table state of table A with Alice seated. */
+const aliceSeated = (backend: FakeBackend): ReturnType<typeof tableState> => {
+  const [alice = ''] = backend.addresses();
+
+  return tableState({ seats: [{ seatKey: 1, player: alice, paid: true, pendingSkip: false, timeoutCount: 0 }] });
+};
+
 /** Each state while the reaction was "sending" shows the spinner, the disabled `button` and the hint `pending`. */
 const expectPendingStates = (states: readonly ControlState[], button: string, hint: string | null): void => {
   const sending = states.filter(({ result }) => result === 'sending');
@@ -68,14 +75,15 @@ test('demo#8 in simulated mode Join shows a spinner and is disabled with its hin
 }) => {
   await openTestTable(page);
   await deposit(page, 'Alice', '5');
-  const joinStates = await recordStates(page, { area: '[data-testid$="-row-Alice"]', buttons: ['Join'], result: 'row-result-Alice' });
+  const joinStates = await recordStates(page, { area: '[data-testid$="-row-Alice"]', buttons: ['Join', 'Leave'], result: 'row-result-Alice' });
 
   await rowButton(page, 'Alice', 'Join').click();
   await waitForResult(joinStates);
 
   expectPendingStates(joinStates(), 'Join', PENDING_HINT);
-  expect(joinStates().at(-1)).toMatchObject({ result: 'ok', buttons: { Join: { spinner: false, disabled: false } } });
-  await expectSettled(rowButton(page, 'Alice', 'Join'));
+  // The seat button of the seated player shows Leave after the result of the Join.
+  expect(joinStates().at(-1)).toMatchObject({ result: 'ok', buttons: { Leave: { spinner: false, disabled: false } } });
+  await expectSettled(rowButton(page, 'Alice', 'Leave'));
 
   await page.evaluate(() => {
     window.location.hash = '#/';
@@ -98,9 +106,17 @@ test('demo#8 in testnet mode with a fake backend Join shows a spinner and is dis
   await rowButton(page, 'Alice', 'Join').click();
   await expect.poll(() => backend.hashes.length).toBe(1);
   await expectPending(page, rowButton(page, 'Alice', 'Join'), PENDING_HINT);
+  // The seat button keeps its width of 80 px with the spinner (demo.md *Page layout*, **Seat button**).
+  expect((await page.getByTestId('seat-button-Alice').boundingBox())?.width).toBe(80);
   await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
+  // The keyboard reaches the pending button, its hint shows, and a press sends no second Join.
+  await rowButton(page, 'Alice', 'Join').blur();
+  await rowButton(page, 'Alice', 'Join').focus();
+  await expect(page.getByRole('tooltip')).toHaveText(PENDING_HINT);
+  await rowButton(page, 'Alice', 'Join').press('Enter');
   sendEventWithHash(backend, backend.hashes[0] ?? '');
   await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
+  expect(backend.hashes.length).toBe(1);
   await expectSettled(rowButton(page, 'Alice', 'Join'));
 
   await page.evaluate(() => {
@@ -132,13 +148,13 @@ test('demo#8 in testnet mode a Join ends with ok when a state message holds an e
   const backend = await openTestnetTableA(page);
   await rowButton(page, 'Alice', 'Join').click();
   await expect.poll(() => backend.hashes.length).toBe(1);
-  sendEventWithHash(backend, backend.hashes[0] ?? '');
+  sendEventWithHash(backend, backend.hashes[0] ?? '', aliceSeated(backend));
   await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
 
   await rowButton(page, 'Alice', 'Leave').click();
   await expect.poll(() => backend.hashes.length).toBe(2);
   // An event with the hash of the Join, not of the Leave, leaves the Leave pending.
-  sendEventWithHash(backend, backend.hashes[0] ?? '');
+  sendEventWithHash(backend, backend.hashes[0] ?? '', aliceSeated(backend));
   await tick(page, EXPIRY_SECONDS + GRACE_SECONDS - 1);
   await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
   await expectPending(page, rowButton(page, 'Alice', 'Leave'), PENDING_HINT);
@@ -160,15 +176,20 @@ const gotoPage = async (page: Page, hash: string, shown: ReturnType<Page['getByT
   await expect(shown).toBeVisible();
 };
 
-test('demo#8 a late result of a Join does not replace the reaction of a later Leave of the same row', async ({ page }) => {
+test('demo#8 a late result of a Deposit does not replace the reaction of a later Join of the same row', async ({ page }) => {
   const backend = await openTestnetTableA(page);
-  await rowButton(page, 'Alice', 'Join').click();
+  const popover = await openMoveDgs(page, 'Alice', 'Deposit');
+  await popover.getByRole('textbox').fill('5');
+  await popover.getByTestId('move-dgs-submit').click();
   await expect.poll(() => backend.hashes.length).toBe(1);
-  await rowButton(page, 'Alice', 'Leave').click();
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  // The Deposit stays pending, and the seat button is a different control with its own pending state.
+  await rowButton(page, 'Alice', 'Join').click();
   await expect.poll(() => backend.hashes.length).toBe(2);
 
   sendEventWithHash(backend, backend.hashes[0] ?? '');
-  await expectSettled(rowButton(page, 'Alice', 'Join'));
+  await expect(page.getByTestId('move-deposit-Alice')).not.toHaveAttribute('aria-disabled', 'true');
   await expect(page.getByTestId('row-result-Alice')).toHaveText('sending');
 
   sendEventWithHash(backend, backend.hashes[1] ?? '');

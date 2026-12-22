@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { formatAmount, formatClock, formatDgs, formatTon, parseDgs, parseTon, shortAddress, UNIT } from './format';
+import { formatAmount, formatClock, formatDgs, formatDgsOrDash, formatTon, formatTonOrDash, parseDgs, parseTon, playerLabel, shortAddress, UNIT } from './format';
 
 describe('format', () => {
   test('demo#1 parseDgs and parseTon read decimal text with no float', () => {
@@ -31,6 +31,16 @@ describe('format', () => {
     expect(formatAmount(0n)).toBe('0.00');
   });
 
+  test('demo#12 null DGS gives a dash, and a DGS amount keeps its text', () => {
+    expect(formatDgsOrDash(null)).toBe('—');
+    expect(formatDgsOrDash(1_500_000_000n)).toBe('1.50');
+  });
+
+  test('demo#12 null TON gives a dash, and a TON amount keeps its text', () => {
+    expect(formatTonOrDash(null, 2)).toBe('—');
+    expect(formatTonOrDash(1_234_567_890n, 2)).toBe('1.23');
+  });
+
   test('demo#1 formatTon shows a fixed number of decimals and cuts the rest', () => {
     expect(formatTon(10n * UNIT, 3)).toBe('10.000');
     expect(formatTon(1_234_567_890n, 2)).toBe('1.23');
@@ -51,5 +61,17 @@ describe('demo#1 the short address of the status bar', () => {
 
   test('demo#1 shortAddress keeps a short text as it is', () => {
     expect(shortAddress('0:00')).toBe('0:00');
+  });
+});
+
+describe('demo#1 the label of a player', () => {
+  const ADDRESS = `0:${'ab'.repeat(30)}12cd`;
+
+  test('playerLabel gives the name', () => {
+    expect(playerLabel(ADDRESS, new Map([[ADDRESS, 'Alice']]))).toBe('Alice');
+  });
+
+  test('playerLabel gives the short address with no name', () => {
+    expect(playerLabel(ADDRESS, new Map())).toBe('0:abab…12cd');
   });
 });

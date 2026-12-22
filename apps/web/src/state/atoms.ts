@@ -62,9 +62,30 @@ export const routeAtom: WritableAtom<Route, [Route], void> = atom(
  */
 export const ackAtom: PrimitiveAtom<ReadonlyMap<string, number>> = atom<ReadonlyMap<string, number>>(new Map());
 
+/** The field values of the Open a table form. An empty `opener` means the first player. */
+export interface OpenFormValues {
+  readonly opener: string;
+  readonly blindText: string;
+  readonly turnTime: number;
+  readonly counts: { readonly deckCount: number; readonly minPlayers: number; readonly maxSeats: number };
+}
+
+/**
+ * The field values of the Open a table form. They live in the store, so that they stay when the
+ * tester leaves the lobby page and comes back (demo.md *Open a table form*).
+ */
+export const openFormAtom: PrimitiveAtom<OpenFormValues> = atom<OpenFormValues>({
+  opener: '',
+  blindText: '1',
+  turnTime: 30,
+  counts: { deckCount: 1, minPlayers: 2, maxSeats: 6 },
+});
+
 /** The result line of the Open a table form: the reaction to the last open, and the query id of a sent open. */
 export interface OpenResult {
   readonly reaction: Reaction;
+  /** The field values of the open that the line shows, so that the tester can tell them from the current field values. */
+  readonly params: OpenFormValues;
   /** The opener and the params of an open while it waits for its result. The open log shows it as a row with a spinner. */
   readonly waiting?: { readonly opener: string; readonly params: TableParamsInput };
   /** The query id of the sent open, or `null` for a console refusal and while it waits. */
@@ -120,6 +141,42 @@ const reactionsAtom = atom<ReadonlyMap<string, PressedReaction>>(new Map<string,
  * store, so that it stays when the tester visits another page, and a later result still shows.
  */
 export const actionReactionsAtom: Atom<ReadonlyMap<string, PressedReaction>> = atom((get) => get(reactionsAtom));
+
+/**
+ * The key of the reaction of an on-turn card action: the table, the round of the screen and the
+ * player of the action (demo.md *Reactions*). A press of the card of another player or of another
+ * screen gets another key, so it replaces no reaction.
+ *
+ * @param table - The raw address of the table.
+ * @param roundId - The round id of the screen of the card.
+ * @param player - The player of the action.
+ */
+export const cardKey = (table: string, roundId: bigint, player: string): string => pendingKey('card', table, roundId.toString(), player);
+
+/**
+ * The card reactions of `player` at `table` for the result area of the row of that player: the one
+ * of the last card action of the player at the table, in any round. The reaction stays until the
+ * next Pass or Shoot of the card from the same player at the same table (demo.md *Reactions*). The
+ * row shows nothing while the card shows that reaction on its turn screen.
+ *
+ * @param reactions - The reactions of `actionReactionsAtom`.
+ * @param table - The raw address of the table.
+ * @param player - The player of the actions.
+ * @param shownKey - The key of the turn screen that the card shows, or `null` when it shows no turn screen.
+ */
+export const cardReactionsOf = (
+  reactions: ReadonlyMap<string, PressedReaction>,
+  table: string,
+  player: string,
+  shownKey: string | null,
+): readonly PressedReaction[] => {
+  const prefix = pendingKey('card', table, '');
+  const latest = [...reactions]
+    .filter(([key, pressed]) => key.startsWith(prefix) && pressed.input.player === player)
+    .reduce<readonly [string, PressedReaction] | null>((last, entry) => (last === null || entry[1].press > last[1].press ? entry : last), null);
+
+  return latest === null || latest[0] === shownKey ? [] : [latest[1]];
+};
 
 /** Records a press of the control group `key` with its first reaction. Gives the number of the press. */
 export const pressAtom: WritableAtom<null, [key: string, input: TableActionInput, reaction: Reaction], number> = atom(
@@ -195,7 +252,7 @@ const createTurnInputAtom = (table: string): WritableAtom<TurnInput, [TurnInput]
 /**
  * The turn input of a table, one atom for each table address. At each new round id, it starts at
  * the blind of the table and at the default side of the shoe copy (demo.md *On-turn card*). The
- * on-turn card writes it, and the Shoot of the card and of a player row sends it.
+ * on-turn card writes it, and the Shoot of the card sends it.
  *
  * @param table - The raw address of the table.
  * @returns The same atom for each call with the same address.

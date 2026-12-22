@@ -25,8 +25,11 @@ export interface ActionContext {
   readonly world: SimulatedWorld;
   readonly tables: TableRegistry;
   readonly run: SerialRunner;
-  /** Reads the getters and gives the new snapshot to the listeners. */
-  readonly publish: () => Promise<void>;
+  /**
+   * Runs at the end of the job of a send. With a block interval of 0, it waits for the result and
+   * publishes. With blocks, it does nothing: the block job reads the state.
+   */
+  readonly afterSend: (settled: Promise<unknown>) => Promise<void>;
   /** Drops the filler before a Pass or a Leave of the player on turn. */
   readonly fillerGuard: FillerGuard;
 }
@@ -57,8 +60,9 @@ type BuildMessage = (
 const CHOICES: Readonly<Record<Choice, bigint>> = { high: testGameTable.Choice.High, low: testGameTable.Choice.Low };
 
 /**
- * Creates the player actions. Each runs on the serial runner, sends from the wallet of the player
- * with the minimum TON of the message, logs the message and gives an `ActionResult`. A table whose
+ * Creates the player actions. Each runs on the serial runner and puts its message from the wallet of
+ * the player, with the minimum TON of the message, on the list of the next block. The action waits
+ * for the result outside the job, then gives the logged `ActionResult` (`demo.md` *Blocks*). A table whose
  * MAJOR.MINOR differs from the console gets no message and no log entry: the action gives
  * `-1 VersionMismatch` with both versions (`demo.md` *Version mismatch*, `versioning.md` *Checks
  * of the web client*).
@@ -66,10 +70,10 @@ const CHOICES: Readonly<Record<Choice, bigint>> = { high: testGameTable.Choice.H
  * `C6 StaleScreen` when the round id of the screen is not the current round id, then
  * `C5 WalletTonLow` when the wallet cannot pay for the message (`demo.md` *Console refusals*).
  *
- * @param context - The world, the table registry, the serial runner and the publish step.
+ * @param context - The world, the table registry, the serial runner, the step after a send and the filler guard.
  */
 export const createPlayerActions = (context: ActionContext): PlayerActions => {
-  const { world, tables, run, publish, fillerGuard } = context;
+  const { world, tables, run, afterSend, fillerGuard } = context;
 
   const walletOf = (player: string): SandboxContract<TreasuryContract> => {
     const found = world.players.find(({ name }) => name === player);
@@ -80,35 +84,47 @@ export const createPlayerActions = (context: ActionContext): PlayerActions => {
     return found.wallet;
   };
 
-  const act = (player: string, table: string, op: string, build: BuildMessage, options: SendOptions): Promise<PlayerResult> =>
-    run(async () => {
+  const act = async (player: string, table: string, op: string, build: BuildMessage, options: SendOptions): Promise<PlayerResult> => {
+    const { settled } = await run(async (): Promise<{ readonly settled: Promise<PlayerResult> }> => {
       const { endsTurn = false, shownRound } = options;
       const view = tables.view(table);
       if (!view.compatible && view.config !== null) {
-        return {
+        return settledNow({
           ok: false,
           code: '-1',
           name: 'VersionMismatch',
           tableVersion: majorMinor(view.config.version),
           consoleVersion: majorMinor(CLIENT_VERSION),
-        };
+        });
       }
       if (shownRound !== undefined && shownRound !== view.roundId) {
-        return { ok: false, code: 'C6', name: 'StaleScreen', shown: shownRound, round: view.roundId };
+        return settledNow({ ok: false, code: 'C6', name: 'StaleScreen', shown: shownRound, round: view.roundId });
       }
       const wallet = walletOf(player);
       const messageTon = options.messageTon();
       const tonLow = await walletTonRefusal(world, wallet.address, messageTon);
       if (tonLow !== null) {
-        return tonLow;
+        return settledNow(tonLow);
       }
       const { to, send } = await build(wallet, tables.contract(table), messageTon);
-      const sendLogged = (): Promise<ActionResult> => tables.send({ table, from: player, to, op, send });
-      const result = endsTurn ? await fillerGuard(table, player, sendLogged) : await sendLogged();
-      await publish();
+      const message = { table, from: player, to, op, send };
+      if (endsTurn) {
+        const { settled, finished } = await fillerGuard(table, player, () => tables.enqueue(message));
+        await afterSend(settled);
 
-      return result;
+        return { settled: finished };
+      }
+      const sent = await tables.enqueue(message);
+      await afterSend(sent.settled);
+
+      return sent;
     });
+
+    return settled;
+  };
+
+  // A result that the job already has: a console refusal.
+  const settledNow = (result: PlayerResult): { readonly settled: Promise<PlayerResult> } => ({ settled: Promise.resolve(result) });
 
   // The minimum TON of a message at the fee prices of the chain at the time of the job.
   const tonOf = (message: FeeMessage) => (): bigint => minTon(message, world.feePrices());

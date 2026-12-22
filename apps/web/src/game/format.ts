@@ -39,6 +39,14 @@ export const formatTon = (nano: bigint, decimals: number): string => {
   return decimals === 0 ? `${sign}${whole}` : `${sign}${whole}.${fraction.slice(0, decimals)}`;
 };
 
+const DASH = '—';
+
+/** The DGS text of a balance, or a dash while the console did not read the balance yet. */
+export const formatDgsOrDash = (amount: bigint | null): string => (amount === null ? DASH : formatDgs(amount));
+
+/** The TON text of a balance, or a dash while the console did not read the balance yet. */
+export const formatTonOrDash = (nano: bigint | null, decimals: number): string => (nano === null ? DASH : formatTon(nano, decimals));
+
 export const formatClock = (seconds: number): string => new Date(seconds * 1000).toISOString().slice(11, 19);
 
 const SHORT_DIGITS = 4;
@@ -57,3 +65,16 @@ export const shortAddress = (address: string): string => {
 
   return `${workchain}:${hex.slice(0, SHORT_DIGITS)}…${hex.slice(-SHORT_DIGITS)}`;
 };
+
+/**
+ * The text that names a player: the player name, else the short address of the player. A player with
+ * no name is a seated player whose key is not in this browser (demo.md *Page layout*, **Unknown player**).
+ *
+ * @param address - The raw address of the player.
+ * @param names - The player name of each known address.
+ */
+export const playerLabel = (address: string, names: ReadonlyMap<string, string>): string => names.get(address) ?? shortAddress(address);
+
+/** The player name of each known address, from the wallets of the console. */
+export const playerNames = (players: readonly { readonly name: string; readonly address: string }[]): ReadonlyMap<string, string> =>
+  new Map(players.map(({ address, name }) => [address, name]));

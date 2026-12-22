@@ -4,6 +4,7 @@ import { RANK_NAMES } from '../src/game/cards';
 import { parseDgs } from '../src/game/format';
 import { messageLog, tick } from './support/console';
 import {
+  cardMessage,
   hasEntry,
   playerOnTurn,
   rowMessage,
@@ -102,7 +103,7 @@ const passWith = async (session: Session, candidates?: readonly RankNames[]): Pr
   const { page, table } = session;
   const player = await playerOnTurn(page, table);
   const ranks = await act(session, () => sendWinningRanks(page, candidates));
-  const pass = await act(session, () => rowMessage(page, player, 'Pass'));
+  const pass = await act(session, () => cardMessage(page, player, 'Pass'));
   expect(pass.ok).toBe(true);
   await expect.poll(async () => (await tableState(page, table)).turn?.player).not.toBe(player);
   await checkRound(session);
@@ -223,7 +224,7 @@ test('demo#1 demo#7 a session of 3 players through the controls of the page', as
   const adjacentPlayer = await playerOnTurn(page, table);
   const adjacent = await act(session, () => sendPreset(page, 'Adjacent'));
   expect(adjacent.resultLine).toContain('no move');
-  await act(session, () => rowMessage(page, adjacentPlayer, 'Pass'));
+  await act(session, () => cardMessage(page, adjacentPlayer, 'Pass'));
   await expect.poll(async () => (await tableState(page, table)).history.some(({ kind, outcome }) => kind === 'round' && outcome === 'adjacent')).toBe(true);
   await checkRound(session);
   const noMove = page.getByTestId('on-turn-card').getByRole('button', { name: 'No move, next round' });

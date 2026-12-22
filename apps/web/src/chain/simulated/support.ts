@@ -1,10 +1,12 @@
 import { Cell } from '@ton/core';
 import { defaultConfig, loadConfig, updateConfig } from '@ton/sandbox';
-import type { Blockchain } from '@ton/sandbox';
+import type { Blockchain, BlockchainTransaction } from '@ton/sandbox';
 import { feePricesOf } from '@stdg/contracts-ts';
 import type { FeePrices } from '@stdg/contracts-ts';
 import { UNIT } from '../../game/format';
 import type { Clock, Timer } from '../clock';
+import { createSerialRunner } from '../serial';
+import type { SerialRunner } from '../serial';
 import type { ChainSnapshot, OpenLogEntry, PlayerResult, PlayerView, TableParamsInput, TableView } from '../types';
 import { createSimulatedChain } from './chain';
 import type { SimulatedChain } from './chain';
@@ -53,6 +55,8 @@ export interface FakeClock extends Clock {
 export interface FakeTimer extends Timer {
   /** Runs each registered job one time. */
   readonly fire: () => void;
+  /** The interval of each registered `every` job, in milliseconds. */
+  readonly intervals: () => readonly number[];
 }
 
 /** A clock that moves only through `set` and `advance`. */
@@ -72,19 +76,32 @@ export const createFakeClock = (startMs: number = START_MS): FakeClock => {
 
 /** A timer that runs its jobs only through `fire`. */
 export const createFakeTimer = (): FakeTimer => {
-  const jobs = new Set<() => void>();
+  const jobs = new Map<() => void, number>();
+  const once = new Set<() => void>();
 
   return {
-    every: (_ms, run) => {
-      jobs.add(run);
+    after: (_ms, run) => {
+      once.add(run);
+
+      return () => {
+        once.delete(run);
+      };
+    },
+    every: (ms, run) => {
+      jobs.set(run, ms);
 
       return () => {
         jobs.delete(run);
       };
     },
     fire: () => {
-      jobs.forEach((run) => run());
+      [...jobs.keys()].forEach((run) => run());
+      [...once].forEach((run) => {
+        once.delete(run);
+        run();
+      });
     },
+    intervals: () => [...jobs.values()],
   };
 };
 
@@ -94,12 +111,16 @@ export interface TestChain {
   readonly world: SimulatedWorld;
   readonly clock: FakeClock;
   readonly timer: FakeTimer;
+  /** The serial runner of the chain. A test queues an empty job on it to wait for the queued jobs. */
+  readonly run: SerialRunner;
 }
 
 export interface TestChainOptions {
   readonly maintainerTon?: bigint;
   readonly playerTon?: Readonly<Partial<Record<string, bigint>>>;
   readonly testTableVersion?: string;
+  /** The block interval in milliseconds. The default is 0. */
+  readonly blockMs?: number;
 }
 
 /**
@@ -113,11 +134,90 @@ const TEST_RANDOM_SEED = Buffer.alloc(32, 1);
 export const startTestChain = async (options: TestChainOptions = {}): Promise<TestChain> => {
   const clock = createFakeClock();
   const timer = createFakeTimer();
-  const world = await startSimulated({ nowSeconds: Math.floor(START_MS / 1e3), ...options });
+  const run = createSerialRunner();
+  const { blockMs, ...worldOptions } = options;
+  const world = await startSimulated({ nowSeconds: Math.floor(START_MS / 1e3), ...worldOptions });
   world.blockchain.random = TEST_RANDOM_SEED;
-  const chain = await createSimulatedChain({ clock, timer, world });
+  const chain = await createSimulatedChain({ clock, timer, world, run, blockMs });
 
-  return { chain, world, clock, timer };
+  return { chain, world, clock, timer, run };
+};
+
+/** Waits until each serial job that is queued now ends. */
+export const jobsDone = (run: SerialRunner): Promise<void> => run(async () => undefined);
+
+/** Keeps the result of `action` when it comes. */
+export const watch = <T>(action: Promise<T>): { result: T | null } => {
+  const seen: { result: T | null } = { result: null };
+  void action.then((value) => {
+    seen.result = value;
+  });
+
+  return seen;
+};
+
+/** Moves the fake clock one block interval, fires the timer and waits for the block job. */
+export const nextBlock = async ({ clock, timer, run }: TestChain, blockMs: number): Promise<void> => {
+  clock.advance(blockMs);
+  timer.fire();
+  await jobsDone(run);
+};
+
+// A limit on the blocks of one action, so that a trace that never ends fails the test.
+const MAX_BLOCKS = 30;
+
+/** Runs blocks until `action` gives its result. Gives the result. */
+export const settleInBlocks = async <T>(test: TestChain, blockMs: number, action: Promise<T>): Promise<T> => {
+  const seen = watch(action);
+  await jobsDone(test.run);
+  for (let blocks = 0; seen.result === null && blocks < MAX_BLOCKS; blocks += 1) {
+    await nextBlock(test, blockMs);
+  }
+  if (seen.result === null) {
+    throw new Error(`The action got no result in ${MAX_BLOCKS} blocks`);
+  }
+
+  return seen.result;
+};
+
+/** Gives the result of an action: at once, or after the blocks that it needs. */
+export type Settle = <T>(action: Promise<T>) => Promise<T>;
+
+/** The `Settle` of a chain with a block interval above 0. */
+export const inBlocks =
+  (test: TestChain, blockMs: number): Settle =>
+  (action) =>
+    settleInBlocks(test, blockMs, action);
+
+/** One transaction of a trace and the block in which it ran. */
+export interface Hop {
+  readonly transaction: BlockchainTransaction;
+  readonly block: number;
+}
+
+/** Records each transaction that a block steps, with the number of that block. */
+export const recordHops = ({ world, chain }: Pick<TestChain, 'world' | 'chain'>): Hop[] => {
+  const hops: Hop[] = [];
+  const { blockchain } = world;
+  const open = blockchain.sendMessageIter.bind(blockchain);
+  blockchain.sendMessageIter = async (message, params) => {
+    const steps = await open(message, params);
+    const iterator = {
+      next: async () => {
+        const step = await steps.next();
+        if (step.done !== true) {
+          hops.push({ transaction: step.value, block: chain.blockNumber() });
+        }
+
+        return step;
+      },
+      [Symbol.asyncIterator]: () => iterator,
+    };
+
+    return iterator;
+  };
+
+  return hops;
 };
 
 /** Sets the fake clock to `ms`, fires the timer and waits for the snapshot of that tick. */
@@ -154,14 +254,17 @@ export const walletOf = (world: SimulatedWorld, name: string): SimulatedWorld['p
   return found.wallet;
 };
 
-/** The wallet view of one player in the current snapshot. */
-export const playerOf = (chain: SimulatedChain, name: string): PlayerView => {
+/** The wallet view of one player in the current snapshot. Simulated mode reads each balance, so none is `null`. */
+export const playerOf = (chain: SimulatedChain, name: string): PlayerView & { readonly ton: bigint; readonly dgs: bigint } => {
   const player = chain.snapshot().players.find((candidate) => candidate.name === name);
   if (player === undefined) {
     throw new Error(`The snapshot has no player ${name}`);
   }
+  if (player.ton === null || player.dgs === null) {
+    throw new Error(`The snapshot has no balance of the player ${name}`);
+  }
 
-  return player;
+  return { ...player, ton: player.ton, dgs: player.dgs };
 };
 
 /** The table balance of one player on the test table. */
@@ -185,21 +288,25 @@ export const openSent = async (chain: SimulatedChain, opener: string, params: Ta
   return entry;
 };
 
+// The `Settle` of a chain with a block interval of 0: each action has its result in the send.
+const atOnce: Settle = (action) => action;
+
 /**
  * Bob and Alice each deposit `deposits` on the test table, the queue is set, then Bob joins, then
- * Alice joins. So Bob is on turn with the first two cards of the queue.
+ * Alice joins. So Bob is on turn with the first two cards of the queue. With blocks, `settle` runs the
+ * blocks of each action.
  */
 export const seatTwo = async (
   chain: SimulatedChain,
-  options: { readonly queue: readonly number[]; readonly deposits?: bigint },
+  options: { readonly queue: readonly number[]; readonly deposits?: bigint; readonly settle?: Settle },
 ): Promise<string> => {
-  const { queue, deposits = 50n * UNIT } = options;
+  const { queue, deposits = 50n * UNIT, settle = atOnce } = options;
   const { address } = testTableOf(chain);
-  expectOk('Bob deposit', await chain.deposit('Bob', address, deposits));
-  expectOk('Alice deposit', await chain.deposit('Alice', address, deposits));
-  expectOk('SetNextCards', await chain.testControls.setNextCards(address, queue));
-  expectOk('Bob join', await chain.join('Bob', address));
-  expectOk('Alice join', await chain.join('Alice', address));
+  expectOk('Bob deposit', await settle(chain.deposit('Bob', address, deposits)));
+  expectOk('Alice deposit', await settle(chain.deposit('Alice', address, deposits)));
+  expectOk('SetNextCards', await settle(chain.testControls.setNextCards(address, queue)));
+  expectOk('Bob join', await settle(chain.join('Bob', address)));
+  expectOk('Alice join', await settle(chain.join('Alice', address)));
 
   return address;
 };

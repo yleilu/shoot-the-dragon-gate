@@ -68,9 +68,11 @@ interface TimerJob {
   readonly ms: number;
   next: number;
   readonly run: () => void;
+  /** A job of `after` runs one time. */
+  readonly once: boolean;
 }
 
-/** A clock and a timer that move only through `advance`. A job runs at each multiple of its interval. */
+/** A clock and a timer that move only through `advance`. A job of `every` runs at each multiple of its interval, and a job of `after` runs one time. */
 export interface FakeTime extends Clock, Timer {
   readonly advance: (ms: number) => void;
 }
@@ -87,6 +89,9 @@ export const createFakeTime = (startMs: number = START_MS): FakeTime => {
     while (job !== undefined) {
       now = job.next;
       job.next += job.ms;
+      if (job.once) {
+        jobs.delete(job);
+      }
       job.run();
       job = due();
     }
@@ -96,7 +101,15 @@ export const createFakeTime = (startMs: number = START_MS): FakeTime => {
   return {
     now: () => now,
     every: (ms, run) => {
-      const job = { ms, next: now + ms, run };
+      const job = { ms, next: now + ms, run, once: false };
+      jobs.add(job);
+
+      return () => {
+        jobs.delete(job);
+      };
+    },
+    after: (ms, run) => {
+      const job = { ms, next: now + ms, run, once: true };
       jobs.add(job);
 
       return () => {
@@ -115,6 +128,8 @@ export interface TestnetTestChain {
   /** The number of reloads of the page that the connection asked for. */
   readonly reloads: () => number;
   readonly time: FakeTime;
+  /** The number of relay requests that the connection ended with an abort signal. */
+  readonly relayAborts: () => number;
   /** Each socket that the console opened, in the order of the opens. */
   readonly sockets: readonly FakeSocket[];
   /** The sockets of one path, for example `/console` or `/tables/<address>`. */
@@ -146,8 +161,8 @@ export const BACKEND_URL = 'https://backend.test';
 export interface TestnetTestOptions {
   /** The storage of the keys. The default is a new empty storage. */
   readonly storage?: Storage;
-  /** The answer of the fake relay to each BOC, or `'unreachable'` for a failed request. The default accepts it. */
-  readonly relayAnswer?: (boc: Cell) => RelayResponse | 'unreachable';
+  /** The answer of the fake relay to each BOC, `'unreachable'` for a failed request, or `'never'` for a request that gets no answer until its abort signal. The default accepts it. */
+  readonly relayAnswer?: (boc: Cell) => RelayResponse | 'unreachable' | 'never';
   /** The local demo values of the console build. The default is no local demo. */
   readonly localDemo?: LocalDemo;
 }
@@ -159,13 +174,14 @@ export const startTestnetChain = async (options: TestnetTestOptions = {}): Promi
   const sockets: FakeSocket[] = [];
   const relayed: Cell[] = [];
   let reloads = 0;
+  let aborts = 0;
   const connect: Connect = (url) => {
     const socket = createFakeSocket(url);
     sockets.push(socket);
 
     return socket;
   };
-  const relayFetch: Fetch = async (url, { body }) => {
+  const relayFetch: Fetch = async (url, { body, signal }) => {
     if (url !== `${BACKEND_URL}/relay`) {
       throw new Error(`The connection sent a request to ${url}`);
     }
@@ -175,6 +191,14 @@ export const startTestnetChain = async (options: TestnetTestOptions = {}): Promi
     const answer = relayAnswer(cell);
     if (answer === 'unreachable') {
       throw new TypeError('Failed to fetch');
+    }
+    if (answer === 'never') {
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => {
+          aborts += 1;
+          reject(new DOMException('The request was aborted', 'AbortError'));
+        });
+      });
     }
 
     return { json: async () => answer };
@@ -194,7 +218,7 @@ export const startTestnetChain = async (options: TestnetTestOptions = {}): Promi
   const socketsOf = (path: string): readonly FakeSocket[] =>
     sockets.filter(({ url }) => decodeURIComponent(new URL(url).pathname) === path);
 
-  return { chain, storage, relayed, reloads: () => reloads, time, sockets, socketsOf };
+  return { chain, storage, relayed, reloads: () => reloads, time, relayAborts: () => aborts, sockets, socketsOf };
 };
 
 /** The last socket of a path. Fails the test when the console opened none. */

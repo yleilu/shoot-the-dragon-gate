@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { OPEN_BOUNCE_WINDOW_S } from '../chain/simulated/open-window';
 import type { ChainSnapshot, SeatView, TableView } from '../chain/types';
 import { UNIT } from './format';
-import { amountReaction, nextCardsReaction, openReaction, tableActionReaction } from './reactions';
+import { amountReaction, joinShortAmount, moveOkText, nextCardsReaction, openReaction, tableActionReaction } from './reactions';
 import { fullShoe } from './shoe-copy';
 
 const TABLE = '0:aa';
@@ -16,6 +16,7 @@ const createTable = (overrides: Partial<TableView> = {}): TableView => ({
   address: TABLE,
   isTestTable: true,
   label: 'Test table',
+  read: 'ready',
   ready: true,
   config: { blind: UNIT, turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6, version: '0.1.0' },
   compatible: true,
@@ -54,6 +55,8 @@ const createSnapshot = (table: TableView = createTable()): ChainSnapshot => ({
   openLog: [],
   pendingOpen: null,
   connecting: false,
+  consoleChannel: null,
+  tableChannels: new Map(),
 });
 
 const refusal = (exitCode: number, name: string) => ({ ok: false, exitCode, name }) as const;
@@ -63,13 +66,20 @@ describe('tableActionReaction', () => {
     expect(tableActionReaction({ ok: true }, { player: 'Bob', action: 'Pass' }, createSnapshot(), TABLE)).toEqual({ kind: 'ok' });
   });
 
+  test('demo#8 an accepted Deposit shows the table balance before and after', () => {
+    expect(tableActionReaction({ ok: true }, { player: 'Bob', action: 'Deposit', amount: 5n * UNIT, before: UNIT }, createSnapshot(), TABLE)).toEqual({
+      kind: 'ok',
+      text: 'ok · Table 1.00 → 6.00 DGS',
+    });
+  });
+
   test('demo#8 1203 shows the balance and the blind, and the fix shows the missing amount', () => {
     const reaction = tableActionReaction(refusal(1203, 'JoinBelowBlind'), { player: 'Carol', action: 'Join' }, createSnapshot(), TABLE);
 
     expect(reaction).toEqual({
       kind: 'refused',
       head: '1203 JoinBelowBlind',
-      why: 'Why: The balance of Carol is 0.999999999 DGS. A Join needs one blind: 1.00 DGS.',
+      why: 'Why: The table balance of Carol is 0.999999999 DGS. A Join needs one blind: 1.00 DGS.',
       fix: 'Fix: Deposit 0.000000001 DGS or more, then press Join.',
     });
   });
@@ -128,11 +138,11 @@ describe('tableActionReaction', () => {
     });
   });
 
-  test('demo#8 1200 and 1500 show the place of the seat', () => {
+  test('demo#8 1500 shows the place of the seat, and 1200 shows the fallback why line', () => {
     const snapshot = createSnapshot();
 
     expect(tableActionReaction(refusal(1200, 'AlreadySeated'), { player: 'Alice', action: 'Join' }, snapshot, TABLE)).toMatchObject({
-      why: 'Why: Alice already has seat 2.',
+      why: 'Why: No action of the console causes this code.',
     });
     expect(tableActionReaction(refusal(1500, 'SeatedWithdraw'), { player: 'Alice', action: 'Withdraw', amount: UNIT }, snapshot, TABLE)).toMatchObject({
       why: 'Why: Alice has seat 2. A seated player cannot withdraw.',
@@ -174,7 +184,7 @@ describe('tableActionReaction', () => {
   test('demo#8 C5 in testnet mode tells the tester to send TON to the address of the wallet, with no faucet step', () => {
     const result = { ok: false, code: 'C5', name: 'WalletTonLow', ton: 50_000_000n, messageTon: 60_000_000n, address: '0QAAddress' } as const;
 
-    expect(tableActionReaction(result, { player: 'Carol', action: 'Join' }, createSnapshot(), TABLE)).toMatchObject({
+    expect(tableActionReaction(result, { player: 'Carol', action: 'Join' }, { ...createSnapshot(), mode: 'testnet' }, TABLE)).toMatchObject({
       head: 'C5 WalletTonLow',
       fix: 'Fix: Send TON to 0QAAddress',
     });
@@ -194,10 +204,10 @@ describe('tableActionReaction', () => {
   test('demo#8 R2 tells the tester that the console could not reach the backend', () => {
     const result = { ok: false, code: 'R2', name: 'BackendUnreachable' } as const;
 
-    expect(openReaction(result, 'Carol')).toEqual({
+    expect(openReaction(result, 'Carol', 'simulated')).toEqual({
       kind: 'refused',
       head: 'R2 BackendUnreachable',
-      why: 'Why: The console could not reach the relay of the backend.',
+      why: 'Why: The console could not reach the relay of the backend, or the relay gave no answer within 10 s.',
       fix: 'Fix: Check that the backend runs and that this browser has a network connection. Then act again.',
     });
   });
@@ -219,7 +229,7 @@ describe('tableActionReaction', () => {
 
     expect(tableActionReaction(result, { player: 'Bob', action: 'Shoot', bet: UNIT }, createSnapshot(), TABLE)).toMatchObject({
       head: 'C6 StaleScreen',
-      why: 'Why: This screen shows round 7. The chain is at round 8.',
+      why: 'Why: This screen shows round 7. The chain is at round 8, or a Shoot or a Pass of round 7 waits for its result.',
     });
   });
 
@@ -235,13 +245,19 @@ describe('tableActionReaction', () => {
   });
 });
 
+describe('moveOkText', () => {
+  test('moveOkText gives the table balance before and after', () => {
+    expect(moveOkText(40n * UNIT, 50n * UNIT)).toBe('ok · Table 40.00 → 50.00 DGS');
+  });
+});
+
 describe('amountReaction', () => {
   test('demo#8 an amount refusal shows the text, the decimals and the action', () => {
-    expect(amountReaction({ ok: false, code: 'C3', name: 'TooManyDecimals', text: '0.0000000001', decimals: 10 }, 'Deposit')).toMatchObject({
+    expect(amountReaction({ ok: false, code: 'C3', name: 'TooManyDecimals', text: '0.0000000001', decimals: 10 }, 'Deposit', 'simulated')).toMatchObject({
       head: 'C3 TooManyDecimals',
       why: 'Why: "0.0000000001" has 10 decimals. DGS has 9 decimals.',
     });
-    expect(amountReaction({ ok: false, code: 'C7', name: 'ZeroAmount', text: '0' }, 'Withdraw')).toMatchObject({
+    expect(amountReaction({ ok: false, code: 'C7', name: 'ZeroAmount', text: '0' }, 'Withdraw', 'simulated')).toMatchObject({
       why: 'Why: The amount is 0 DGS. The Withdraw must move an amount greater than 0.',
     });
   });
@@ -253,7 +269,7 @@ describe('openReaction', () => {
   test('demo#8 a lobby refusal shows the values of the form', () => {
     const entry = { queryId: 1n, opener: 'Alice', params, result: refusal(1003, 'MinAboveMax') };
 
-    expect(openReaction(entry, 'Alice')).toMatchObject({
+    expect(openReaction(entry, 'Alice', 'simulated')).toMatchObject({
       head: '1003 MinAboveMax',
       why: 'Why: Min players 5 is more than max seats 4.',
       fix: 'Fix: Set min players to 4 or less, or set more max seats.',
@@ -263,7 +279,7 @@ describe('openReaction', () => {
   test('demo#8 an open from a wallet with too little TON shows C5 with the opener', () => {
     const tonLow = { ok: false, code: 'C5', name: 'WalletTonLow', ton: 30_000_000n, messageTon: 30_000_000n } as const;
 
-    expect(openReaction(tonLow, 'Carol')).toMatchObject({
+    expect(openReaction(tonLow, 'Carol', 'simulated')).toMatchObject({
       why: 'Why: Carol holds 0.03 TON. The open needs 0.04 TON: 0.03 TON for the message and 0.01 TON for the wallet fee.',
     });
   });
@@ -272,7 +288,7 @@ describe('openReaction', () => {
     const expiry = START_SECONDS + OPEN_BOUNCE_WINDOW_S;
     const entry = { queryId: 1n, opener: 'Alice', params, result: { ok: false, code: 'C8', name: 'OpenNoReply', expiry } } as const;
 
-    expect(openReaction(entry, 'Alice')).toEqual({
+    expect(openReaction(entry, 'Alice', 'simulated')).toEqual({
       kind: 'refused',
       head: 'C8 OpenNoReply',
       why: 'Why: The lobby got no reply from the table before the open expired at 12:00:00. The table may stay without its jetton wallet.',
@@ -283,7 +299,7 @@ describe('openReaction', () => {
   test('demo#8 a bounced open with no exit code shows the bounce with no code', () => {
     const entry = { queryId: 1n, opener: 'Alice', params, result: { ok: false, exitCode: null, name: 'TableDeployBounced' } } as const;
 
-    expect(openReaction(entry, 'Alice')).toEqual({
+    expect(openReaction(entry, 'Alice', 'simulated')).toEqual({
       kind: 'refused',
       head: 'TableDeployBounced',
       why: 'Why: The deploy of the table bounced. The backend could not read the exit code of the failed table transaction.',
@@ -294,7 +310,7 @@ describe('openReaction', () => {
   test('demo#8 an open that the lobby accepts shows ok', () => {
     const entry = { queryId: 1n, opener: 'Alice', params, result: { ok: true, table: '0:bb' } } as const;
 
-    expect(openReaction(entry, 'Alice')).toEqual({ kind: 'ok' });
+    expect(openReaction(entry, 'Alice', 'simulated')).toEqual({ kind: 'ok' });
   });
 });
 
@@ -305,13 +321,30 @@ describe('nextCardsReaction', () => {
       shoe[value] = 0;
     });
 
-    expect(nextCardsReaction(refusal(1702, 'NotInShoe'), [2, 5, 8], shoe)).toMatchObject({
+    expect(nextCardsReaction(refusal(1702, 'NotInShoe'), [2, 5, 8], shoe, 'simulated')).toMatchObject({
       head: '1702 NotInShoe',
       why: 'Why: The shoe holds no card of rank 6.',
     });
   });
 
   test('demo#8 an accepted SetNextCards shows accepted', () => {
-    expect(nextCardsReaction({ ok: true }, [2, 8, 4], fullShoe(1))).toEqual({ kind: 'ok', text: 'accepted' });
+    expect(nextCardsReaction({ ok: true }, [2, 8, 4], fullShoe(1), 'simulated')).toEqual({ kind: 'ok', text: 'accepted' });
+  });
+});
+
+describe('joinShortAmount', () => {
+  test('demo#8 joinShortAmount reads the short amount of 1203', () => {
+    const snapshot = createSnapshot();
+    const reaction = tableActionReaction(refusal(1203, 'JoinBelowBlind'), { player: 'Carol', action: 'Join' }, snapshot, TABLE);
+
+    expect(joinShortAmount(reaction)).toBe('0.000000001');
+  });
+
+  test('demo#8 joinShortAmount gives null for each other code', () => {
+    const other = tableActionReaction(refusal(1200, 'AlreadySeated'), { player: 'Carol', action: 'Join' }, createSnapshot(), TABLE);
+
+    expect(joinShortAmount(other)).toBeNull();
+    expect(joinShortAmount({ kind: 'ok' })).toBeNull();
+    expect(joinShortAmount({ kind: 'sending' })).toBeNull();
   });
 });

@@ -13,6 +13,7 @@ import {
   minTon,
 } from '@stdg/contracts-ts';
 import { UNIT } from '../../game/format';
+import type { PlayerResult } from '../types';
 import { friendlyAddress, loadTestKeys } from './keys';
 import { startSimulated } from '../simulated/start';
 import { feePricesFromMessage, jettonWalletOf } from './sends';
@@ -22,6 +23,7 @@ import {
   LOBBY,
   START_MS,
   TABLE_A,
+  TABLE_B,
   helloAddresses,
   internalOf,
   lastSocket,
@@ -93,7 +95,8 @@ describe('testnet chain connection, sends', () => {
     const testnet = await startWithSeqno7();
 
     await testnet.chain.shoot('Alice', TABLE_A, 2n * UNIT, 'high', 3n);
-    await testnet.chain.pass('Alice', TABLE_A, 3n);
+    // This Pass carries no round id, so the pending Shoot does not refuse it.
+    await testnet.chain.pass('Alice', TABLE_A);
     await testnet.chain.withdraw('Alice', TABLE_A, UNIT);
 
     const [shoot, pass, withdraw] = testnet.relayed.map((boc) => internalOf(boc));
@@ -159,6 +162,57 @@ describe('testnet chain connection, sends', () => {
     expect(testnet.relayed).toHaveLength(1);
   });
 
+  test('demo#10 a second card action of the same table and round gets C6, and the relay gets one message', async () => {
+    const testnet = await startWithSeqno7();
+
+    const shoot = await testnet.chain.shoot('Alice', TABLE_A, UNIT, null, 3n);
+    const pass = await testnet.chain.pass('Bob', TABLE_A, 3n);
+
+    expect(shoot).toEqual({ ok: true, hash: '00' });
+    expect(pass).toEqual({ ok: false, code: 'C6', name: 'StaleScreen', shown: 3n, round: 3n });
+    expect(testnet.relayed).toHaveLength(1);
+  });
+
+  test('demo#10 a card action of the same round at a different table goes', async () => {
+    const testnet = await startWithSeqno7();
+    openConsoleChannel(testnet, [TABLE_A, TABLE_B], (entry, index) => (index === 0 ? { ...entry, seqno: 7 } : entry));
+    const socketB = lastSocket(testnet, `/tables/${TABLE_B}`);
+    socketB.openWith();
+    socketB.receive(stateMessage({ table: tableState({ roundId: '3' }) }));
+
+    await testnet.chain.shoot('Alice', TABLE_A, UNIT, null, 3n);
+    const other = await testnet.chain.pass('Bob', TABLE_B, 3n);
+
+    expect(other).toEqual({ ok: true, hash: '00' });
+    expect(testnet.relayed).toHaveLength(2);
+  });
+
+  test('demo#10 a card action of the same table and round goes again after the result of the first', async () => {
+    const testnet = await startWithSeqno7();
+    const first = await testnet.chain.shoot('Alice', TABLE_A, UNIT, null, 3n);
+    const lastSocketA = lastSocket(testnet, `/tables/${TABLE_A}`);
+    const settled = testnet.chain.settle(TABLE_A, first);
+    lastSocketA.receive(stateMessage({ table: tableState({ roundId: '3' }), refused: [{ sender: helloAddresses(testnet)[0] ?? '', exitCode: 1302, hash: '00' }] }));
+    await settled;
+
+    const again = await testnet.chain.pass('Bob', TABLE_A, 3n);
+
+    expect(again).toEqual({ ok: true, hash: '00' });
+    expect(testnet.relayed).toHaveLength(2);
+  });
+
+  test('demo#10 a card action whose send fails leaves the table and round free', async () => {
+    let refuse = true;
+    const testnet = await startWithSeqno7({ relayAnswer: () => (refuse ? { ok: false, error: 'no' } : { ok: true, hash: '00' }) });
+
+    const refused = await testnet.chain.shoot('Alice', TABLE_A, UNIT, null, 3n);
+    refuse = false;
+    const again = await testnet.chain.shoot('Alice', TABLE_A, UNIT, null, 3n);
+
+    expect(refused).toMatchObject({ ok: false, code: 'R1' });
+    expect(again).toEqual({ ok: true, hash: '00' });
+  });
+
   test('demo#8 a message that the relay refuses gives R1 RelayRefused with the reason of the relay, and the next message uses the same seqno', async () => {
     let refuse = true;
     const testnet = await startWithSeqno7({ relayAnswer: () => (refuse ? { ok: false, error: 'the wallet does not have the code of wallet v5r1' } : { ok: true, hash: '00' }) });
@@ -181,6 +235,69 @@ describe('testnet chain connection, sends', () => {
       code: 'R2',
       name: 'BackendUnreachable',
     });
+  });
+});
+
+describe('testnet chain connection, relay time limit', () => {
+  const LIMIT_MS = 10_000;
+
+  /** Lets the microtasks of the sends run. The fake time and the fake sockets settle in microtasks only. */
+  const flush = (): Promise<void> => Bun.sleep(0);
+
+  const outcome = async (sent: Promise<PlayerResult>): Promise<PlayerResult | 'pending'> => Promise.race([sent, flush().then(() => 'pending' as const)]);
+
+  test('demo#12 a relay with no answer returns unreachable after 10 s, and not before', async () => {
+    const testnet = await startWithSeqno7({ relayAnswer: () => 'never' });
+
+    const sent = testnet.chain.leave('Alice', TABLE_A);
+    await flush();
+    testnet.time.advance(LIMIT_MS - 1);
+
+    expect(await outcome(sent)).toBe('pending');
+    testnet.time.advance(1);
+    expect(await sent).toEqual({ ok: false, code: 'R2', name: 'BackendUnreachable' });
+    expect(testnet.relayAborts()).toBe(1);
+  });
+
+  test('demo#12 a send behind a hung request goes after the limit', async () => {
+    let count = 0;
+    const testnet = await startWithSeqno7({
+      relayAnswer: () => {
+        count += 1;
+
+        return count === 1 ? 'never' : { ok: true, hash: '00' };
+      },
+    });
+
+    const hung = testnet.chain.leave('Alice', TABLE_A);
+    const behind = testnet.chain.join('Bob', TABLE_A);
+    await flush();
+    testnet.time.advance(LIMIT_MS - 1);
+
+    expect(await outcome(behind)).toBe('pending');
+    expect(testnet.relayed).toHaveLength(1);
+    testnet.time.advance(1);
+    expect(await hung).toEqual({ ok: false, code: 'R2', name: 'BackendUnreachable' });
+    expect(await behind).toEqual({ ok: true, hash: '00' });
+    expect(testnet.relayed).toHaveLength(2);
+  });
+
+  test('demo#12 a request that answers before the limit keeps its answer, and its timer stops', async () => {
+    const testnet = await startWithSeqno7();
+
+    expect(await testnet.chain.leave('Alice', TABLE_A)).toEqual({ ok: true, hash: '00' });
+    testnet.time.advance(LIMIT_MS);
+
+    expect(testnet.relayAborts()).toBe(0);
+  });
+
+  test('demo#10 a card action whose send throws leaves the table and round free', async () => {
+    const testnet = await startWithSeqno7();
+
+    await expect(testnet.chain.shoot('Nobody', TABLE_A, UNIT, null, 3n)).rejects.toThrow('Unknown player Nobody');
+    const again = await testnet.chain.shoot('Alice', TABLE_A, UNIT, null, 3n);
+
+    expect(again).toEqual({ ok: true, hash: '00' });
   });
 });
 
@@ -341,6 +458,38 @@ describe('testnet chain connection, open', () => {
 
     expect(testnet.chain.snapshot().pendingOpen).toBeNull();
     expect(await settled).toMatchObject({ result: { ok: false, code: 'C8', name: 'OpenNoReply', expiry: START_MS / 1e3 + 86400 } });
+  });
+
+  test('demo#8 an open with no lobby transaction ends with R3 at the message expiry plus 10 s', async () => {
+    const testnet = await startTestnetChain();
+    consoleWith(testnet, {});
+    const { settled, queryId } = await sendOpen(testnet);
+    const messageExpiry = START_MS / 1e3 + 60;
+
+    const pending = testnet.chain.snapshot().pendingOpen;
+    testnet.time.advance(69_000);
+    const before = testnet.chain.snapshot();
+    testnet.time.advance(1_000);
+
+    expect(pending).toEqual({ queryId, openedAt: null, expiresAt: messageExpiry + 10 });
+    expect(before).toMatchObject({ openLog: [], pendingOpen: { queryId } });
+    expect(testnet.chain.snapshot().pendingOpen).toBeNull();
+    expect(await settled).toMatchObject({ result: { ok: false, code: 'R3', name: 'MessageExpired', expiry: messageExpiry } });
+  });
+
+  test('demo#8 an open with no lobby transaction ends at the message expiry plus 10 s on the browser clock, also when the chain time trails it', async () => {
+    const testnet = await startTestnetChain();
+    consoleWith(testnet, { blockTime: START_MS - 6_000 });
+    const { settled } = await sendOpen(testnet);
+
+    testnet.time.advance(69_999);
+    const before = testnet.chain.snapshot();
+    testnet.time.advance(1);
+
+    expect(before.chainTime).toBeLessThan(START_MS + 70_000 - 6_000 + 1);
+    expect(before.pendingOpen).not.toBeNull();
+    expect(testnet.chain.snapshot().pendingOpen).toBeNull();
+    expect(await settled).toMatchObject({ result: { ok: false, code: 'R3', name: 'MessageExpired' } });
   });
 });
 

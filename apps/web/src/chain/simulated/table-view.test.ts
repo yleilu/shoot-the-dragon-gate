@@ -20,6 +20,7 @@ const createTableView = (overrides: Partial<TableView> = {}): TableView => ({
   address: '0:00',
   isTestTable: true,
   label: 'Test table',
+  read: 'ready',
   ready: true,
   config: { blind: UNIT, turnTime: 30, deckCount: 1, minPlayers: 2, maxSeats: 6, version: '0.1.0' },
   compatible: true,

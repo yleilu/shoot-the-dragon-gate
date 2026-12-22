@@ -11,11 +11,11 @@ import { messageLog, openConsole, tick } from './support/console';
 import { playerOnTurn, seatWithInside, tableState } from './support/flow';
 import { openTable, openTablePage, setStepper } from './support/lobby';
 import { expectReaction, stateOf } from './support/reaction';
-import { deposit, openTestTable, rowAction, tableOfPage } from './support/table';
+import { deposit, openTestTable, playerRow, rowAction, tableOfPage } from './support/table';
 import type { RowAction } from './support/table';
 import { expect, test } from './support/test';
 
-// demo.md *Misuse cases* 1 to 7, 29 and 41: the actions of a player row.
+// demo.md *Misuse cases* 1, 2, 3, 5, 29 and 41: the actions of a player row. Cases 4, 6 and 7 are in testnet-sends.e2e.ts.
 
 // The version of the console build, from the root `version.json`, as `src/version.ts` reads it.
 const { version: CLIENT_VERSION } = JSON.parse(readFileSync(new URL('../../../version.json', import.meta.url), 'utf8')) as { version: string };
@@ -48,7 +48,7 @@ test('demo#8 case 1: a Join with a player balance of one blind less 1 unit is re
 
   await expectRowRefusal(page, 'Carol', 'Join', {
     code: '1203 JoinBelowBlind',
-    why: 'The balance of Carol is 0.999999999 DGS. A Join needs one blind: 1.00 DGS.',
+    why: 'The table balance of Carol is 0.999999999 DGS. A Join needs one blind: 1.00 DGS.',
     fix: 'Deposit 0.000000001 DGS or more, then press Join.',
   });
   await expect(page.getByTestId('bench-row-Carol')).toBeVisible();
@@ -61,7 +61,7 @@ test('demo#8 case 1: a Join with no player balance is refused with 1203, and a d
 
   await expectRowRefusal(page, 'Dave', 'Join', {
     code: '1203 JoinBelowBlind',
-    why: 'The balance of Dave is 0.00 DGS. A Join needs one blind: 1.00 DGS.',
+    why: 'The table balance of Dave is 0.00 DGS. A Join needs one blind: 1.00 DGS.',
     fix: 'Deposit 1.00 DGS or more, then press Join.',
   });
 
@@ -71,38 +71,22 @@ test('demo#8 case 1: a Join with no player balance is refused with 1203, and a d
   await expect(page.getByTestId('seated-row-Dave')).toBeVisible();
 });
 
-test('demo#8 case 2: a Join of a seated player is refused with 1200', async ({ page }) => {
+test('demo#8 case 2: the seat button shows Join on a bench row and Leave after the result of the Join', async ({ page }) => {
   await openTestTable(page);
   await deposit(page, 'Alice', '5');
+  const button = page.getByTestId('seat-button-Alice');
+  await expect(button).toHaveText('Join');
+  await expect(playerRow(page, 'Alice').getByRole('button', { name: 'Leave', exact: true })).toHaveCount(0);
+  const before = await button.boundingBox();
+
   await rowAction(page, 'Alice', 'Join');
 
-  await expectRowRefusal(page, 'Alice', 'Join', {
-    code: '1200 AlreadySeated',
-    why: 'Alice already has seat 1.',
-    fix: 'Press Join on the row of a bench player. To leave the seat, press Leave.',
-  });
-});
-
-test('demo#8 case 2: a second press of Join after the result of the first seats the player once, and is refused with 1200', async ({
-  page,
-}) => {
-  const table = await openTestTable(page);
-  await deposit(page, 'Bob', '5');
-  const start = (await messageLog(page)).length;
-
-  // While the first Join is pending, its button is disabled. So the second press comes after its result.
-  await rowAction(page, 'Bob', 'Join');
-  await expect(page.getByTestId('row-result-Bob')).toHaveText('ok');
-  await rowAction(page, 'Bob', 'Join');
-
-  await expectReaction(page, 'row-result-Bob', {
-    code: '1200 AlreadySeated',
-    why: 'Bob already has seat 1.',
-    fix: 'Press Join on the row of a bench player. To leave the seat, press Leave.',
-  });
-  const joins = (await messageLog(page)).slice(start).filter(({ op }) => op === 'Join');
-  expect(joins.map(({ ok }) => ok)).toEqual([true, false]);
-  expect((await tableState(page, table)).seats).toEqual(['Bob']);
+  await expect(page.getByTestId('row-result-Alice')).toHaveText('ok');
+  await expect(button).toHaveText('Leave');
+  await expect(playerRow(page, 'Alice').getByRole('button', { name: 'Join', exact: true })).toHaveCount(0);
+  const after = await button.boundingBox();
+  // The seated row can be taller than the bench row, so only the column and the size stay the same.
+  expect([after?.x, after?.width, after?.height]).toEqual([before?.x, before?.width, before?.height]);
 });
 
 test('demo#8 case 3: a Join at a table with each seat in use is refused with 1202', async ({ page }) => {
@@ -121,16 +105,6 @@ test('demo#8 case 3: a Join at a table with each seat in use is refused with 120
     code: '1202 TableFull',
     why: 'All 2 seats are in use.',
     fix: 'Wait for a Leave, or open a table with more seats.',
-  });
-});
-
-test('demo#8 case 4: a Leave of a bench player is refused with 1201', async ({ page }) => {
-  await openTestTable(page);
-
-  await expectRowRefusal(page, 'Carol', 'Leave', {
-    code: '1201 NotSeated',
-    why: 'Carol has no seat at this table.',
-    fix: 'Press Join first.',
   });
 });
 
@@ -163,35 +137,6 @@ test('demo#8 case 5: a Leave of the player on turn after the deadline shows ok, 
   await expect(page.getByTestId('bench-row-Bob')).toBeVisible();
   // The next round has random cards. Adjacent gates for Alice move the turn on to Carol at once.
   await expect.poll(async () => ['Alice', 'Carol'].includes(await playerOnTurn(page, table))).toBe(true);
-});
-
-test('demo#8 case 6: a Shoot or a Pass of a seated or a bench player who is not on turn is refused with 1301', async ({ page }) => {
-  await openTestTable(page);
-  await seatWithInside(page, ['Bob', 'Alice']);
-  const notOnTurn = (player: string): Parameters<typeof expectReaction>[2] => ({
-    code: '1301 NotOnTurn',
-    why: `The turn is with Bob, not with ${player}.`,
-    fix: 'Press Shoot or Pass on the on-turn card of Bob.',
-  });
-
-  await expectRowRefusal(page, 'Alice', 'Shoot', notOnTurn('Alice'));
-  await expectRowRefusal(page, 'Alice', 'Pass', notOnTurn('Alice'));
-  await expectRowRefusal(page, 'Carol', 'Shoot', notOnTurn('Carol'));
-  await expectRowRefusal(page, 'Carol', 'Pass', notOnTurn('Carol'));
-});
-
-test('demo#8 case 7: a Shoot or a Pass with fewer seated players than the min players is refused with 1300', async ({ page }) => {
-  await openTestTable(page);
-  await deposit(page, 'Alice', '5');
-  await rowAction(page, 'Alice', 'Join');
-  const noTurn = {
-    code: '1300 NoTurn',
-    why: 'No turn waits. The table has 1 seated players and needs 2.',
-    fix: 'Join 1 more players.',
-  };
-
-  await expectRowRefusal(page, 'Alice', 'Shoot', noTurn);
-  await expectRowRefusal(page, 'Alice', 'Pass', noTurn);
 });
 
 test('demo#8 case 29: a Join from a wallet with too little TON gets C5 and sends nothing, and the TON faucet fixes it', async ({

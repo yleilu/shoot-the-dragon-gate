@@ -8,7 +8,7 @@ const cents = (text: string | null): number => Math.round(Number(text ?? 'NaN') 
 
 /** Reads the table balance of the player `name` in cents. */
 export const tableBalance = async (page: Page, name: string): Promise<number> =>
-  cents((await page.getByTestId(`table-balance-${name}`).textContent())?.replace('balance', '').trim() ?? null);
+  cents((await page.getByTestId(`table-balance-${name}`).textContent()) ?? null);
 
 /** The expected table balances of Alice and Bob and the expected pot, in cents. */
 export interface Money {

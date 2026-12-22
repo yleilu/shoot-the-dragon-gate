@@ -2,7 +2,8 @@ import { fillSlots } from './error-texts';
 import type { SlotValues } from './error-texts';
 
 /**
- * The hint of each control that the page disables, in the order of demo.md *Disabled controls*.
+ * The hint of each row of demo.md *Disabled controls*, in the order of the spec. `pending` is the seat
+ * and card buttons. `movePending` is the controls of the Move DGS popover.
  * `<step>` is the label of the quick step. `<label>` and `<value>` are the label and the value of
  * the stepper. The other slots are the slots of *Error texts*.
  */
@@ -17,7 +18,26 @@ export const DISABLED_HINTS = {
   connecting: 'Connecting to the backend. The first console message enables this control.',
   notReady: 'The table is not ready yet.',
   pending: 'The action of this button waits for its result. The result enables the button.',
+  movePending: 'The action of this button waits for its result. The result enables the button.',
+  maxUnread: 'The console did not read this balance yet. The first read enables Max.',
+  unknownPlayer: 'This browser has no key for <onTurn>. The browser that holds the key can act for this player.',
+  unreadableKeys: 'The test keys in this browser are unreadable. Press "Clear keys" in the Test keys panel.',
 } as const;
+
+/**
+ * The hint of the Withdraw option and of the submit button for a seated player (demo.md *Move DGS
+ * popover*, **Withdraw of a seated player**). These controls are not disabled, so the hint is not in
+ * `DISABLED_HINTS`.
+ */
+export const SEATED_WITHDRAW_HINT = 'A seated player cannot withdraw. Press Leave first. Press to see the table refuse it: 1500 SeatedWithdraw.';
+
+/** The hint of the time readout of the on-turn card in testnet mode (demo.md *On-turn card*, **Readouts**). */
+export const TIME_READOUT_HINT =
+  'A message reaches the chain some seconds after the press. A Shoot or a Pass close to the turn deadline can get 1302 TurnExpired.';
+
+/** The hint of the turn time choice 5 s in testnet mode (demo.md *Open a table form*). */
+export const SHORT_TURN_TIME_HINT =
+  '5 s is too short in testnet mode. A waiting screen on the on-turn card can leave the next player too little time to act.';
 
 export type DisabledControl = keyof typeof DISABLED_HINTS;
 

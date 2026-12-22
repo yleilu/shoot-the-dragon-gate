@@ -14,11 +14,12 @@ type PendingButtonProps = React.ComponentProps<typeof Button> & {
 
 /**
  * A button that shows a spinner while its action is pending. While `pending` is true, the button is
- * disabled, and its hint is the hint `pending`, unless `hint` gives another hint.
+ * marked with `aria-disabled` and ignores its press, and its hint is the hint `pending`, unless `hint`
+ * gives another hint.
  */
 export const PendingButton = ({ pending, hint = null, hintClassName, disabled, children, ...props }: PendingButtonProps): React.JSX.Element => (
   <Hint text={hint ?? (pending ? hintOf('pending') : null)} className={hintClassName}>
-    <Button {...props} disabled={pending || hint !== null || disabled === true} aria-busy={pending}>
+    <Button {...props} aria-disabled={pending || hint !== null || disabled === true ? true : undefined} aria-busy={pending}>
       {/* The button keeps its label, so the spinner is not a part of its name. */}
       {pending ? <Spinner aria-hidden="true" role={undefined} aria-label={undefined} /> : null}
       {children}

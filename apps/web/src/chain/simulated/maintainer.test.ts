@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import type { LoggedMessage } from './chain';
-import { expectOk, seatTwo, startTestChain, testTableOf, tickAt } from './support';
+import type { ChainSnapshot, LastTimeout } from '../types';
+import { expectOk, inBlocks, nextBlock, seatTwo, startTestChain, testTableOf, tickAt } from './support';
+
+const BLOCK_MS = 400;
 
 const QUEUE = [2, 8, 1, 9];
 
@@ -78,5 +81,51 @@ describe('simulated maintainer', () => {
     expect(log.at(-1)).toMatchObject({ from: 'maintainer', op: 'Timeout', roundId, ok: true });
     expect(testTableOf(test.chain).lastTimeout).toEqual({ roundId, state: 'confirmed' });
     expect(testTableOf(test.chain).turn).toMatchObject({ player: 'Alice' });
+  });
+
+  test('demo#2 one Timeout for each round in flight', async () => {
+    const test = await startTestChain({ blockMs: BLOCK_MS });
+    const address = await seatTwo(test.chain, { queue: QUEUE, settle: inBlocks(test, BLOCK_MS) });
+    // The snapshot that the page got at the start of the last block.
+    let published: ChainSnapshot | null = null;
+    test.chain.subscribe((snapshot) => {
+      published = snapshot;
+    });
+    const publishedOf = (): ChainSnapshot => {
+      if (published === null) {
+        throw new Error('No snapshot was published');
+      }
+
+      return published;
+    };
+    const { roundId, turn } = testTableOf(test.chain);
+    test.clock.set((turn?.deadline ?? 0) * 1e3);
+    await nextBlock(test, BLOCK_MS);
+    expect(test.chain.snapshot().maintainer.timeoutsSent).toBe(1);
+    const sendBlock = test.chain.blockNumber();
+
+    // A move of the chain time reads the upkeep state again while the Timeout waits on the list.
+    await test.chain.testControls.moveChainTime(1);
+
+    const states: { block: number; timeouts: number; sent: number; lastTimeout: LastTimeout | null }[] = [];
+    while (timeoutsOf(test.chain.messageLog()).length === 0 && states.length < 30) {
+      await nextBlock(test, BLOCK_MS);
+      const snapshot = publishedOf();
+      states.push({
+        block: test.chain.blockNumber(),
+        timeouts: timeoutsOf(test.chain.messageLog()).length,
+        sent: snapshot.maintainer.timeoutsSent,
+        lastTimeout: snapshot.tables.find((table) => table.address === address)?.lastTimeout ?? null,
+      });
+    }
+
+    const [timeout] = timeoutsOf(test.chain.messageLog());
+    const finality = (timeout?.lastBlock ?? 0) + 1;
+    expect(timeout).toMatchObject({ roundId, ok: true, block: sendBlock + 1 });
+    expect(finality - sendBlock).toBeGreaterThan(3);
+    expect(states.at(-1)).toEqual({ block: finality, timeouts: 1, sent: 1, lastTimeout: { roundId, state: 'confirmed' } });
+    states.slice(0, -1).forEach((state) => {
+      expect(state).toMatchObject({ timeouts: 0, sent: 1, lastTimeout: { roundId, state: 'sent' } });
+    });
   });
 });

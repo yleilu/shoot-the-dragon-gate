@@ -14,7 +14,7 @@ import { nextCardsReaction, sendingReaction } from '@/game/reactions';
 import type { Reaction } from '@/game/reactions';
 import { pickCardValues } from '@/game/suits';
 import { cn } from '@/lib/utils';
-import { pendingAtom, pendingKey, trackPendingAtom } from '@/state/atoms';
+import { pendingAtom, pendingKey, snapshotAtom, trackPendingAtom } from '@/state/atoms';
 
 /** The rank index (A = 0) of Gate 1, Gate 2 and the hit card. */
 interface Ranks {
@@ -74,9 +74,19 @@ const RankSelect = ({ label, rank, disabled, onChange }: RankSelectProps): React
         <select
           id={id}
           value={rank}
-          disabled={disabled}
-          className="h-8 flex-auto rounded-md border border-input bg-input/30 px-2 font-mono text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-40"
-          onChange={(event) => onChange(Number(event.target.value))}
+          aria-disabled={disabled ? true : undefined}
+          className="h-8 flex-auto rounded-md border border-input bg-input/30 px-2 font-mono text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-disabled:opacity-40"
+          // A disabled select stays in the tab order, and no key changes its rank or opens its list.
+          onKeyDown={(event) => {
+            if (disabled && event.key !== 'Tab') {
+              event.preventDefault();
+            }
+          }}
+          onChange={(event) => {
+            if (!disabled) {
+              onChange(Number(event.target.value));
+            }
+          }}
         >
           {RANK_NAMES.map((name, index) => (
             <option key={name} value={index} className="bg-popover">
@@ -112,6 +122,7 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
   const [sentRanks, setSentRanks] = useState<readonly number[]>([]);
   // Send and Clear are each pending until the result of their SetNextCards. While one waits, the message result shows "sending".
   const pending = useAtomValue(pendingAtom);
+  const { mode } = useAtomValue(snapshotAtom);
   const trackPending = useSetAtom(trackPendingAtom);
   const sendKey = pendingKey('nextCards', table.address, 'Send');
   const clearKey = pendingKey('nextCards', table.address, 'Clear');
@@ -120,7 +131,7 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
       return sendingReaction();
     }
 
-    return table.nextCardsResult === null ? null : nextCardsReaction(table.nextCardsResult, sentRanks, table.shoeCopy);
+    return table.nextCardsResult === null ? null : nextCardsReaction(table.nextCardsResult, sentRanks, table.shoeCopy, mode);
   };
   const message = messageOf();
   const report = (key: string, sent: Promise<ActionResult>): void => {
@@ -135,7 +146,7 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
       <Popover>
         <Hint text={table.isTestTable ? null : hintOf('nextCards')}>
           <PopoverTrigger asChild>
-            <Button variant="outline" size="sm" disabled={!table.isTestTable}>
+            <Button variant="outline" size="sm" aria-disabled={table.isTestTable ? undefined : true}>
               Next cards…
               {table.queueCopy.length > 0 ? (
                 <span data-testid="next-cards-mark" className="font-mono text-[11px] text-muted-foreground">
@@ -185,7 +196,8 @@ export const NextCardsPopover = ({ table, testControls }: NextCardsPopoverProps)
               {resultLineText(values.map(cardLabel).join(' '), result, table.turn !== null)}
             </span>
           </p>
-          {message === null ? null : <ReactionLines reaction={message} testId="next-cards-message" />}
+          {/* The message area stays in the page, so that a screen reader sees its changes. With no message it takes no room. */}
+          <ReactionLines reaction={message} testId="next-cards-message" className={message === null ? 'absolute' : undefined} />
           <div className="flex items-center gap-2">
             <span data-testid="queue-status" className="text-xs text-muted-foreground">
               {queueText(table.queueCopy, table.queueFiller)}

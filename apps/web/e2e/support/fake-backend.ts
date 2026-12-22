@@ -30,17 +30,17 @@ export interface FakeBackendScript {
   /** The table WebSockets, by raw table address. */
   readonly tables?: Readonly<Record<string, FakeTableScript>>;
   /**
-   * The answer of the relay: `'accept'` (the default), `{ refuse: <reason> }` with the status 400, or
-   * `'unreachable'`, which aborts the request as a network failure.
+   * The answer of the relay: `'accept'` (the default), `{ refuse: <reason> }` with the status 400,
+   * `'unreachable'`, which aborts the request as a network failure, or `'hang'`, which never answers.
    */
   readonly relay?: RelayMode;
 }
 
 /**
  * The answer of the fake relay. An accepted message gets the index of its request as a hash of two
- * hex digits: `00` for the first request, `01` for the second.
+ * hex digits: `00` for the first request, `01` for the second. `'hang'` never answers the request.
  */
-export type RelayMode = 'accept' | { readonly refuse: string } | 'unreachable';
+export type RelayMode = 'accept' | { readonly refuse: string } | 'unreachable' | 'hang';
 
 export interface FakeBackend {
   /** Each BOC that the relay got. */
@@ -55,6 +55,10 @@ export interface FakeBackend {
   readonly sendState: (table: string, message: StateMessage) => void;
   /** Sends a console message on the open console channel. */
   readonly sendConsole: (message: ConsoleMessage) => void;
+  /** Closes the open WebSocket of a table with `code`, as a dropped connection. */
+  readonly closeTable: (table: string, code: number) => Promise<void>;
+  /** Closes the open console channel with `code`, as a dropped connection. */
+  readonly closeConsole: (code: number) => Promise<void>;
   /** Changes the answer of the relay for the next requests. */
   readonly setRelay: (mode: RelayMode) => void;
 }
@@ -114,6 +118,9 @@ export const installFakeBackend = async (page: Page, script: FakeBackendScript):
   await page.route('**/relay', async (route) => {
     const body: unknown = route.request().postDataJSON();
     relayed.push(typeof body === 'object' && body !== null && 'boc' in body ? String(body.boc) : '');
+    if (relay === 'hang') {
+      return;
+    }
     if (relay === 'unreachable') {
       await route.abort('failed');
 
@@ -144,6 +151,19 @@ export const installFakeBackend = async (page: Page, script: FakeBackendScript):
         throw new Error('The console opened no console channel');
       }
       consoleSocket.send(JSON.stringify(message));
+    },
+    closeTable: async (table, code) => {
+      const socket = tableSockets.get(table);
+      if (socket === undefined) {
+        throw new Error(`The console opened no WebSocket of the table ${table}`);
+      }
+      await socket.close({ code, reason: 'dropped' });
+    },
+    closeConsole: async (code) => {
+      if (consoleSocket === null) {
+        throw new Error('The console opened no console channel');
+      }
+      await consoleSocket.close({ code, reason: 'dropped' });
     },
     setRelay: (mode) => {
       relay = mode;

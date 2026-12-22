@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020';
 import schema from '../schema.json';
 import type {
+  ActivityReport,
   ConsoleHello,
   ConsoleMessage,
   FeePricesMessage,
@@ -138,6 +139,8 @@ const hello = { kind: 'hello', version: '0.1.0' } satisfies HelloMessage;
 
 const consoleHello = { kind: 'wallets', addresses: [PLAYER] } satisfies ConsoleHello;
 
+const activityReport = { kind: 'activity', state: 'idle' } satisfies ActivityReport;
+
 const relayRequest = { boc: 'te6cckEBAQEAAgAAAEysuc0=' } satisfies RelayRequest;
 
 const relayResponse = { ok: false, error: 'the target is not a contract of this game' } satisfies RelayResponse;
@@ -166,6 +169,7 @@ const fixtures: Readonly<Record<string, Record<string, unknown>>> = {
   ConsoleMessage: consoleMessage,
   HelloMessage: hello,
   ConsoleHello: consoleHello,
+  ActivityReport: activityReport,
   RelayRequest: relayRequest,
   RelayResponse: relayResponse
 };
@@ -224,6 +228,13 @@ describe('backend API schema', () => {
 
     expect(valid({ ...state, prediction: null, removedPredictions: [] })).toBe(true);
     expect(valid({ ...state, prediction: { table: { ...predictedTable, turn: { ...predictedTurn, gate1: 3 } }, messages: [] } })).toBe(false);
+  });
+
+  test('architecture#13 the schema holds the activity report', () => {
+    const valid = validatorOf('ActivityReport');
+
+    expect([{ kind: 'activity', state: 'idle' }, { kind: 'activity', state: 'active' }].map(valid)).toEqual([true, true]);
+    expect([{ kind: 'activity', state: 'away' }, { kind: 'activity' }].map(valid)).toEqual([false, false]);
   });
 
   test('architecture#11 a removed prediction has an outcome, a reason or null, and an exit code or null', () => {

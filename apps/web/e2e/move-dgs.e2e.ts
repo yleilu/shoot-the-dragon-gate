@@ -158,6 +158,19 @@ test('demo#1 the 1203 fix button sets the short amount while the popover is open
   await expect(amount).toHaveValue('0.000000001');
 });
 
+test('demo#1 the focused button of the Move DGS group is above the joined edge of the other button', async ({ page }) => {
+  await openTestTable(page);
+  const deposit = page.getByTestId('move-deposit-Alice');
+  // The child of the group that holds the button.
+  const holderZ = (): Promise<string> => deposit.evaluate((button) => getComputedStyle(button.closest('[data-slot="button-group"] > *') ?? button).zIndex);
+  // The positive case: with no focus, the holder has no lift.
+  expect(await holderZ()).toBe('auto');
+
+  await deposit.focus();
+
+  await expect.poll(holderZ).toBe('10');
+});
+
 test('demo#1 Escape closes the popover and the focus returns to the row button that opened it', async ({ page }) => {
   await openTestTable(page);
   const button = page.getByTestId('move-withdraw-Alice');

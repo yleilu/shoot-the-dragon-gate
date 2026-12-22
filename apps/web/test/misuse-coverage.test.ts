@@ -6,16 +6,19 @@ import { specTableRows } from './spec-tables';
 // demo.md *Acceptance criteria*: each row of *Error texts* is shown by at least one browser test,
 // and each row of *Misuse cases* has a browser test. The misuse tests name each shown reaction as
 // a `code: '<code> <Name>'` literal or a `toHaveText('<code> <Name>')` literal, and each case number in the test name: "case 5", "cases 8 to
-// 10" or "cases 15 and 18".
+// 10" or "cases 15 and 18", after `demo#8` or `demo#15 misuse`.
 
 const E2E = join(import.meta.dir, '../e2e');
+
+// Cases 46 to 49 need a prediction in the state message, so their test sits with the testnet predictions.
+const PREDICTIONS_SOURCE = 'testnet-predictions.e2e.ts';
 
 // Cases 43 and 45 need the fake backend and the stored test keys, so their tests sit with the testnet sends.
 const TEST_KEYS_SOURCE = 'testnet-sends.e2e.ts';
 
 const misuseSources = (): readonly string[] =>
   readdirSync(E2E)
-    .filter((name) => (name.startsWith('misuse-') && name.endsWith('.e2e.ts')) || name === TEST_KEYS_SOURCE)
+    .filter((name) => (name.startsWith('misuse-') && name.endsWith('.e2e.ts')) || name === TEST_KEYS_SOURCE || name === PREDICTIONS_SOURCE)
     .map((name) => readFileSync(join(E2E, name), 'utf8'));
 
 /** The code and name of each `code: '<code> <Name>'` and each `toHaveText('<code> <Name>')` literal in the sources. */
@@ -30,7 +33,7 @@ const shownReactions = (sources: readonly string[]): ReadonlySet<string> =>
 const coveredCases = (sources: readonly string[]): ReadonlySet<number> =>
   new Set(
     sources.flatMap((source) =>
-      [...source.matchAll(/demo#8 cases? (\d+)(?: (to|and) (\d+))?/g)].flatMap(([, first = '', joiner, last]) => {
+      [...source.matchAll(/demo#(?:8|15) (?:misuse )?cases? (\d+)(?: (to|and) (\d+))?/g)].flatMap(([, first = '', joiner, last]) => {
         const from = Number(first);
         if (last === undefined) {
           return [from];
@@ -79,7 +82,7 @@ describe('demo#8 the misuse browser tests cover the spec tables', () => {
     const covered = coveredCases(misuseSources());
     const cases = misuseCases();
 
-    expect(cases).toHaveLength(45);
+    expect(cases).toHaveLength(49);
     expect(cases.filter((number) => !covered.has(number))).toEqual([]);
   });
 });

@@ -10,7 +10,7 @@ import { createTestnetChain } from './connection';
 import type { LocalDemo } from './connection';
 import { START_MS, TABLE_A, consoleMessage } from './fake-messages';
 
-export { FEE_PRICES, JETTON_MASTER, LOBBY, START_MS, TABLE_A, TABLE_B, consoleMessage, stateMessage, tableState } from './fake-messages';
+export { FEE_PRICES, JETTON_MASTER, LOBBY, START_MS, TABLE_A, TABLE_B, consoleMessage, predictionField, removedPrediction, stateMessage, tableState } from './fake-messages';
 
 /** A fake WebSocket. The test plays the backend: it opens, sends and closes it. */
 export interface FakeSocket extends SocketLike {

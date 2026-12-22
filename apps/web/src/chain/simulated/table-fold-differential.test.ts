@@ -1,15 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import type { Transaction } from '@ton/core';
 import { UNIT } from '../../game/format';
-import {
-  EMPTY_COPY,
-  foldTransactions,
-  tableCopyOf,
-  tableTransactionOf,
-} from '../../../../backend/src/table-fold';
-import type { TableCopy, TableTransaction } from '../../../../backend/src/table-fold';
-import { expectOk, startTestChain, testTableOf, tickAt } from './support';
-import type { TestChain } from './support';
+import { EMPTY_COPY, foldTransactions } from '../../../../backend/src/table-fold';
+import type { TableTransaction } from '../../../../backend/src/table-fold';
+import { copyFromGetters, expectOk, kindOf, startTestChain, tableTransactionOfSandbox, testTableOf, tickAt } from './support';
 
 // A differential test of the fold of the backend (architecture.md, *Table object*): each step of a
 // game on @ton/sandbox runs the real contract. The test folds the real events of each new table
@@ -30,38 +23,6 @@ const QUEUE = [
   13, 20, // Bob: gates A and 8, then a Pass. Then the turn of Dave is skipped.
   26, 33, // Bob: gates A and 8, then a Pass. Then the turn start removes the seat of Dave.
 ];
-
-// The bodies of the external out messages of a sandbox transaction, in the order of the sends.
-const tableTransactionOfSandbox = (transaction: Transaction): TableTransaction =>
-  tableTransactionOf({
-    lt: transaction.lt,
-    events: transaction.outMessages
-      .values()
-      .flatMap(({ info, body }) => (info.type === 'external-out' ? [{ createdLt: info.createdLt, body }] : []))
-      .sort((a, b) => (a.createdLt < b.createdLt ? -1 : 1))
-      .map(({ body }) => body.toBoc().toString('base64')),
-  });
-
-// The name of an event, with its outcome or its reason, for example `RoundEnded:6`.
-const kindOf = (event: TableTransaction['events'][number]): string => {
-  if ('outcome' in event) {
-    return `${event.$}:${event.outcome}`;
-  }
-
-  return 'reason' in event ? `${event.$}:${event.reason}` : event.$;
-};
-
-const copyFromGetters = async ({ world }: TestChain, lastLt: bigint): Promise<TableCopy> => {
-  const table = world.testTable;
-  const [seats, balances, ledger, round] = await Promise.all([
-    table.getSeats(),
-    table.getBalances(),
-    table.getLedger(),
-    table.getRound(),
-  ]);
-
-  return tableCopyOf({ seats, balances, ledger, round }, lastLt);
-};
 
 describe('fold of the table events against the getters', () => {
   test('architecture#4 after each step of a game on the sandbox, the fold of the real events equals the copy from the real getters', async () => {
@@ -88,7 +49,12 @@ describe('fold of the table events against the getters', () => {
       kinds.push(...transactions.flatMap(({ events }) => events.map(kindOf)));
       copy = foldTransactions(copy, transactions);
 
-      expect({ name, copy }).toEqual({ name, copy: await copyFromGetters(started, await highestLt()) });
+      // The fold has the exact next seat key. The getters give a lower bound of it.
+      const { nextSeatKey: foldedNextSeatKey, ...foldedCopy } = copy;
+      const { nextSeatKey: boundNextSeatKey, ...getterCopy } = await copyFromGetters(started, await highestLt());
+
+      expect({ name, copy: foldedCopy }).toEqual({ name, copy: getterCopy });
+      expect({ name, atOrAboveBound: foldedNextSeatKey >= boundNextSeatKey }).toEqual({ name, atOrAboveBound: true });
     };
     const ok = (name: string, act: () => Promise<Parameters<typeof expectOk>[1]>) =>
       step(name, async () => expectOk(name, await act()));

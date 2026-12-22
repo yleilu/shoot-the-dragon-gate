@@ -173,6 +173,55 @@ export interface ChannelState {
   readonly lastUpdate: number | null;
 }
 
+/** The kind of a predicted message. */
+export type PredictedKind = 'timeout' | 'pass' | 'leave';
+
+/** A predicted message of the prediction field (demo.md *Predictions*). */
+export interface PredictedMessageView {
+  readonly kind: PredictedKind;
+  readonly hash: string;
+  readonly roundId: bigint;
+  /** The player name, or the raw address of an unknown player (as `SeatView.player`). */
+  readonly player: string;
+  /** The send time of the message, in Unix seconds. */
+  readonly sentAt: number;
+  /** True when the message ends a round, as the state message gives it. */
+  readonly endsRound: boolean;
+}
+
+/** The predicted copy of a state message. Its turn has no gate cards and no deadline. */
+export interface PredictionView {
+  readonly seats: readonly SeatView[];
+  /** Key: the raw player address, as `TableView.balances`. */
+  readonly balances: ReadonlyMap<string, bigint>;
+  readonly pot: bigint;
+  readonly turn: { readonly seatKey: number; readonly player: string } | null;
+  /** Oldest first, as the state message gives them. */
+  readonly messages: readonly PredictedMessageView[];
+}
+
+export type RollbackReason = 'differs' | 'exitCode' | 'roundChanged' | 'messageExpired' | 'timeoutFailing';
+
+/** A predicted message that the backend rolled back (demo.md *Predictions*). */
+export interface RollbackView {
+  readonly hash: string;
+  readonly kind: PredictedKind;
+  readonly roundId: bigint;
+  readonly player: string;
+  readonly reason: RollbackReason;
+  /** The exit code for the reason `exitCode`, else `null`. */
+  readonly exitCode: number | null;
+  /**
+   * The count of the removal of this rollback among each removal that the console kept for the table, confirmed removals
+   * included, from 1, in the order the console read them. So the orders of the rollbacks can have gaps.
+   */
+  readonly order: number;
+  /** The `seq` of the newest history entry when the console read the rollback. 0 for an empty history. */
+  readonly afterSeq: number;
+  /** True for a rollback of the first state message of the table. */
+  readonly initial: boolean;
+}
+
 export interface TableView {
   readonly address: string;
   readonly isTestTable: boolean;
@@ -196,6 +245,10 @@ export interface TableView {
   readonly lastPotChange: bigint | null;
   readonly roundId: bigint;
   readonly turn: TurnView | null;
+  /** The prediction of the state message, or `null` when it holds none. Always `null` in simulated mode. */
+  readonly prediction: PredictionView | null;
+  /** The rollbacks that the console read, newest first. Always empty in simulated mode. */
+  readonly rollbacks: readonly RollbackView[];
   /** Newest first. */
   readonly history: readonly HistoryEntry[];
   /** The players with a skip mark, from the events (`demo.md` *Skip mark*). */

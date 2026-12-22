@@ -6,7 +6,15 @@ import type { FakeTonApi } from './fake-ton-api';
 
 /** The state of a fake GameTable, as its getters give it. */
 export interface FakeTableState {
-  readonly seats: readonly { readonly seatKey: number; readonly player: Address; readonly timeoutCount: number }[];
+  readonly seats: readonly {
+    readonly seatKey: number;
+    readonly player: Address;
+    readonly timeoutCount: number;
+    /** Default true. */
+    readonly paid?: boolean;
+    /** Default false. */
+    readonly pendingSkip?: boolean;
+  }[];
   readonly balances: readonly (readonly [Address, bigint])[];
   readonly pot: bigint;
   readonly roundId: bigint;
@@ -61,8 +69,8 @@ export const setTableGetters = (
   version: readonly [number, number, number] = [0, 1, 0]
 ): void => {
   const seats = Dictionary.empty(Dictionary.Keys.BigUint(32), SEAT_VALUE);
-  state.seats.forEach(({ seatKey, player, timeoutCount }) =>
-    seats.set(BigInt(seatKey), Seat.create({ player, paid: true, pendingSkip: false, timeoutCount: BigInt(timeoutCount) }))
+  state.seats.forEach(({ seatKey, player, timeoutCount, paid = true, pendingSkip = false }) =>
+    seats.set(BigInt(seatKey), Seat.create({ player, paid, pendingSkip, timeoutCount: BigInt(timeoutCount) }))
   );
   const balances = Dictionary.empty(Dictionary.Keys.Address(), Dictionary.Values.BigVarUint(4));
   state.balances.forEach(([player, balance]) => balances.set(player, balance));

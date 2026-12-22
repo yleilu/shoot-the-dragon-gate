@@ -57,6 +57,54 @@ export interface TableStateMessage {
   readonly turn: TurnMessage | null;
 }
 
+/** The turn of the predicted copy. The draw decides the gate cards and the deadline, so they are null. */
+export interface PredictedTurnMessage {
+  readonly seatKey: number;
+  readonly player: string;
+  readonly gate1: null;
+  readonly gate2: null;
+  readonly deadline: null;
+}
+
+/** The predicted copy: the confirmed copy after each predicted message, up to the draw. */
+export interface PredictedTableMessage {
+  readonly seats: readonly SeatMessage[];
+  readonly balances: readonly { readonly player: string; readonly balance: string }[];
+  readonly pot: string;
+  /** The round id of the confirmed copy. */
+  readonly roundId: string;
+  readonly turn: PredictedTurnMessage | null;
+}
+
+/** A message that the backend predicts: a Timeout, a Pass or a Leave that waits for its transaction. */
+export interface PredictedMessage {
+  readonly kind: 'timeout' | 'pass' | 'leave';
+  readonly hash: string;
+  readonly roundId: string;
+  readonly player: string;
+  readonly sentAt: number;
+  /** True when this message ends a round, set by the table object at the add of the message. */
+  readonly endsRound: boolean;
+}
+
+/** The prediction field of a state message: the predicted copy and the predicted messages. */
+export interface PredictionField {
+  readonly table: PredictedTableMessage;
+  readonly messages: readonly PredictedMessage[];
+}
+
+/** A predicted message that left the prediction, with its outcome. */
+export interface RemovedPredictionMessage {
+  readonly kind: 'timeout' | 'pass' | 'leave';
+  readonly hash: string;
+  readonly roundId: string;
+  readonly player: string;
+  readonly outcome: 'confirmed' | 'rolledBack';
+  readonly reason: 'differs' | 'exitCode' | 'roundChanged' | 'messageExpired' | 'timeoutFailing' | null;
+  /** The exit code for the reason `exitCode`, else null. */
+  readonly exitCode: number | null;
+}
+
 /** The config of a table from `get_config()`, with no version and no addresses. */
 export interface TableConfigMessage {
   readonly blind: string;
@@ -114,6 +162,10 @@ export interface StateMessage {
   /** The last 10 refused transactions of the table, in `lt` order. */
   readonly refused: readonly RefusedTransactionMessage[];
   readonly maintainer: MaintainerField;
+  /** `null` while no predicted message waits. */
+  readonly prediction: PredictionField | null;
+  /** The last predicted messages that left the prediction. */
+  readonly removedPredictions: readonly RemovedPredictionMessage[];
 }
 
 /** The maintainer status of a console message. */

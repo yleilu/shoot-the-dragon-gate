@@ -88,6 +88,13 @@ describe('state message: recent events and refused transactions', () => {
     vi.useRealTimers();
   });
 
+  test('architecture#4 a state message with no predicted message has a null prediction field and no removed prediction', async () => {
+    const { first } = await connect();
+
+    expect(first.prediction).toBeNull();
+    expect(first.removedPredictions).toEqual([]);
+  });
+
   test('architecture#4 demo#7 the state message holds the folded events of a round in lt order', async () => {
     const { socket, first } = await connect();
     const started = RoundStarted.toCell(RoundStarted.create({ roundId: 1n, player: PLAYER.address, gate1: 2n, gate2: 11n }));

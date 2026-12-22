@@ -7,11 +7,18 @@ import type { TonApi } from './ton-api';
 // The search for a relayed message (architecture.md, *Chain reads*, time 2). Each time is in Unix
 // milliseconds.
 
-/** A message that the relay sent for a table: its hash, its expiry time and the raw address of the player wallet. */
+/** The kinds of relayed message that a prediction covers. */
+export type RelayedAction = 'pass' | 'leave' | 'join';
+
+/**
+ * A message that the relay sent for a table: its hash, its expiry time, the raw address of the player
+ * wallet and its action (null for a message that no prediction covers, for example a deposit).
+ */
 export interface RelayedMessage {
   readonly hash: string;
   readonly expiresAt: number;
   readonly wallet: string;
+  readonly action: RelayedAction | null;
 }
 
 /** The end of a search: the transaction of the table, a failed transaction before it, or nothing yet. */
@@ -57,11 +64,11 @@ export class RelayedSearch {
    * @param message - The hash and the expiry time of the message.
    * @param now - The current time.
    */
-  async add({ hash, expiresAt, wallet }: RelayedMessage, now: number): Promise<void> {
+  async add({ hash, expiresAt, wallet, action }: RelayedMessage, now: number): Promise<void> {
     const others = (await this.stored()).filter((relayed) => relayed.hash !== hash);
     await this.storage.put<StoredRelayed[]>(RELAYED_KEY, [
       ...others,
-      { hash, expiresAt, wallet, searchAt: Math.min(now + SEARCH_INTERVAL_MS, endOf({ expiresAt })) }
+      { hash, expiresAt, wallet, action, searchAt: Math.min(now + SEARCH_INTERVAL_MS, endOf({ expiresAt })) }
     ]);
   }
 
@@ -99,16 +106,23 @@ export class RelayedSearch {
    *   time. `found`: the hash of the incoming message of each table transaction that the search found,
    *   with the hash that the relay returned. A failed table transaction is in it too, so the refused
    *   transaction holds the relay hash. `refused`: each failed transaction before the table, as a
-   *   refused transaction of the table (architecture.md, *Chain reads*, time 2).
+   *   refused transaction of the table (architecture.md, *Chain reads*, time 2). `expired`: the hash of
+   *   each message whose search ended with no transaction.
    */
   async run(
     now: number,
     table: string
-  ): Promise<{ readonly read: boolean; readonly found: readonly RelayHash[]; readonly refused: readonly TraceRefusal[] }> {
+  ): Promise<{
+    readonly read: boolean;
+    readonly found: readonly RelayHash[];
+    readonly refused: readonly TraceRefusal[];
+    readonly expired: readonly string[];
+  }> {
     const due = (await this.stored()).filter(({ searchAt }) => searchAt <= now);
     const tableAddress = Address.parse(table);
     const found: RelayHash[] = [];
     const refusedBefore: TraceRefusal[] = [];
+    const expired: string[] = [];
     const outcomes = await Promise.all(
       due.map(async (relayed): Promise<'done' | 'waiting' | 'refused'> => {
         const end: SearchEnd | 'refused' = await this.searchEnd(relayed, tableAddress).catch((error: unknown) => {
@@ -124,7 +138,13 @@ export class RelayedSearch {
           return end;
         }
         if (end === null) {
-          return now >= endOf(relayed) ? 'done' : 'waiting';
+          if (now < endOf(relayed)) {
+            return 'waiting';
+          }
+
+          expired.push(relayed.hash);
+
+          return 'done';
         }
         if (end.kind === 'table') {
           found.push(end.found);
@@ -153,6 +173,6 @@ export class RelayedSearch {
       .map((relayed) => ({ ...relayed, searchAt: searchAtOf(relayed) }));
     await (next.length === 0 ? this.storage.delete(RELAYED_KEY) : this.storage.put<StoredRelayed[]>(RELAYED_KEY, next));
 
-    return { read: doneHashes.size > 0, found, refused: refusedBefore };
+    return { read: doneHashes.size > 0, found, refused: refusedBefore, expired };
   }
 }

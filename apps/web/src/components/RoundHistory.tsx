@@ -1,8 +1,10 @@
-import type { HistoryEntry, Outcome, RemovalEntry, RoundEntry } from '@/chain/types';
+import type { HistoryEntry, Outcome, RemovalEntry, RollbackView, RoundEntry } from '@/chain/types';
 import { PlayerName } from '@/components/PlayerName';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cardLabel } from '@/game/cards';
 import { formatAmount, formatDgs } from '@/game/format';
+import { KIND_NAMES, rollbackText } from '@/game/prediction';
+import type { HistoryRow } from '@/game/prediction';
 import { cn } from '@/lib/utils';
 
 const OUTCOME_TEXT: Readonly<Record<Outcome, string>> = {
@@ -73,7 +75,29 @@ const RoundRow = ({ entry, names }: { readonly entry: RoundEntry; readonly names
   );
 };
 
-const HistoryRow = ({ entry, names }: { readonly entry: HistoryEntry; readonly names: ReadonlyMap<string, string> }): React.JSX.Element => {
+/** The rolled-back entry: muted text, the chip "⚠ rolled back" with a dashed outline, no cards and no money change. */
+const RollbackRow = ({
+  rollback,
+  names,
+  timeoutFailing,
+}: {
+  readonly rollback: RollbackView;
+  readonly names: ReadonlyMap<string, string>;
+  readonly timeoutFailing: { readonly exitCode: number } | null;
+}): React.JSX.Element => (
+  <tr data-testid="history-rollback" data-kind={rollback.kind} data-player={rollback.player} className="text-muted-foreground">
+    <td className={`${CELL} font-mono`}>—</td>
+    <td className={CELL}>
+      <PlayerName player={rollback.player} names={names} />
+    </td>
+    <td colSpan={6} className={CELL}>
+      <span className="rounded-md border border-dashed px-1.5 py-0.5 text-xs">⚠ rolled back</span> round <span className="font-mono">{rollback.roundId.toString()}</span> ·{' '}
+      {KIND_NAMES[rollback.kind]} · {rollbackText(rollback, timeoutFailing)}
+    </td>
+  </tr>
+);
+
+const EntryRow = ({ entry, names }: { readonly entry: HistoryEntry; readonly names: ReadonlyMap<string, string> }): React.JSX.Element => {
   switch (entry.kind) {
     case 'round':
       return <RoundRow entry={entry} names={names} />;
@@ -84,11 +108,18 @@ const HistoryRow = ({ entry, names }: { readonly entry: HistoryEntry; readonly n
   }
 };
 
-/** The round history of the round area: one entry for each ended round, each skip and each seat removal, newest first. */
-export const RoundHistory = ({ history, names }: { readonly history: readonly HistoryEntry[]; readonly names: ReadonlyMap<string, string> }): React.JSX.Element => (
+interface RoundHistoryProps {
+  readonly rows: readonly HistoryRow[];
+  readonly names: ReadonlyMap<string, string>;
+  /** The state Timeout failing of the table, for the reason text of `timeoutFailing`. */
+  readonly timeoutFailing: { readonly exitCode: number } | null;
+}
+
+/** The round history of the round area: one entry for each ended round, each skip, each seat removal and each rollback, newest first. */
+export const RoundHistory = ({ rows, names, timeoutFailing }: RoundHistoryProps): React.JSX.Element => (
   <div className="flex flex-col gap-1.5 border-t pt-3.5">
     <h3 className="text-[13px] font-semibold text-muted-foreground">
-      Round history <span className="font-normal text-[var(--dim)]">· {history.length} entries · newest first</span>
+      Round history <span className="font-normal text-[var(--dim)]">· {rows.length} entries · newest first</span>
     </h3>
     <ScrollArea className="h-[220px]" aria-label="Round history, scrollable">
       <table data-testid="history" className="w-full border-collapse text-[13px]">
@@ -105,9 +136,13 @@ export const RoundHistory = ({ history, names }: { readonly history: readonly Hi
           </tr>
         </thead>
         <tbody>
-          {history.map((entry) => (
-            <HistoryRow key={entry.seq} entry={entry} names={names} />
-          ))}
+          {rows.map((row) =>
+            row.kind === 'event' ? (
+              <EntryRow key={`entry-${row.entry.seq}`} entry={row.entry} names={names} />
+            ) : (
+              <RollbackRow key={`rollback-${row.rollback.hash}`} rollback={row.rollback} names={names} timeoutFailing={timeoutFailing} />
+            ),
+          )}
         </tbody>
       </table>
     </ScrollArea>

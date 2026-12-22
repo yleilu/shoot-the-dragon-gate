@@ -1,6 +1,9 @@
 import { Cell } from '@ton/core';
+import type { Transaction } from '@ton/core';
 import { defaultConfig, loadConfig, updateConfig } from '@ton/sandbox';
 import type { Blockchain, BlockchainTransaction } from '@ton/sandbox';
+import { tableCopyOf, tableTransactionOf } from '../../../../backend/src/table-fold';
+import type { TableCopy, TableTransaction } from '../../../../backend/src/table-fold';
 import { feePricesOf } from '@stdg/contracts-ts';
 import type { FeePrices } from '@stdg/contracts-ts';
 import { UNIT } from '../../game/format';
@@ -309,4 +312,37 @@ export const seatTwo = async (
   expectOk('Alice join', await settle(chain.join('Alice', address)));
 
   return address;
+};
+
+/** The table transaction of a sandbox transaction: the bodies of its external out messages, in the order of the sends. */
+export const tableTransactionOfSandbox = (transaction: Transaction): TableTransaction =>
+  tableTransactionOf({
+    lt: transaction.lt,
+    events: transaction.outMessages
+      .values()
+      .flatMap(({ info, body }) => (info.type === 'external-out' ? [{ createdLt: info.createdLt, body }] : []))
+      .sort((a, b) => (a.createdLt < b.createdLt ? -1 : 1))
+      .map(({ body }) => body.toBoc().toString('base64')),
+  });
+
+/** The name of an event, with its outcome or its reason, for example `RoundEnded:6`. */
+export const kindOf = (event: TableTransaction['events'][number]): string => {
+  if ('outcome' in event) {
+    return `${event.$}:${event.outcome}`;
+  }
+
+  return 'reason' in event ? `${event.$}:${event.reason}` : event.$;
+};
+
+/** The copy of the test table from its real getters, at the lt `lastLt`. */
+export const copyFromGetters = async ({ world }: TestChain, lastLt: bigint): Promise<TableCopy> => {
+  const table = world.testTable;
+  const [seats, balances, ledger, round] = await Promise.all([
+    table.getSeats(),
+    table.getBalances(),
+    table.getLedger(),
+    table.getRound(),
+  ]);
+
+  return tableCopyOf({ seats, balances, ledger, round }, lastLt);
 };

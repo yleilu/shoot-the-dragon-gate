@@ -1,11 +1,16 @@
+import { JOINS_KEY, PREDICTED_KEY, PredictionStore, REMOVED_KEY } from './prediction-store';
+import { rulesOf } from './prediction-rules';
+import { resolveTransactions, withRemoved } from './predictions';
 import { isNotReady, readTableConfig, readTableCopy, readTableVersion, readUpkeepCopy } from './reads';
 import { EMPTY_RECENT, recentMessageOf, withRelayHashes, withTraceRefusals, withTransactions } from './recent-events';
-import { foldTransactions, tableStateOf, tableTransactionOf } from './table-fold';
+import { foldTransactions, storedCopyOf, tableStateOf, tableTransactionOf } from './table-fold';
 import { countFailedTimeouts, failedTimeoutsOf, timeoutsStopped } from './timeout-schedule';
 import { BACKEND_VERSION } from './version';
 import type { Address } from '@ton/core';
-import type { MaintainerField, StateMessage, TableConfigMessage, TableVersionMessage } from '@stdg/backend-api';
+import type { FeePricesMessage, MaintainerField, StateMessage, TableConfigMessage, TableVersionMessage } from '@stdg/backend-api';
 import type { FeePriceCache } from './fee-prices';
+import type { TableRules } from './prediction-rules';
+import type { PendingJoin, PredictedEntry, RemovedEntry } from './predictions';
 import type { Recent, RelayHash, TraceRefusal } from './recent-events';
 import type { TableCopy } from './table-fold';
 import type { DeadlineRetry, FailedTimeout, FailedTimeouts, LastTimeout } from './timeout-schedule';
@@ -16,6 +21,18 @@ type TableStatus = StateMessage['tableStatus'];
 
 /** The storage key of the table copy. */
 export const COPY_KEY = 'copy';
+
+/**
+ * Reads the stored table copy. A copy of an older backend gets its next seat key from its seats.
+ *
+ * @param storage - The storage of the table object.
+ * @returns The copy, or undefined when the table has none.
+ */
+export const readStoredCopy = async (storage: DurableObjectStorage): Promise<TableCopy | undefined> => {
+  const stored = await storage.get<Parameters<typeof storedCopyOf>[0]>(COPY_KEY);
+
+  return stored === undefined ? undefined : storedCopyOf(stored);
+};
 /** The storage key of the failed Timeouts of the current round id. */
 export const FAILED_KEY = 'failed';
 /** The storage key of the last Timeout to the table. */
@@ -26,6 +43,7 @@ const STATUS_KEY = 'status';
 const VERSION_KEY = 'version';
 const CONFIG_KEY = 'config';
 const RECENT_KEY = 'recent';
+const BLOCK_TIME_KEY = 'blockTime';
 
 const [BACKEND_MAJOR, BACKEND_MINOR] = BACKEND_VERSION.split('.').map(Number);
 
@@ -74,6 +92,7 @@ export class TableReader {
   private readonly address: string;
   private readonly maintainer: Address;
   private readonly lobby: Address;
+  private readonly predictions: PredictionStore;
 
   /** @param options - The storage, the TON HTTP API client, the fee price cache and the addresses. */
   constructor(options: TableReaderOptions) {
@@ -83,6 +102,7 @@ export class TableReader {
     this.address = options.address;
     this.maintainer = options.maintainer;
     this.lobby = options.lobby;
+    this.predictions = new PredictionStore(options.storage);
   }
 
   /**
@@ -94,16 +114,60 @@ export class TableReader {
     const tableStatus = await this.status();
 
     const [blockTime, feePrices] = await Promise.all([this.api.getBlockTime(), this.feePrices.get()]);
-    // A later read can store a newer copy during the waits above. So the message takes the stored
-    // values after the last wait, and a read that ends last never sends an older state.
+    // Two reads at the same time can finish in the other order: an older block time never replaces a newer one.
+    if (blockTime > ((await this.storage.get<number>(BLOCK_TIME_KEY)) ?? 0)) {
+      await this.storage.put(BLOCK_TIME_KEY, blockTime);
+    }
+
+    return this.stateOf(tableStatus, blockTime, feePrices);
+  }
+
+  /**
+   * Gives the state message from the storage, with the stored block time and no request.
+   *
+   * @returns The state message, or null before the first read.
+   */
+  async storedState(): Promise<StateMessage | null> {
+    const [tableStatus, blockTime] = await Promise.all([
+      this.storage.get<TableStatus>(STATUS_KEY),
+      this.storage.get<number>(BLOCK_TIME_KEY)
+    ]);
+
+    return tableStatus === undefined || blockTime === undefined ? null : this.stateOf(tableStatus, blockTime, await this.feePrices.get());
+  }
+
+  /** True when the stored status of the table is ready. */
+  async isReady(): Promise<boolean> {
+    return (await this.storage.get<TableStatus>(STATUS_KEY)) === 'ready';
+  }
+
+  /**
+   * Gives the stored copy and the rules of a table that a prediction can start from.
+   *
+   * @returns The copy and the rules, or null when the status is not ready or no config is stored.
+   */
+  async predictionBase(): Promise<{ readonly copy: TableCopy; readonly rules: TableRules } | null> {
+    const [copy, config] = await Promise.all([readStoredCopy(this.storage), this.storage.get<TableConfigMessage>(CONFIG_KEY)]);
+
+    return (await this.isReady()) && copy !== undefined && config !== undefined ? { copy, rules: rulesOf(config) } : null;
+  }
+
+  // The state message from the stored values. A later read can store a newer copy during the waits
+  // of `read`. So the message takes the stored values after the last wait, and a read that ends last
+  // never sends an older state.
+  private async stateOf(tableStatus: TableStatus, blockTime: number, feePrices: FeePricesMessage): Promise<StateMessage> {
     const [copy, lastTimeout, failed, version, config, recent] = await Promise.all([
-      this.storage.get<TableCopy>(COPY_KEY),
+      readStoredCopy(this.storage),
       this.storage.get<LastTimeout>(LAST_TIMEOUT_KEY),
       this.storage.get<FailedTimeouts>(FAILED_KEY),
       this.storage.get<TableVersionMessage>(VERSION_KEY),
       this.storage.get<TableConfigMessage>(CONFIG_KEY),
       this.storage.get<Recent>(RECENT_KEY)
     ]);
+    const { prediction, removedPredictions } =
+      tableStatus === 'ready' && copy !== undefined && config !== undefined
+        ? await this.predictions.fieldOf(copy, rulesOf(config))
+        : { prediction: null, removedPredictions: [] };
 
     return {
       kind: 'state',
@@ -114,7 +178,9 @@ export class TableReader {
       blockTime,
       feePrices,
       ...recentMessageOf(tableStatus === 'ready' ? (recent ?? EMPTY_RECENT) : EMPTY_RECENT),
-      maintainer: maintainerFieldOf(copy, lastTimeout, failed)
+      maintainer: maintainerFieldOf(copy, lastTimeout, failed),
+      prediction,
+      removedPredictions
     };
   }
 
@@ -169,7 +235,7 @@ export class TableReader {
   // their events into the copy and finds the failed Timeouts (architecture.md, *Chain reads*). An out-of-date table gets only its upkeep values,
   // from the upkeep getter, and the table object reads no event of it.
   private async readCopy(status: 'ready' | 'outOfDate'): Promise<void> {
-    const stored = await this.storage.get<TableCopy>(COPY_KEY);
+    const stored = await readStoredCopy(this.storage);
     if (stored === undefined) {
       throw new Error(`Table ${this.address} has the status ${status} and no copy`);
     }
@@ -223,11 +289,15 @@ export class TableReader {
   // Timeout after the stored lt, so a failed Timeout counts one time only. The object runs no other
   // call between the gets and the put, so the check and the put are one step.
   private async storeNewer(copy: TableCopy, failures: readonly FailedTimeout[], transactions: readonly TonTransaction[] = []): Promise<void> {
-    const [stored, failed, retry, recent] = await Promise.all([
-      this.storage.get<TableCopy>(COPY_KEY),
+    const [stored, failed, retry, recent, entries, joins, removed, config] = await Promise.all([
+      readStoredCopy(this.storage),
       this.storage.get<FailedTimeouts>(FAILED_KEY),
       this.storage.get<DeadlineRetry>(RETRY_KEY),
-      this.storage.get<Recent>(RECENT_KEY)
+      this.storage.get<Recent>(RECENT_KEY),
+      this.storage.get<PredictedEntry[]>(PREDICTED_KEY),
+      this.storage.get<PendingJoin[]>(JOINS_KEY),
+      this.storage.get<RemovedEntry[]>(REMOVED_KEY),
+      this.storage.get<TableConfigMessage>(CONFIG_KEY)
     ]);
     if (stored !== undefined && copy.lastLt <= stored.lastLt) {
       return;
@@ -236,9 +306,22 @@ export class TableReader {
     const isNew = ({ lt }: { readonly lt: bigint }): boolean => stored === undefined || lt > stored.lastLt;
     const found = failures.filter(isNew);
     const folded = transactions.filter(isNew);
-    await this.storage.put<TableCopy | FailedTimeouts | Recent>({
+    // The predicted messages see the count of failed Timeouts before this fold: the match of a failed
+    // Timeout counts it, and the put below stores the new count one time.
+    const resolution =
+      stored !== undefined && config !== undefined && ((entries?.length ?? 0) > 0 || (joins?.length ?? 0) > 0)
+        ? resolveTransactions({ before: stored, transactions: folded, entries: entries ?? [], joins: joins ?? [], failed, maintainer: this.maintainer, rules: rulesOf(config) })
+        : undefined;
+    await this.storage.put<TableCopy | FailedTimeouts | Recent | PredictedEntry[] | PendingJoin[] | RemovedEntry[]>({
       [COPY_KEY]: copy,
       [FAILED_KEY]: countFailedTimeouts(failed, copy.roundId, found),
+      ...(resolution === undefined
+        ? {}
+        : {
+            [PREDICTED_KEY]: [...resolution.entries],
+            [JOINS_KEY]: [...resolution.joins],
+            [REMOVED_KEY]: withRemoved(removed ?? [], resolution.removed)
+          }),
       ...(folded.length === 0 ? {} : { [RECENT_KEY]: withTransactions(recent ?? EMPTY_RECENT, folded, [this.maintainer, this.lobby]) })
     });
     // A retry time belongs to one turn deadline.

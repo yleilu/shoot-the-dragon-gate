@@ -1,51 +1,56 @@
 // The first import: it sets `globalThis.window` before a TON library loads.
 import '../src/window';
 import { minTon } from '@stdg/contracts-ts/src/fees';
-import { Timeout, UpkeepState } from '@stdg/contracts-ts/src/gen/GameTable.gen';
+import { Pass, Timeout } from '@stdg/contracts-ts/src/gen/GameTable.gen';
 import { reset, runInDurableObject } from 'cloudflare:test';
-import { env, exports } from 'cloudflare:workers';
+import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { maintainerTimeoutOf } from '../src/timeout-schedule';
 import { maintainerWalletOf } from '../src/wallet-object';
 import { advanceBy, advanceTo, FAKE_START_MS, useFakeClock } from './fake-clock';
 import { addTableTransaction, setTableGetters } from './fake-table';
 import { useFakeTonApi } from './fake-ton-api';
-import { sentMessageOf, sentMessages } from './sent-message';
-import { addressOf, closeSockets, openTableSocket } from './sockets';
+import { sentMessages } from './sent-message';
+import { closeSockets, openTableSocket } from './sockets';
+import {
+  ALICE,
+  BOB,
+  DEADLINE_ALARM_MS,
+  DEADLINE_MS,
+  DEFAULT_ALARM_MARGIN_MS,
+  FAILED_EXIT_CODE,
+  MAINTAINER,
+  NEXT_DEADLINE_MS,
+  SEARCH_INTERVAL_MS,
+  stubs,
+  TABLE,
+  TABLE_RAW,
+  tableStub,
+  timeoutFixtures,
+  upkeepEvent
+} from './timeout-fixtures';
 import { until } from './until';
 import type { Cell } from '@ton/core';
+import type { TonTransaction } from '../src/ton-api';
 import type { StateMessage } from '@stdg/backend-api';
 import type { DeadlineRetry, FailedTimeouts, InFlightMarker, LastTimeout } from '../src/timeout-schedule';
 import type { FakeTableState } from './fake-table';
 import type { FakeTonApi } from './fake-ton-api';
+import type { TimeoutFixtures } from './timeout-fixtures';
 
-const TABLE = addressOf(0x7a);
-const TABLE_RAW = TABLE.toRawString();
-const ALICE = addressOf(0xa1);
-const BOB = addressOf(0xb0);
-const MAINTAINER = maintainerWalletOf(env.MAINTAINER_SECRET_KEY).wallet.address.toRawString();
 const READ_INTERVAL_MS = 2_000;
-const SEARCH_INTERVAL_MS = 3_000;
-const DEFAULT_ALARM_MARGIN_MS = 1_500;
 const EXPIRY_MS = 60_000;
 // The re-check time is 7 s after the expiry time, 3 s before the console shows R3.
 const SEARCH_GRACE_MS = 7_000;
 const LATE_TRACE_MS = 5_000;
-const FAILED_EXIT_CODE = 1100;
-const DEADLINE_MS = FAKE_START_MS + 60_000;
-const DEADLINE_ALARM_MS = DEADLINE_MS + DEFAULT_ALARM_MARGIN_MS;
 const EXPIRES_MS = DEADLINE_ALARM_MS + EXPIRY_MS;
 const RECHECK_MS = EXPIRES_MS + SEARCH_GRACE_MS;
-const NEXT_DEADLINE_MS = DEADLINE_MS + 600_000;
 const SEARCH_PATH = '/api/v3/traces';
 const BLOCK_TIME_PATH = '/api/v3/masterchainInfo';
 const SEQNO_PATH = '/api/v3/walletInformation';
 const SEND_PATH = '/api/v3/message';
 const TRANSACTIONS_PATH = '/api/v3/transactions';
 const CONFIG_PATH = '/api/v2/getConfigParam';
-
-// `exports` gives a typed namespace of the own Durable Object class. `env.TABLES` has no class type.
-const tableStub = () => exports.TableObject.getByName(TABLE_RAW);
-const stubs = () => [tableStub()];
 
 const alarmOf = (): Promise<number | null> => runInDurableObject(tableStub(), (_, state) => state.storage.getAlarm());
 
@@ -72,9 +77,6 @@ const turnState = (roundId: bigint, deadlineMs: number): FakeTableState => ({
   turn: { player: ALICE, gate1: 4, gate2: 9, deadlineS: deadlineMs / 1000 }
 });
 
-const upkeepEvent = (roundId: bigint, deadlineMs: number): Cell =>
-  UpkeepState.toCell(UpkeepState.create({ roundId, playerOnTurn: BOB, turnDeadline: BigInt(deadlineMs / 1000) }));
-
 const countOf = (fake: FakeTonApi, path: string): number => fake.requests.filter((request) => request.path === path).length;
 
 describe('Timeout scheduling', () => {
@@ -87,67 +89,22 @@ describe('Timeout scheduling', () => {
     return lastLt;
   };
 
-  // Adds a table transaction for a Timeout of the maintainer that fails with an exit code or starts a
-  // new round. `traceOf` is the hash of the external message of the maintainer wallet.
-  const addTableTimeout = (
-    roundId: bigint,
-    outcome: { readonly exitCode: number } | { readonly nextRound: bigint },
-    traceOf?: string
-  ): void => {
-    const lt = takeLt();
-    fake.transactions.push({
-      account: TABLE_RAW,
-      hash: `table-${lt}`,
-      lt,
-      nowMs: 0,
-      inMessageHash: `timeout-${lt}`,
-      traceOf,
-      inMessage: { source: MAINTAINER, body: Timeout.toCell(Timeout.create({ roundId })).toBoc().toString('base64') },
-      ...('exitCode' in outcome
-        ? { exitCode: outcome.exitCode }
-        : { events: [upkeepEvent(outcome.nextRound, NEXT_DEADLINE_MS).toBoc().toString('base64')] })
-    });
-  };
-
-  // The fake chain applies the sent Timeout of position `index`: a wallet transaction for its message
-  // hash and the next seqno. With an outcome, also the table transaction in the trace of the message.
-  const applyTimeout = (index: number, outcome?: { readonly exitCode: number } | { readonly nextRound: bigint }): void => {
-    const boc = fake.sentBocs.at(index);
-    if (boc === undefined) {
-      throw new Error(`No sent Timeout at position ${index}`);
-    }
-
-    const { seqno, roundId } = sentMessageOf(boc);
-    fake.seqnos.set(MAINTAINER, seqno + 1);
-    fake.transactions.push({ account: MAINTAINER, hash: `wallet-${index}`, lt: takeLt(), nowMs: 0, inMessageHash: `fake-hash-${index + 1}` });
-    if (outcome !== undefined) {
-      addTableTimeout(roundId, outcome, `fake-hash-${index + 1}`);
-    }
-  };
-
-  // Sends three Timeouts and lets each one fail with the exit code 1100.
-  const failThreeTimeouts = async (): Promise<void> => {
-    await fireDeadline();
-    for (const index of [0, 1, 2]) {
-      applyTimeout(index, { exitCode: FAILED_EXIT_CODE });
-      await advanceBy(SEARCH_INTERVAL_MS, stubs());
-    }
-  };
+  // The helpers belong to the fake API of the current test, which `beforeEach` makes.
+  let fixtures: TimeoutFixtures;
+  const addTableTimeout: TimeoutFixtures['addTableTimeout'] = (...input) => fixtures.addTableTimeout(...input);
+  const applyTimeout: TimeoutFixtures['applyTimeout'] = (...input) => fixtures.applyTimeout(...input);
+  const failThreeTimeouts: TimeoutFixtures['failThreeTimeouts'] = () => fixtures.failThreeTimeouts();
+  const fireDeadline: TimeoutFixtures['fireDeadline'] = () => fixtures.fireDeadline();
 
   // Wakes the table object for its first read. The read finds the turn deadline of round 3.
   const start = (): Promise<void> => tableStub().wake(null);
-
-  // Lets the deadline alarm fire with the block time at the turn deadline, so the table object sends a Timeout.
-  const fireDeadline = async (): Promise<void> => {
-    fake.blockTimeMs = DEADLINE_MS;
-    await advanceTo(DEADLINE_ALARM_MS, stubs());
-  };
 
   beforeEach(async () => {
     await reset();
     fake = useFakeTonApi();
     useFakeClock(FAKE_START_MS);
     lastLt = 10n;
+    fixtures = timeoutFixtures(fake, takeLt);
     fake.blockTimeMs = FAKE_START_MS;
     fake.seqnos.set(MAINTAINER, 0);
     setTableGetters(fake, TABLE_RAW, turnState(3n, DEADLINE_MS));
@@ -478,17 +435,52 @@ describe('Timeout scheduling', () => {
     await socket.next();
     const first = (await socket.next()) as StateMessage;
     await fireDeadline();
+    // The read of the alarm comes first. The send of the Timeout then pushes its own state message.
     await socket.next();
-    await advanceBy(READ_INTERVAL_MS, stubs());
     const sent = (await socket.next()) as StateMessage;
     applyTimeout(0, { nextRound: 4n });
     await advanceTo(DEADLINE_ALARM_MS + SEARCH_INTERVAL_MS, stubs());
-    const confirmed = (await socket.next()) as StateMessage;
+    let confirmed = (await socket.next()) as StateMessage;
+    while (confirmed.maintainer.lastTimeout?.state !== 'confirmed') {
+      confirmed = (await socket.next()) as StateMessage;
+    }
 
     expect([first, sent, confirmed].map(({ maintainer }) => maintainer)).toEqual([
       { lastTimeout: null, timeoutFailing: null },
       { lastTimeout: { roundId: '3', sentAt: DEADLINE_ALARM_MS, state: 'sent' }, timeoutFailing: null },
       { lastTimeout: { roundId: '3', sentAt: DEADLINE_ALARM_MS, state: 'confirmed' }, timeoutFailing: null }
     ]);
+  });
+});
+
+describe('maintainerTimeoutOf', () => {
+  const maintainer = maintainerWalletOf(env.MAINTAINER_SECRET_KEY).wallet.address;
+  const transactionOf = (source: string | null, body: Cell | null): TonTransaction => ({
+    hash: 'h',
+    lt: 1n,
+    nowMs: 0,
+    inMessageHash: null,
+    inMessageSource: source,
+    inMessageBody: body === null ? null : body.toBoc().toString('base64'),
+    exitCode: null,
+    events: [],
+    outMessages: []
+  });
+  const timeoutBody = Timeout.toCell(Timeout.create({ roundId: 9n }));
+
+  test('architecture#11 a Timeout body from the maintainer gives its round id', () => {
+    expect(maintainerTimeoutOf(transactionOf(maintainer.toRawString(), timeoutBody), maintainer)).toBe(9n);
+  });
+
+  test('architecture#11 a Timeout body from a different sender gives null', () => {
+    expect(maintainerTimeoutOf(transactionOf(ALICE.toRawString(), timeoutBody), maintainer)).toBeNull();
+  });
+
+  test('architecture#11 a body that is no Timeout, an external message and a missing body give null', () => {
+    const pass = Pass.toCell(Pass.create());
+
+    expect(maintainerTimeoutOf(transactionOf(maintainer.toRawString(), pass), maintainer)).toBeNull();
+    expect(maintainerTimeoutOf(transactionOf(null, timeoutBody), maintainer)).toBeNull();
+    expect(maintainerTimeoutOf(transactionOf(maintainer.toRawString(), null), maintainer)).toBeNull();
   });
 });

@@ -169,3 +169,31 @@ test('demo#2 round#6 a second Timeout in a row shows that the player leaves the 
   await expect(page.getByTestId('bench-row-Bob')).toBeVisible();
   await expect(page.getByTestId('turn-player')).toHaveText('Alice');
 });
+
+const expectNoPrediction = async (page: Page): Promise<void> => {
+  await expect(page.locator('[data-testid^="pending-"]')).toHaveCount(0);
+  await expect(page.getByTestId('rollback-line')).toHaveCount(0);
+  await expect(page.getByTestId('history-rollback')).toHaveCount(0);
+};
+
+test('architecture#12 simulated mode shows no prediction', async ({ page }) => {
+  await openTestTable(page);
+  await seatTwo(page, { first: 'Bob', second: 'Alice', queue: [2, 8, 1, 9, 3, 10, 15, 21] });
+  await deposit(page, 'Carol', '50');
+  await rowAction(page, 'Carol', 'Join');
+  await expect(page.getByTestId('seated-row-Carol')).toBeVisible();
+  await expectNoPrediction(page);
+
+  await timeOut(page, 30, 1);
+  await expectNoPrediction(page);
+
+  await overlayButton(page).click();
+  await expect(page.getByTestId('turn-player')).toHaveText('Alice');
+  await cardButton(page, 'Pass').click();
+  await expect(page.getByTestId('turn-player')).toHaveText('Carol');
+  await expectNoPrediction(page);
+
+  await rowAction(page, 'Carol', 'Leave');
+  await expect(page.getByTestId('bench-row-Carol')).toBeVisible();
+  await expectNoPrediction(page);
+});

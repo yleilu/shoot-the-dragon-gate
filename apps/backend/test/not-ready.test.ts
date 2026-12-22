@@ -38,7 +38,9 @@ describe('table that is not ready', () => {
       },
       events: [],
       refused: [],
-      maintainer: { lastTimeout: null, timeoutFailing: null }
+      maintainer: { lastTimeout: null, timeoutFailing: null },
+      prediction: null,
+      removedPredictions: []
     });
     expect(await socket.closed).toEqual({ code: 4000, reason: 'notReady' });
     expect(await tableObjectIds()).toEqual([]);

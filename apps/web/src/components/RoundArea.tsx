@@ -1,9 +1,13 @@
+import { useAtom } from 'jotai';
 import type { ChainSnapshot, ChannelState, ReadyTableView, TableView } from '@/chain/types';
 import { isOffline } from '@/game/channel';
 import type { Countdown } from '@/game/countdown';
 import { playerNames } from '@/game/format';
 import { CardFace } from '@/components/CardFace';
 import { NextStepLine, nextStepText } from '@/components/NextStepLine';
+import { historyRows, shownTurn } from '@/game/prediction';
+import { RollbackLine } from '@/components/RollbackLine';
+import { dismissedRollbackAtom } from '@/state/atoms';
 import { PotPanel } from '@/components/PotPanel';
 import { RoundHistory } from '@/components/RoundHistory';
 import { SeatRing } from '@/components/SeatRing';
@@ -46,9 +50,14 @@ interface RoundAreaProps {
 export const RoundArea = ({ table, snapshot, countdown, tableChannel, waitLabel, screensAfter }: RoundAreaProps): React.JSX.Element => {
   const { gate1, gate2, hitCard } = roundCards(table);
   const tableStale = isOffline(tableChannel);
+  const [dismissed, setDismissed] = useAtom(dismissedRollbackAtom);
+  // The newest rollback that is not a removal of the first state message and that the tester did not dismiss.
+  const rollback = table.rollbacks.find(({ initial }) => !initial);
+  const lineRollback = rollback !== undefined && rollback.order > (dismissed.get(table.address) ?? 0) ? rollback : null;
   const names = playerNames(snapshot.players);
   const step = nextStepText({
     table,
+    turn: shownTurn(table),
     countdown,
     mode: snapshot.mode,
     maintainer: snapshot.maintainer,
@@ -64,6 +73,14 @@ export const RoundArea = ({ table, snapshot, countdown, tableChannel, waitLabel,
       className="flex min-w-[460px] flex-[3_1_0] flex-col gap-4 rounded-lg border bg-card px-6 py-5"
     >
       <NextStepLine step={step} />
+      {lineRollback === null ? null : (
+        <RollbackLine
+          rollback={lineRollback}
+          names={names}
+          timeoutFailing={table.timeoutFailing}
+          onDismiss={() => setDismissed((previous) => new Map([...previous, [table.address, lineRollback.order]]))}
+        />
+      )}
       <div className="flex items-baseline gap-3">
         <h2 className="text-base font-semibold">
           Round #<span className="font-mono">{table.roundId.toString()}</span>
@@ -84,7 +101,7 @@ export const RoundArea = ({ table, snapshot, countdown, tableChannel, waitLabel,
         <div aria-hidden="true" className="w-px self-stretch bg-border" />
         <SeatRing table={table} players={snapshot.players} names={names} tableStale={tableStale} consoleStale={isOffline(snapshot.consoleChannel)} />
       </div>
-      <RoundHistory history={table.history} names={names} />
+      <RoundHistory rows={historyRows(table.history, table.rollbacks)} names={names} timeoutFailing={table.timeoutFailing} />
     </section>
   );
 };

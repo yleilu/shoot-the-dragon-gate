@@ -1,6 +1,6 @@
 import { atom, createStore } from 'jotai';
 import type { Atom, PrimitiveAtom, Store, WritableAtom } from 'jotai';
-import type { ChainConnection, ChainSnapshot, Choice, TableParamsInput, TableView } from '@/chain/types';
+import type { ChainConnection, ChainSnapshot, Choice, RollbackView, TableParamsInput, TableView } from '@/chain/types';
 import { defaultSide } from '@/game/bet';
 import { rankOf } from '@/game/cards';
 import type { Reaction, TableActionInput } from '@/game/reactions';
@@ -61,6 +61,51 @@ export const routeAtom: WritableAtom<Route, [Route], void> = atom(
  * the waiting screens of older entries do not show (`pendingNotice`).
  */
 export const ackAtom: PrimitiveAtom<ReadonlyMap<string, number>> = atom<ReadonlyMap<string, number>>(new Map());
+
+/**
+ * The round ids of the predicted Timeouts that the tester acknowledged on the on-turn card, for each
+ * table address. The confirmed Timeout of such a round shows no second "Timed out" screen (demo.md
+ * *Predictions*, **Predicted Timeout**).
+ */
+export const predictedAckAtom: PrimitiveAtom<ReadonlyMap<string, ReadonlySet<bigint>>> = atom<ReadonlyMap<string, ReadonlySet<bigint>>>(new Map());
+
+const roundAckAtom = (change: (rounds: ReadonlySet<bigint>, roundId: bigint) => ReadonlySet<bigint>): WritableAtom<null, [table: string, roundId: bigint], void> =>
+  atom(null, (_get, set, table: string, roundId: bigint) => {
+    set(predictedAckAtom, (acks) => new Map([...acks, [table, change(acks.get(table) ?? new Set(), roundId)]]));
+  });
+
+/** Acknowledges the predicted Timeout of a round of a table. */
+export const ackRoundAtom = roundAckAtom((rounds, roundId) => new Set([...rounds, roundId]));
+
+/** Removes the acknowledgment of a round of a table, at a rollback of its predicted Timeout. */
+export const unackRoundAtom = roundAckAtom((rounds, roundId) => new Set([...rounds].filter((round) => round !== roundId)));
+
+/** The highest `order` of the rollbacks that `rollbackAcksAtom` handled, for each table address. */
+const handledRollbackAtom: PrimitiveAtom<ReadonlyMap<string, number>> = atom<ReadonlyMap<string, number>>(new Map());
+
+/**
+ * Handles each new rollback of a table one time: a rollback of a predicted Timeout cancels the acknowledgment of its round
+ * (demo.md *Predictions*, **Predicted Timeout**). A rollback of the first state message cancels nothing. A rollback that
+ * this atom handled before cancels nothing, so a later acknowledgment of the same round stays.
+ */
+export const rollbackAcksAtom: WritableAtom<null, [table: string, rollbacks: readonly RollbackView[]], void> = atom(
+  null,
+  (get, set, table: string, rollbacks: readonly RollbackView[]) => {
+    const handled = get(handledRollbackAtom).get(table) ?? 0;
+    const added = rollbacks.filter(({ order }) => order > handled);
+    if (added.length === 0) {
+      return;
+    }
+    added.filter(({ kind, initial }) => kind === 'timeout' && !initial).forEach(({ roundId }) => set(unackRoundAtom, table, roundId));
+    set(handledRollbackAtom, (previous) => new Map([...previous, [table, Math.max(...added.map(({ order }) => order))]]));
+  },
+);
+
+/**
+ * The `order` of the last rollback that the tester dismissed on the rollback line, for each table
+ * address. A rollback with a higher `order` shows the line again (demo.md *Predictions*, **Rollback line**).
+ */
+export const dismissedRollbackAtom: PrimitiveAtom<ReadonlyMap<string, number>> = atom<ReadonlyMap<string, number>>(new Map());
 
 /** The field values of the Open a table form. An empty `opener` means the first player. */
 export interface OpenFormValues {

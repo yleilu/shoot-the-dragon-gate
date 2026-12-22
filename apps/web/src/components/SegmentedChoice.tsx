@@ -19,6 +19,8 @@ export interface SegmentedOption {
   readonly hint?: string | null;
   /** Muted text and a dashed outline. The selected fill stays. */
   readonly muted?: boolean;
+  /** True while the option is disabled: it is marked with `aria-disabled`, shows its hint and a press does not select it. */
+  readonly disabled?: boolean;
 }
 
 interface SegmentedChoiceProps {
@@ -40,7 +42,7 @@ export const SegmentedChoice = ({ label, value, options, locked, onValue }: Segm
     aria-label={label}
     value={value}
     onValueChange={(next) => {
-      if (!locked) {
+      if (!locked && options.find((option) => option.value === next)?.disabled !== true) {
         onValue(next);
       }
     }}
@@ -51,7 +53,7 @@ export const SegmentedChoice = ({ label, value, options, locked, onValue }: Segm
         <RadioGroupPrimitive.Item
           value={option.value}
           aria-label={option.label}
-          aria-disabled={locked ? true : undefined}
+          aria-disabled={locked || option.disabled === true ? true : undefined}
           className={cn(
             'flex h-10 flex-auto flex-col items-center justify-center gap-0.5 leading-none',
             'not-aria-disabled:hover:bg-[#202024] aria-disabled:cursor-not-allowed aria-disabled:text-[var(--dim)]',

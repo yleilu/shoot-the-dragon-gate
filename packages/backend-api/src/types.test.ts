@@ -11,7 +11,12 @@ import type {
   MaintainerField,
   MaintainerStatusMessage,
   OpenResultMessage,
+  PredictedMessage,
+  PredictedTableMessage,
+  PredictedTurnMessage,
+  PredictionField,
   RefusedTransactionMessage,
+  RemovedPredictionMessage,
   RelayRequest,
   RelayResponse,
   SeatMessage,
@@ -59,6 +64,37 @@ const event = { lt: '120', hash: 'aGFzaA==', body: 'te6cckEBAQEAAgAAAEysuc0=' } 
 
 const refused = { sender: PLAYER, exitCode: 1203, hash: 'aGFzaA==' } satisfies RefusedTransactionMessage;
 
+const predictedTurn = { seatKey: 0, player: PLAYER, gate1: null, gate2: null, deadline: null } satisfies PredictedTurnMessage;
+
+const predictedTable = {
+  seats: [seat],
+  balances: [{ player: PLAYER, balance: '1000000000' }],
+  pot: '200000000',
+  roundId: '7',
+  turn: predictedTurn
+} satisfies PredictedTableMessage;
+
+const predictedMessage = {
+  kind: 'pass',
+  hash: 'aGFzaA==',
+  roundId: '7',
+  player: PLAYER,
+  sentAt: 1_766_300_000_000,
+  endsRound: true
+} satisfies PredictedMessage;
+
+const prediction = { table: predictedTable, messages: [predictedMessage] } satisfies PredictionField;
+
+const removed = {
+  kind: 'timeout',
+  hash: 'aGFzaA==',
+  roundId: '7',
+  player: PLAYER,
+  outcome: 'rolledBack',
+  reason: 'differs',
+  exitCode: null
+} satisfies RemovedPredictionMessage;
+
 const state = {
   kind: 'state',
   table,
@@ -69,7 +105,9 @@ const state = {
   feePrices,
   events: [event],
   refused: [refused],
-  maintainer
+  maintainer,
+  prediction,
+  removedPredictions: [removed]
 } satisfies StateMessage;
 
 const maintainerStatus = {
@@ -116,6 +154,11 @@ const fixtures: Readonly<Record<string, Record<string, unknown>>> = {
   TableVersionMessage: version,
   TableEventMessage: event,
   RefusedTransactionMessage: refused,
+  PredictedTurnMessage: predictedTurn,
+  PredictedTableMessage: predictedTable,
+  PredictedMessage: predictedMessage,
+  PredictionField: prediction,
+  RemovedPredictionMessage: removed,
   StateMessage: state,
   MaintainerStatusMessage: maintainerStatus,
   OpenResultMessage: openResult,
@@ -174,6 +217,21 @@ describe('backend API schema', () => {
 
     expect(valid({ ...state, table: null, tableStatus: 'notReady', config: null, version: null })).toBe(true);
     expect(valid({ ...state, config: { ...config, blind: 1 } })).toBe(false);
+  });
+
+  test('architecture#4 a state message holds a prediction field next to the table copy, and a null prediction field passes', () => {
+    const valid = validatorOf('StateMessage');
+
+    expect(valid({ ...state, prediction: null, removedPredictions: [] })).toBe(true);
+    expect(valid({ ...state, prediction: { table: { ...predictedTable, turn: { ...predictedTurn, gate1: 3 } }, messages: [] } })).toBe(false);
+  });
+
+  test('architecture#11 a removed prediction has an outcome, a reason or null, and an exit code or null', () => {
+    const valid = validatorOf('RemovedPredictionMessage');
+
+    expect(valid({ ...removed, outcome: 'confirmed', reason: null, exitCode: null })).toBe(true);
+    expect(valid({ ...removed, reason: 'exitCode', exitCode: 1100 })).toBe(true);
+    expect(valid({ ...removed, reason: 'unknown' })).toBe(false);
   });
 
   test('architecture#4 a bounced open result has an exit code or null, and a refused open result has an exit code only', () => {

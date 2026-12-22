@@ -177,6 +177,25 @@ describe('table object', () => {
     expect(fake.requests.filter(({ address }) => address === MAINTAINER)).toEqual([]);
   });
 
+  test('architecture#10 a table object whose stored copy has no next seat key reads it as the lower bound and stores the full copy after its next read', async () => {
+    await tableStub().wake(null);
+    const { nextSeatKey: _, ...older } = {
+      ...(await storedCopyOf()),
+      seats: [
+        { seatKey: 1, player: ALICE.toRawString(), paid: false, pendingSkip: false, timeoutCount: 0 },
+        { seatKey: 4, player: BOB.toRawString(), paid: false, pendingSkip: false, timeoutCount: 0 }
+      ]
+    } as TableCopy;
+    await runInDurableObject(tableStub(), (_instance, state) => state.storage.put('copy', older));
+
+    expect(await storedCopyOf()).not.toHaveProperty('nextSeatKey');
+
+    addTableTransaction(fake, TABLE_RAW, 12n, [PotChanged.toCell(PotChanged.create({ pot: 120n }))]);
+    await tableStub().wake(null);
+
+    expect(await storedCopyOf()).toMatchObject({ pot: 120n, nextSeatKey: 5 });
+  });
+
   test('architecture#4 a read that ends after a later read stores no older copy, so the last applied lt does not decrease and the deadline alarm stays', async () => {
     await tableStub().wake(null);
     addTableTransaction(fake, TABLE_RAW, 12n, [PotChanged.toCell(PotChanged.create({ pot: 120n }))]);

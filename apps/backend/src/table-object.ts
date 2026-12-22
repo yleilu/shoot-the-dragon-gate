@@ -6,14 +6,14 @@ import { nowMs } from './clock';
 import { FeePriceCache, feePricesOfMessage } from './fee-prices';
 import { BudgetSpentError, nextStepAt, RequestBudget } from './request-budget';
 import { alarmMarginMs } from './latency';
-import { COPY_KEY, FAILED_KEY, LAST_TIMEOUT_KEY, maintainerFieldOf, RETRY_KEY, TableReader } from './table-reader';
+import { PredictionStore } from './prediction-store';
+import { FAILED_KEY, LAST_TIMEOUT_KEY, maintainerFieldOf, readStoredCopy, RETRY_KEY, TableReader } from './table-reader';
 import { deadlineCheckAt, nextAlarmAt, READ_INTERVAL_MS, SEARCH_GRACE_MS, SEARCH_INTERVAL_MS, timeoutsStopped } from './timeout-schedule';
 import { tonApiOf } from './ton-api';
 import { BACKEND_VERSION } from './version';
 import { maintainerWalletOf, WALLET_OBJECT_NAME } from './wallet-object';
-import type { HelloMessage, LastTimeoutMessage } from '@stdg/backend-api';
+import type { HelloMessage, LastTimeoutMessage, StateMessage } from '@stdg/backend-api';
 import type { RelayedMessage } from './chain-search';
-import type { TableCopy } from './table-fold';
 import type { DeadlineRetry, FailedTimeouts, LastTimeout, StoredMarker } from './timeout-schedule';
 import type { TonApi } from './ton-api';
 import type { WalletObject } from './wallet-object';
@@ -47,6 +47,7 @@ export class TableObject extends DurableObject<Env> {
   private readonly api: TonApi;
   private readonly feePrices: FeePriceCache;
   private readonly relayed: RelayedSearch;
+  private readonly predictions: PredictionStore;
   private maintainerAddress: Address | null = null;
   private tableReader: TableReader | null = null;
 
@@ -59,6 +60,7 @@ export class TableObject extends DurableObject<Env> {
     this.api = this.pacedApi.unpaced();
     this.feePrices = new FeePriceCache(ctx.storage, this.pacedApi);
     this.relayed = new RelayedSearch(ctx.storage, this.pacedApi);
+    this.predictions = new PredictionStore(ctx.storage);
   }
 
   private get address(): string {
@@ -119,16 +121,48 @@ export class TableObject extends DurableObject<Env> {
    * 3 s, then reads the chain one time (architecture.md, *Chain reads*, time 2). With null, it reads
    * the chain one time now.
    *
-   * @param message - The hash and the expiry time of a relayed message, or null for one read only.
+   * @param message - The hash, the expiry time, the player wallet and the action of a relayed message, or null for one read only.
    */
   async wake(message: RelayedMessage | null): Promise<void> {
     if (message === null) {
       await this.refresh();
     } else {
       await this.relayed.add(message, nowMs());
+      await this.predictRelayed(message);
     }
 
     await this.scheduleAlarm();
+  }
+
+  // A relayed Pass, Leave or Join of a table that can predict becomes a predicted message. A fault of
+  // the prediction must not fail the relay.
+  private async predictRelayed({ action, hash, wallet }: RelayedMessage): Promise<void> {
+    if (action === null) {
+      return;
+    }
+
+    try {
+      const base = await this.reader.predictionBase();
+      if (base !== null && (await this.predictions.addRelayed({ action, hash, player: wallet, sentAt: nowMs() }, base.copy, base.rules))) {
+        await this.pushState();
+      }
+    } catch (error) {
+      console.error('The prediction of the relayed message %s to table %s failed: %o', hash, this.address, error);
+    }
+  }
+
+  // Ends the prediction of each relayed message whose search ended with no table transaction or with a
+  // failed transaction before the table. Returns true when a list changed.
+  private async endRelayedPredictions({ expired, refused }: Awaited<ReturnType<RelayedSearch['run']>>): Promise<boolean> {
+    let changed = false;
+    for (const hash of expired) {
+      changed = (await this.predictions.endRelayed(hash, { reason: 'messageExpired' })) || changed;
+    }
+    for (const { hash, exitCode } of refused) {
+      changed = (await this.predictions.endRelayed(hash, { reason: 'exitCode', exitCode })) || changed;
+    }
+
+    return changed;
   }
 
   /**
@@ -141,8 +175,10 @@ export class TableObject extends DurableObject<Env> {
     const read = this.readOnce(now);
     const searched = await this.relayed.run(now, this.address);
     await this.reader.addSearched(searched);
-    if (searched.read) {
-      await read();
+    const ended = await this.endRelayedPredictions(searched);
+    // A read sends the state message. Without a read, or after a failed read, the end sends it.
+    if ((searched.read ? await read() : null) === null && ended) {
+      await this.pushState();
     }
 
     const marker = await this.ctx.storage.get<StoredMarker>(MARKER_KEY);
@@ -216,7 +252,7 @@ export class TableObject extends DurableObject<Env> {
   // round. A new round has a later turn deadline, so a changed round sends nothing.
   private async timeoutStep(now: number, blockTime: number | null): Promise<void> {
     const [copy, failed, samples] = await Promise.all([
-      this.ctx.storage.get<TableCopy>(COPY_KEY),
+      readStoredCopy(this.ctx.storage),
       this.ctx.storage.get<FailedTimeouts>(FAILED_KEY),
       this.ctx.storage.get<number[]>(SAMPLES_KEY)
     ]);
@@ -232,7 +268,7 @@ export class TableObject extends DurableObject<Env> {
 
       return;
     }
-    if (blockTime === null || !(await this.sendTimeout(copy.roundId))) {
+    if (blockTime === null || !(await this.sendTimeout(copy.roundId, copy.playerOnTurn))) {
       await this.ctx.storage.put<DeadlineRetry>(RETRY_KEY, { deadlineMs, at: now + SEARCH_INTERVAL_MS });
     }
   }
@@ -291,7 +327,7 @@ export class TableObject extends DurableObject<Env> {
     }
 
     const [copy, failed] = await Promise.all([
-      this.ctx.storage.get<TableCopy>(COPY_KEY),
+      readStoredCopy(this.ctx.storage),
       this.ctx.storage.get<FailedTimeouts>(FAILED_KEY)
     ]);
     if (copy === undefined || copy.roundId !== marker.roundId || timeoutsStopped(failed, copy.roundId)) {
@@ -313,7 +349,11 @@ export class TableObject extends DurableObject<Env> {
       // The message reached the chain. The next alarm runs *Timeout scheduling* again. The last
       // Timeout stays sent: the table object did not find the transaction of the table.
       await this.settle(marker, false);
-    } else if (!(await this.sendTimeout(marker.roundId))) {
+      // No table transaction came for this message, so the predicted message expired.
+      if (await this.predictions.removeTimeout(marker.roundId, 'messageExpired')) {
+        await this.pushState();
+      }
+    } else if (!(await this.sendTimeout(marker.roundId, copy.playerOnTurn))) {
       await this.ctx.storage.put(MARKER_KEY, later);
     }
   }
@@ -328,29 +368,43 @@ export class TableObject extends DurableObject<Env> {
     }
   }
 
-  // Asks the wallet object to send a Timeout with the round id, and writes the in-flight marker.
-  // Returns false when the send failed.
-  private async sendTimeout(roundId: bigint): Promise<boolean> {
+  // Asks the wallet object to send a Timeout with the round id, and writes the in-flight marker. For
+  // a table that can predict, the Timeout also becomes a predicted message of the player on turn, and
+  // the browsers get a state message at once. Returns false when the send failed.
+  private async sendTimeout(roundId: bigint, player: string | null): Promise<boolean> {
+    let sent: Awaited<ReturnType<WalletObject['sendTimeout']>>;
     try {
       // The value pays the gas that the chain charges now, so fee prices 60 s old or older get a read first.
       const value = minTon('Timeout', feePricesOfMessage(await this.feePrices.get(true)));
       // The generated type of a binding to a class of this Worker is `DurableObjectNamespace<undefined>`,
       // so the class type comes from this cast.
       const wallets = this.env.WALLET as unknown as DurableObjectNamespace<WalletObject>;
-      const sent = await wallets.getByName(WALLET_OBJECT_NAME).sendTimeout({ table: this.address, roundId, value });
+      sent = await wallets.getByName(WALLET_OBJECT_NAME).sendTimeout({ table: this.address, roundId, value });
       const recheckAt = sent.expiresAt + SEARCH_GRACE_MS;
       const searchAt = Math.min(sent.sentAt + SEARCH_INTERVAL_MS, recheckAt);
       await this.ctx.storage.put<StoredMarker | LastTimeout>({
         [MARKER_KEY]: { hash: sent.hash, roundId, seqno: sent.seqno, sentAt: sent.sentAt, recheckAt, searchAt },
         [LAST_TIMEOUT_KEY]: { roundId, sentAt: sent.sentAt, state: 'sent' }
       });
-
-      return true;
     } catch (error) {
       console.error('The Timeout of round %s to table %s failed: %o', roundId.toString(), this.address, error);
 
       return false;
     }
+
+    // The message is on its way: a fault of the prediction or of the push must not make a second Timeout.
+    try {
+      // A refresh during the send can fold a round that follows `roundId`. Then the Timeout is no prediction.
+      const base = player === null ? null : await this.reader.predictionBase();
+      if (player !== null && base !== null && base.copy.roundId === roundId) {
+        await this.predictions.addTimeout({ hash: sent.hash, roundId, player, sentAt: sent.sentAt });
+      }
+      await this.pushState();
+    } catch (error) {
+      console.error('The prediction of the Timeout of round %s to table %s failed: %o', roundId.toString(), this.address, error);
+    }
+
+    return true;
   }
 
   // A read at an alarm. It also keeps one block lag sample (architecture.md, *Latency stats*).
@@ -370,8 +424,7 @@ export class TableObject extends DurableObject<Env> {
     await this.ctx.storage.put(READ_AT_KEY, nowMs());
     try {
       const state = await this.reader.read();
-      const text = JSON.stringify(state);
-      this.ctx.getWebSockets().forEach((socket) => socket.send(text));
+      this.sendToBrowsers(state);
 
       return state.blockTime;
     } catch (error) {
@@ -381,10 +434,23 @@ export class TableObject extends DurableObject<Env> {
     }
   }
 
+  // Sends the state message from the storage to each browser at once, with no read of the chain.
+  private async pushState(): Promise<void> {
+    const state = await this.reader.storedState();
+    if (state !== null) {
+      this.sendToBrowsers(state);
+    }
+  }
+
+  private sendToBrowsers(state: StateMessage): void {
+    const text = JSON.stringify(state);
+    this.ctx.getWebSockets().forEach((socket) => socket.send(text));
+  }
+
   // The deadline check time of the stored copy (*Timeout scheduling* step 1), or null.
   private async deadlineCheck(): Promise<number | null> {
     const [copy, failed, retry, samples] = await Promise.all([
-      this.ctx.storage.get<TableCopy>(COPY_KEY),
+      readStoredCopy(this.ctx.storage),
       this.ctx.storage.get<FailedTimeouts>(FAILED_KEY),
       this.ctx.storage.get<DeadlineRetry>(RETRY_KEY),
       this.ctx.storage.get<number[]>(SAMPLES_KEY)

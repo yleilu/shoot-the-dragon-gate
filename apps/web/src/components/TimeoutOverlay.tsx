@@ -1,6 +1,8 @@
+import { PendingMark } from '@/components/PendingMark';
 import { StaleValue } from '@/components/StaleValue';
 import { WaitingHeader } from '@/components/WaitingHeader';
 import { Button } from '@/components/ui/button';
+import { TIMEOUT_LABEL } from '@/game/card-wait';
 import type { OverlayState } from '@/game/card-wait';
 
 interface TimeoutOverlayProps {
@@ -15,6 +17,8 @@ interface TimeoutOverlayProps {
   readonly stuck: string;
   /** True while the table channel is offline: the states Waiting and Stuck can be old. */
   readonly stale: boolean;
+  /** The hint of the pending mark of a predicted Timeout, or `null` for a confirmed Timeout. */
+  readonly pendingHint: string | null;
   readonly onNext: () => void;
 }
 
@@ -36,7 +40,7 @@ const Waiting = ({ player, stale, children }: { readonly player: string; readonl
  * The dim overlay over the on-turn card when the turn is expired (demo.md *On-turn card*,
  * **Timeout overlay**). Only the state "timed out" has a button. The button sends no message.
  */
-export const TimeoutOverlay = ({ state, player, seatRemoved, roundId, stuck, stale, onNext }: TimeoutOverlayProps): React.JSX.Element => (
+export const TimeoutOverlay = ({ state, player, seatRemoved, roundId, stuck, stale, pendingHint, onNext }: TimeoutOverlayProps): React.JSX.Element => (
   <div
     data-testid="timeout-overlay"
     role="status"
@@ -53,8 +57,9 @@ export const TimeoutOverlay = ({ state, player, seatRemoved, roundId, stuck, sta
         </div>
         <p className="text-base font-semibold">{player} has timed out</p>
         {seatRemoved ? <p className="text-[13px]">{player} leaves the seat</p> : null}
+        {pendingHint === null ? null : <PendingMark hint={pendingHint} stale={stale} testId="pending-card" />}
         <Button size="lg" className="mt-2 font-semibold" onClick={onNext}>
-          Timed out, next round
+          {TIMEOUT_LABEL}
         </Button>
       </>
     ) : null}

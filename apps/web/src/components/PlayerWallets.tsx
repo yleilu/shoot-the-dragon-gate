@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { ActionResult, PlayerView, TableView, TestControls } from '@/chain/types';
 import { Button } from '@/components/ui/button';
 import { WalletValue } from '@/components/WalletValue';
-import { isOffline } from '@/game/channel';
+import { isMuted } from '@/game/channel';
 import { formatDgsOrDash, formatTonOrDash } from '@/game/format';
 import { chainAtom, snapshotAtom } from '@/state/atoms';
 
@@ -103,7 +103,7 @@ export const PlayerWallets = (): React.JSX.Element => {
         </span>
       </h2>
       {players.map((player) => (
-        <WalletRow key={player.name} player={player} tables={tables} testControls={testControls} stale={isOffline(consoleChannel)} />
+        <WalletRow key={player.name} player={player} tables={tables} testControls={testControls} stale={isMuted(consoleChannel)} />
       ))}
     </section>
   );

@@ -146,6 +146,7 @@ Serves intents 2, 3, 5, 6, 9, 12 and 13.
 - The testnet mode version signs each player message in the browser and sends the signed BOC to the relay of the backend (`architecture.md`, *Player message relay*). It uses production GameTable contracts only (principle 3).
 - The testnet mode version reads the data of a table from the state messages of the table object of that table (`architecture.md`, *State message*), as `architecture.md` sets for a client. This includes the two Timeout values of the table (see *Timeout status*). From the maintainer field, it reads only the last Timeout of the table and the state Timeout failing. It reads the other parts of the maintainer status only from the console messages. From the recent events of the state messages, it reads the round history of the table page (*Round area*). From the refused transactions of the state messages, it reads the refusals of the actions of the console (see *Reactions*). From the prediction field and the removed predictions of the state messages, it reads the prediction and the rollbacks (see *Predictions*).
 - The testnet mode version reads the lobby table list, the open results, the maintainer status and the data of each player wallet (its seqno, its TON balance and its DGS balance) from the console messages (`architecture.md`, *Console object*). It opens the console channel when the console opens, and keeps it open on each page. It reads the address of GameLobby and the address of the jetton master only from the console messages. The console build holds no value for these two addresses.
+- The testnet mode version reports on each channel whether the page is active or idle, with the rules of `architecture.md`, *Idle connections*. The page is idle while its tab is hidden, or while its visible tab got no input for 5 minutes. An input is a pointer move, a pointer down, a wheel scroll, a touch start or a key down. The page becomes active when its tab becomes visible, with no input, and a visible idle page becomes active at its next input. The version sends the current state at once after each open of a channel, and again on each channel at each change. On the console channel, the activity report follows the hello. The idle time of 5 minutes is one named constant in the web code. A test can set a shorter value. No URL parameter sets it. Simulated mode has no backend, so it sends no activity report.
 - The local demo uses the testnet mode version with no change. The console build gets the URL of the local backend. The sandbox chain is a different chain from TON testnet, but the chain connection sees no difference.
 - The testnet mode version signs each message of a player wallet with the seqno of that wallet from the last console message, and with an expiry time 60 s after the signing. After a send, until the expiry time of the sent message passes, it uses the larger of that seqno and the seqno of the sent message plus 1.
 - The testnet mode version gives each request to the relay a time limit of 10 s. When the relay gives no answer within the limit, the chain connection ends the request and returns `R2 BackendUnreachable`. So a relay with no answer holds the send slot for at most 10 s, and the next send of each player can go. The 10 s is a design value of the console.
@@ -343,7 +344,7 @@ The popover never blocks an amount above the balance line. A quick amount can al
 
 ### Status bar
 
-Serves intents 1, 6 and 9.
+Serves intents 1, 6, 9 and 12, and `architecture.md` intent 13.
 
 In the local demo, the status bar names the chain "local sandbox". So the tester can see that the console does not run on TON testnet.
 
@@ -358,32 +359,40 @@ The status bar of the lobby page and of each table page is one line high: each i
    - The time of "Timeout due at <time>", in a fixed format with hours, minutes and seconds.
 3. The bar shows the address of the maintainer wallet shortened. Its hint shows the full address.
 4. A value above its bound shortens to fit, and its hint shows the full value. The bar stays one line high.
-5. The table channel item and the console channel item follow rule 4. When the bar has no room, a channel item shortens from its end to fit, and its hint shows the full text. So its first words ("⚠ table offline", "⚠ backend offline") stay in view.
+5. The table channel item and the console channel item follow rule 4. When the bar has no room, a channel item shortens from its end to fit, and its hint shows the full text. So its first words ("⚠ table offline", "⚠ backend offline", "table paused", "backend paused") stay in view.
 
 **Table channel item.** In testnet mode, the status bar of a table page shows the state of the table channel after the current-turn value:
 
-- "table live" while the table channel is open and the last state message came after the last open of the channel.
+- "table live" while the table channel is open and the page is active. Also, the last state message came after the last open of the channel and after the last change of the page to active.
+- "table paused (tab idle) · last update <time>" while the table channel is open and the page is idle (`architecture.md`, *Idle connections*). The item stays after the page becomes active again, until the first state message after that change. `<time>` is the time of the last state message, with hours, minutes and seconds.
+- "table paused (tab idle) · no update yet" in the same case, before the first state message of the channel.
 - "⚠ table offline · last update <time>" from the close of the table channel until the next state message. `<time>` is the time of the last state message, with hours, minutes and seconds.
 - "⚠ table offline · no update yet" when the table channel closes before its first state message.
+
+While the table channel is closed, the offline text shows, also when the page is idle.
 
 In simulated mode, the status bar shows no table channel item.
 
 **Console channel item.** In testnet mode, the status bar of the lobby page and of each table page shows the state of the console channel, before the table channel item:
 
-- "backend live" while the console channel is open and the last console message came after the last open of the channel.
+- "backend live" while the console channel is open and the page is active. Also, the last console message came after the last open of the channel and after the last change of the page to active.
+- "backend paused (tab idle) · last update <time>" while the console channel is open and the page is idle (`architecture.md`, *Idle connections*). The item stays after the page becomes active again, until the first console message after that change. `<time>` is the time of the last console message, with hours, minutes and seconds.
+- "backend paused (tab idle) · no update yet" in the same case, before the first console message of the channel.
 - "⚠ backend offline · last update <time>" from the close of the console channel until the next console message. `<time>` is the time of the last console message, with hours, minutes and seconds.
 - "⚠ backend offline · no update yet" when the console channel closes before its first console message.
+
+While the console channel is closed, the offline text shows, also when the page is idle.
 
 Rule 0 of the Next step line uses the same `<time>`. With no state message yet, rule 0 says "⚠ The table connection dropped before the first update." in place of its first sentence.
 
 The maintainer state "lost contact" stays as *Maintainer status* sets it. In simulated mode, the status bar shows no console channel item.
 
-**Old values.** In testnet mode, while a channel is offline, each value that the console reads from the messages of that channel shows in the muted color:
+**Old values.** In testnet mode, while a channel is offline or its item shows paused, each value that the console reads from the messages of that channel shows in the muted color:
 
 - Table channel: the readouts of the on-turn card, the pot, the player balances of the rows and of the seat ring, the Timeout values of the status bar, the state Timeout failing, the overlay states Waiting and Stuck, the estimated countdown and each pending mark.
 - Console channel: the lobby table list, the TON balances and the wallet balances, and the maintainer status other than the state.
 
-Each such value keeps its last value. The muted color tells the tester that the value can be old.
+Each such value keeps its last value. The muted color tells the tester that the value can be old. A paused channel still gets a message after each read of an idle table (`architecture.md`, *Chain reads*). The value then changes, and it keeps the muted color until the paused item goes. The Next step line and the turn countdowns show no offline text for a paused channel.
 
 The bar stays at the bottom of the page, so it covers the part of the page below it. The page keeps each control reachable:
 
@@ -731,7 +740,7 @@ The status bar of the lobby page and of each table page shows the maintainer sta
   - **low:** the balance is at least the Timeout reserve and less than 10 times the Timeout reserve.
   - **too low:** the balance is less than the Timeout reserve. The maintainer cannot send a Timeout.
   - **connecting:** testnet mode only. The console got no console message yet. The status bar shows this state with no mark ⚠.
-  - **lost contact:** testnet mode only. The backend could not read the maintainer wallet (`architecture.md`, *Console object*), or 10 s passed with no console message. The 10 s start again at each console message, at each open of the console channel and at each connect attempt of the console channel. So a backend that never answers also gives lost contact. The 10 s is a design value of the console. The 10 s rule applies to the console channel, not to the state messages of a table.
+  - **lost contact:** testnet mode only. The backend could not read the maintainer wallet (`architecture.md`, *Console object*), or 10 s passed with no console message. The 10 s start again at each console message, at each open of the console channel and at each connect attempt of the console channel. So a backend that never answers also gives lost contact. The 10 s is a design value of the console. The 10 s rule applies to the console channel, not to the state messages of a table. The 10 s do not run while the console channel is paused (`architecture.md`, *Idle connections*). They start again at the change to active. So an idle page shows no false "⚠ lost contact".
   - **Timeout failing:** testnet mode, table page only. The table object stopped its Timeouts for the current round id after 3 failed Timeouts (`architecture.md`, *Timeout scheduling*). The status bar shows the exit code of the last failed Timeout. The chain connection reads this state from the maintainer field of the state message. It takes the place of each other state on that table page.
 
 The factor 10 is a design value of the console.
@@ -1196,6 +1205,7 @@ A game on TON testnet needs testnet TON and a deployed backend. The operator mus
 - [ ] In simulated mode, each player wallet holds TON and DGS after the simulated chain starts. A press of "+10 TON" raises the TON balance of that wallet. A press of "+100 DGS" raises its DGS balance by 100. In testnet mode, the lobby page shows no faucet buttons. (intent 5)
 - [ ] In testnet mode, the status bar shows the current-turn value from the turn deadline. After the backend sends a Timeout, the last-Timeout value shows "sent" with its round id, from the maintainer field of the state message. (intent 3)
 - [ ] An automated browser test in testnet mode with a fake backend and a fake browser clock stops the console messages. The test moves the fake clock forward 9 s, and the status bar shows the earlier maintainer state. The test moves the fake clock forward 1 s more, and the status bar shows the maintainer state "lost contact". (intent 6)
+- [ ] An automated browser test in testnet mode with a fake backend and a fake browser clock pauses the console channel (idle page) and moves the fake clock forward 60 s. The status bar shows no maintainer state "lost contact". The test changes the channel to active. It moves the fake clock forward 9 s, and the status bar shows no "lost contact". It moves the fake clock forward 1 s more with no console message, and the status bar shows the maintainer state "lost contact". (intent 6, intent 12)
 - [ ] An automated browser test in testnet mode with a fake backend sends console messages with a lobby table list of 2 tables, a maintainer balance and the data of the 5 player wallets. The table list shows the 2 tables. The player wallet rows show the TON balance and the DGS balance of each wallet. The status bar shows the maintainer status of the console message. The test uses no network. (intents 3 and 6)
 - [ ] An automated browser test in testnet mode with a fake backend sends a console message with the seqno 7 for one player wallet. The test presses Join and then Leave for that player before the next console message. The fake backend receives 2 signed BOCs, with the seqnos 7 and 8. (intent 3)
 - [ ] An automated browser test in testnet mode with a fake backend sends a state message whose maintainer field holds the state Timeout failing with exit code 1100. The status bar of that table page shows "Timeout failing" and 1100. The status bar of the lobby page shows the state of the console message. (intent 6)
@@ -1289,6 +1299,12 @@ A game on TON testnet needs testnet TON and a deployed backend. The operator mus
 - [ ] An automated browser test in testnet mode with a fake backend and a fake browser clock presses Shoot on the card of Alice. Before the result, a Timeout message moves the turn to Bob, and the test presses Pass on the card of Bob. The result area of the row of Alice still shows "Shoot (card)" with "sending", then its result. The reaction of the Pass of Bob does not replace it. (intent 10)
 - [ ] A test of the chain connection of testnet mode has a pending card Shoot of round 5 at table A. A card Pass of round 5 at table B goes to the relay. A second card Pass of round 5 at table A gets `C6 StaleScreen`. (intent 10)
 - [ ] An automated browser test in testnet mode with a fake backend closes the console channel. The status bar of the lobby page and of the table page shows "⚠ backend offline · last update <time>". The table list, the wallet balances and the maintainer balance show in the muted color. After the next console message, the status bar shows "backend live", and the muted color goes. At a page width of 1280 px, the status bar with both channel items offline is one line high. Each channel item shortens from its end to fit, its hint shows the full text, and its first words stay in view. (intent 12)
+- [ ] An automated browser test in testnet mode with a fake backend and a fake page clock checks the activity reports. File: `apps/web/e2e/testnet-idle.e2e.ts`. Command: `cd apps/web && bunx playwright test e2e/testnet-idle.e2e.ts`. Each step passes or fails on the messages that the fake backend gets and on the status bar text. (intent 12, `architecture.md` intent 13)
+  1. The test hides the tab. The fake backend gets one idle report on each channel. The status bar shows "table paused (tab idle) · last update <time>" and "backend paused (tab idle) · last update <time>". The values of both channels show in the muted color.
+  2. The test shows the tab and moves the pointer. The fake backend gets one active report on each channel. The paused items stay until the next state message and the next console message. Then the bar shows "table live" and "backend live", and the muted color goes.
+  3. The page gets no input for 5 minutes of page time. The fake backend gets one idle report on each channel.
+  4. The test presses a key. The fake backend gets one active report on each channel.
+  5. The fake backend closes and opens each channel again. After each open, the fake backend gets one activity report with the current state, and on the console channel it comes after the hello.
 - [ ] An automated browser test in simulated mode sets the fields of the Open a table form, presses the open button, opens a table page and comes back to the lobby page. The fields show the values that the test set. The result line names the deck count, the min players, the max seats, the blind and the turn time of the sent open. (intent 12)
 - [ ] An automated browser test in simulated mode, on the test table with a blind of 1 DGS, presses the button "Deposit" of a bench player. The Move DGS popover opens with Deposit selected, and the balance line shows "In wallet: <n> DGS" with the wallet balance. After a press of the Withdraw option, the balance line shows "In table: <n> DGS" with the player balance, and the popover stays open. Max fills the exact amount of the balance line. "1 blind (1.00)" fills 1.00 and "5 blinds (5.00)" fills 5.00. The test closes the popover and presses the button "Withdraw" of the row. The popover opens with Withdraw selected. With 10 in the amount field, the submit button shows "Deposit 10 DGS" in Deposit and "Withdraw 10 DGS" in Withdraw. After the press of "Deposit 10 DGS", the submit button shows a spinner and "Confirming…" until the result. Then the reaction shows "ok · Table <before> → <after> DGS", with `<after>` 10 above `<before>`. The balance readout of the row shows the new wallet balance and the new player balance. (intents 1 and 8)
 - [ ] The same test presses Join for a bench player whose player balance is less than one blind. The reaction of `1203 JoinBelowBlind` has the button "Deposit <short> DGS". A press opens the Move DGS popover of that row in Deposit, with `<short>` in the amount field, and the chain connection records no message. (intent 8)

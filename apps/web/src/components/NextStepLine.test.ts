@@ -87,7 +87,7 @@ const createInput = ({ chainTime = DEADLINE - 24, ...overrides }: Partial<NextSt
   };
 };
 
-const offline = (lastUpdate: number | null): ChannelState => ({ live: false, lastUpdate });
+const offline = (lastUpdate: number | null): ChannelState => ({ live: false, lastUpdate, paused: false });
 
 const UNKNOWN = `0:${'ab'.repeat(30)}12cd`;
 
@@ -211,7 +211,7 @@ describe('nextStepText', () => {
   });
 
   test('a live table channel gives no rule 0', () => {
-    const step = nextStepText(createInput({ mode: 'testnet', tableChannel: { live: true, lastUpdate: 5 } }));
+    const step = nextStepText(createInput({ mode: 'testnet', tableChannel: { live: true, lastUpdate: 5, paused: false } }));
 
     expect(step.rule).not.toBe(0);
   });

@@ -164,25 +164,29 @@ export const deadlineCheckAt = ({ turnDeadlineMs, marginMs, retry, stopped }: De
 
 interface AlarmInputs {
   readonly now: number;
+  /** The number of active WebSockets (architecture.md, *Idle connections*). */
   readonly browsers: number;
   /** The start time of the last read, or undefined before the first read. */
   readonly lastReadAt: number | undefined;
   readonly deadlineCheckAt: number | null;
   readonly marker: StoredMarker | undefined;
+  /** The earliest grace end of a WebSocket with no activity report, or null. It is never in the past. */
+  readonly graceEndAt?: number | null;
 }
 
 /**
  * The alarm rule (architecture.md, *Chain reads*): one alarm at the earliest of the next read for a
- * connected browser (2 s after the last read), the next search or re-check of the in-flight marker, and the deadline check.
- * While a marker exists, the marker replaces the deadline check.
+ * active browser (2 s after the last read), the next search or re-check of the in-flight marker, the deadline check
+ * and the grace end of a WebSocket with no activity report. While a marker exists, the marker replaces the deadline check.
  *
- * @param inputs - The current time, the number of connected browsers, the deadline check time and the marker.
+ * @param inputs - The current time, the number of active browsers, the deadline check time, the marker and the grace end.
  * @returns The alarm time, or null for no alarm.
  */
-export const nextAlarmAt = ({ now, browsers, lastReadAt, deadlineCheckAt: checkAt, marker }: AlarmInputs): number | null => {
+export const nextAlarmAt = ({ now, browsers, lastReadAt, deadlineCheckAt: checkAt, marker, graceEndAt = null }: AlarmInputs): number | null => {
   const times = [
     browsers > 0 ? Math.max(now, (lastReadAt ?? now) + READ_INTERVAL_MS) : null,
-    marker === undefined ? checkAt : marker.searchAt
+    marker === undefined ? checkAt : marker.searchAt,
+    graceEndAt
   ].filter((time) => time !== null);
 
   return times.length === 0 ? null : Math.min(...times);

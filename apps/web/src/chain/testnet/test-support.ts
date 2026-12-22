@@ -1,9 +1,10 @@
 import { beginCell, Cell, loadMessage, loadOutList } from '@ton/core';
 import type { Message, MessageRelaxed } from '@ton/core';
-import type { ConsoleHello, ConsoleMessage, RelayResponse, WalletMessage } from '@stdg/backend-api';
+import type { ActivityReport, ConsoleHello, ConsoleMessage, RelayResponse, WalletMessage } from '@stdg/backend-api';
 import { CLIENT_VERSION } from '../../version';
 import type { Clock, Timer } from '../clock';
 import type { ChainConnection } from '../types';
+import type { ActivityMonitor } from './activity';
 import type { Connect, SocketLike } from './channel';
 import type { Fetch } from './relay-client';
 import { createTestnetChain } from './connection';
@@ -75,6 +76,8 @@ interface TimerJob {
 /** A clock and a timer that move only through `advance`. A job of `every` runs at each multiple of its interval, and a job of `after` runs one time. */
 export interface FakeTime extends Clock, Timer {
   readonly advance: (ms: number) => void;
+  /** The number of jobs that did not stop yet. */
+  readonly pending: () => number;
 }
 
 export const createFakeTime = (startMs: number = START_MS): FakeTime => {
@@ -117,6 +120,36 @@ export const createFakeTime = (startMs: number = START_MS): FakeTime => {
       };
     },
     advance,
+    pending: () => jobs.size,
+  };
+};
+
+/** An activity monitor that the test controls. The state is active at the start. */
+export interface FakeActivity extends ActivityMonitor {
+  /** Changes the state and runs each listener, as a change of the page does. The same state twice runs no listener. */
+  readonly change: (state: ActivityReport['state']) => void;
+}
+
+export const createFakeActivity = (): FakeActivity => {
+  let state: ActivityReport['state'] = 'active';
+  const listeners = new Set<(state: ActivityReport['state']) => void>();
+
+  return {
+    state: () => state,
+    subscribe: (listener) => {
+      listeners.add(listener);
+
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    stop: () => listeners.clear(),
+    change: (next) => {
+      if (next === state) return;
+
+      state = next;
+      for (const listener of [...listeners]) listener(state);
+    },
   };
 };
 
@@ -128,6 +161,8 @@ export interface TestnetTestChain {
   /** The number of reloads of the page that the connection asked for. */
   readonly reloads: () => number;
   readonly time: FakeTime;
+  /** The activity monitor of the page. */
+  readonly activity: FakeActivity;
   /** The number of relay requests that the connection ended with an abort signal. */
   readonly relayAborts: () => number;
   /** Each socket that the console opened, in the order of the opens. */
@@ -171,6 +206,7 @@ export interface TestnetTestOptions {
 export const startTestnetChain = async (options: TestnetTestOptions = {}): Promise<TestnetTestChain> => {
   const { storage = memoryStorage(), relayAnswer = () => ({ ok: true, hash: '00' }), localDemo } = options;
   const time = createFakeTime();
+  const activity = createFakeActivity();
   const sockets: FakeSocket[] = [];
   const relayed: Cell[] = [];
   let reloads = 0;
@@ -211,6 +247,7 @@ export const startTestnetChain = async (options: TestnetTestOptions = {}): Promi
     localDemo,
     connect,
     fetch: relayFetch,
+    activity,
     reload: () => {
       reloads += 1;
     },
@@ -218,7 +255,7 @@ export const startTestnetChain = async (options: TestnetTestOptions = {}): Promi
   const socketsOf = (path: string): readonly FakeSocket[] =>
     sockets.filter(({ url }) => decodeURIComponent(new URL(url).pathname) === path);
 
-  return { chain, storage, relayed, reloads: () => reloads, time, relayAborts: () => aborts, sockets, socketsOf };
+  return { chain, storage, relayed, reloads: () => reloads, time, activity, relayAborts: () => aborts, sockets, socketsOf };
 };
 
 /** The last socket of a path. Fails the test when the console opened none. */

@@ -2,7 +2,9 @@ import { Address } from '@ton/core';
 import type { ConsoleMessage, StateMessage } from '@stdg/backend-api';
 import { CLIENT_VERSION, majorMinor } from '../../version';
 import type { Clock, Timer } from '../clock';
-import type { ChainConnection, ChainSnapshot, ChannelState, PlayerResult, TestKeysControl } from '../types';
+import { createActivityMonitor } from './activity';
+import type { ActivityMonitor } from './activity';
+import type { ChainConnection, ChainSnapshot, PlayerResult, TestKeysControl } from '../types';
 import { browserConnect } from './channel';
 import type { Connect } from './channel';
 import { openConsoleChannel } from './console-channel';
@@ -15,7 +17,7 @@ import type { Fetch } from './relay-client';
 import { createPendingCards, createWalletSender, depositMessage, openMessage, tableMessages } from './sends';
 import type { BuildOutgoing } from './sends';
 import { withNewEvents, withRefusals, withRemovedPredictions } from './recent';
-import { mismatchedBackend, NEW_TABLE_CHANNEL, outOfDateVersion, secondsOf, tableViewOf, testnetSnapshot } from './snapshot';
+import { channelAfterMessage, closedChannel, mismatchedBackend, NEW_TABLE_CHANNEL, outOfDateVersion, pausedChannel, tableViewOf, testnetSnapshot } from './snapshot';
 import type { TableChannelState, TestnetState } from './snapshot';
 import { openTableChannel } from './table-channel';
 
@@ -42,6 +44,8 @@ export interface TestnetOptions {
   readonly fetch?: Fetch;
   /** Loads the page again after a clear of the keys. The default reloads the browser page. */
   readonly reload?: () => void;
+  /** The activity of the page for both channels. A test passes a fake. The default watches the browser `document`. */
+  readonly activity?: ActivityMonitor;
 }
 
 /**
@@ -86,6 +90,8 @@ const READ_FAILED_CODE = 4001;
  */
 export const createTestnetChain = async (options: TestnetOptions): Promise<ChainConnection> => {
   const { backendUrl, clock, timer, storage, localDemo, connect = browserConnect, fetch: send = browserFetch, reload = reloadPage } = options;
+  const activity = options.activity ?? createActivityMonitor({ target: document, timer });
+  const isIdle = (): boolean => activity.state() === 'idle';
   const listeners = new Set<(snapshot: ChainSnapshot) => void>();
   const keys = keysOf(storage, localDemo);
   const testWallets = keys === 'unreadable' ? [] : keys.wallets;
@@ -131,11 +137,21 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     publish();
   };
 
-  // A one-shot timer of the 10 s rule. Each console message, each connect attempt and each open of the console channel start it again.
+  // The channels between their open and their close. A change to idle pauses only these.
+  let consoleOpen = false;
+  const openTables = new Set<string>();
+
+  // A one-shot timer of the 10 s rule. Each console message, each connect attempt, each open of the
+  // console channel and each change to active start it again. It does not run while the console
+  // channel is paused (`demo.md` *Maintainer status*).
   let stopContact: (() => void) | null = null;
   const restartContact = (): void => {
     if (stopContact !== null) {
       stopContact();
+      stopContact = null;
+    }
+    if (consoleOpen && isIdle()) {
+      return;
     }
     const stop = timer.every(CONTACT_MS, () => {
       stop();
@@ -161,6 +177,13 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
       connect,
       timer,
       table,
+      activity,
+      onOpen: () => {
+        openTables.add(table);
+        if (isIdle()) {
+          updateTable(table, ({ channel }) => ({ channel: pausedChannel(channel) }));
+        }
+      },
       onHello: (backendVersion) => updateTable(table, () => ({ backendVersion })),
       onState: (message: StateMessage) => {
         observe(message.blockTime);
@@ -170,13 +193,14 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
           refusals: withRefusals(refusals, message.refused),
           removed: withRemovedPredictions(removed, message.removedPredictions, newestSeq(table), before === null),
           readFailed: false,
-          channel: { live: true, lastUpdate: secondsOf(message.blockTime) },
+          channel: channelAfterMessage(message.blockTime, isIdle()),
         }));
       },
       onClose: (code) => {
+        openTables.delete(table);
         updateTable(table, ({ readFailed, channel }) => ({
           readFailed: readFailed || code === READ_FAILED_CODE,
-          channel: { live: false, lastUpdate: channel === null ? null : channel.lastUpdate },
+          channel: closedChannel(channel),
         }));
       },
     });
@@ -191,7 +215,7 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
       tables.map((table): [string, TableChannelState] => [table, state.tables.get(table) ?? NEW_TABLE_CHANNEL]),
     );
     opens.read(message.openResults);
-    update({ ...state, console: message, consoleChannel: { live: true, lastUpdate: secondsOf(message.blockTime) }, noConsoleMessage: false, tables: channels });
+    update({ ...state, console: message, consoleChannel: channelAfterMessage(message.blockTime, isIdle()), noConsoleMessage: false, tables: channels });
     added.forEach(openTable);
   };
 
@@ -207,14 +231,37 @@ export const createTestnetChain = async (options: TestnetOptions): Promise<Chain
     addresses: state.wallets.map(({ address }) => address),
     onHello: (consoleVersion) => update({ ...state, consoleVersion }),
     onConsole,
-    onOpen: restartContact,
+    activity,
+    onOpen: () => {
+      consoleOpen = true;
+      restartContact();
+      if (isIdle()) {
+        update({ ...state, consoleChannel: pausedChannel(state.consoleChannel) });
+      }
+    },
     // The backend closes the channel with 4001 when its first read fails (`architecture.md`, *Console
     // object*). A close before the first console message also gives lost contact at once. After a
     // console message, each other close leaves the state to the 10 s rule.
     onClose: (code) => {
-      const consoleChannel: ChannelState = { live: false, lastUpdate: state.consoleChannel === null ? null : state.consoleChannel.lastUpdate };
+      consoleOpen = false;
+      const consoleChannel = closedChannel(state.consoleChannel);
       update({ ...state, consoleChannel, noConsoleMessage: state.noConsoleMessage || code === READ_FAILED_CODE || state.console === null });
     },
+  });
+
+  // A change to idle pauses each open channel and stops the 10 s. A change to active starts the 10 s
+  // again and keeps the pause until the next message of each channel.
+  activity.subscribe((activityState) => {
+    if (activityState === 'active' || consoleOpen) {
+      restartContact();
+    }
+    if (activityState !== 'idle') {
+      return;
+    }
+    const tables = new Map(
+      [...state.tables].map(([table, channel]): [string, TableChannelState] => [table, openTables.has(table) ? { ...channel, channel: pausedChannel(channel.channel) } : channel]),
+    );
+    update({ ...state, consoleChannel: consoleOpen ? pausedChannel(state.consoleChannel) : state.consoleChannel, tables });
   });
 
   timer.every(CHAIN_TIME_STEP_MS, publish);

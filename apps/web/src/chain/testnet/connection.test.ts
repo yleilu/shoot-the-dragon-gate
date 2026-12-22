@@ -424,11 +424,11 @@ describe('testnet chain connection, table channel state', () => {
     socket.openWith();
     socket.receive(stateMessage());
 
-    expect(testnet.chain.snapshot().tableChannels.get(TABLE_A)).toEqual({ live: true, lastUpdate: START_SECONDS });
+    expect(testnet.chain.snapshot().tableChannels.get(TABLE_A)).toEqual({ live: true, lastUpdate: START_SECONDS, paused: false });
 
     socket.closeWith(1006, '');
 
-    expect(testnet.chain.snapshot().tableChannels.get(TABLE_A)).toEqual({ live: false, lastUpdate: START_SECONDS });
+    expect(testnet.chain.snapshot().tableChannels.get(TABLE_A)).toEqual({ live: false, lastUpdate: START_SECONDS, paused: false });
   });
 
   test('demo#6 the next state message sets live true', async () => {
@@ -445,7 +445,7 @@ describe('testnet chain connection, table channel state', () => {
     expect(testnet.chain.snapshot().tableChannels.get(TABLE_A)?.live).toBe(false);
     reopened.receive(stateMessage({ blockTime: START_MS + 10_000 }));
 
-    expect(testnet.chain.snapshot().tableChannels.get(TABLE_A)).toEqual({ live: true, lastUpdate: START_SECONDS + 10 });
+    expect(testnet.chain.snapshot().tableChannels.get(TABLE_A)).toEqual({ live: true, lastUpdate: START_SECONDS + 10, paused: false });
   });
 
   test('demo#6 a close before the first message keeps lastUpdate null', async () => {
@@ -457,7 +457,7 @@ describe('testnet chain connection, table channel state', () => {
     expect(testnet.chain.snapshot().tableChannels.has(TABLE_A)).toBe(false);
     socket.closeWith(1006, '');
 
-    expect(testnet.chain.snapshot().tableChannels.get(TABLE_A)).toEqual({ live: false, lastUpdate: null });
+    expect(testnet.chain.snapshot().tableChannels.get(TABLE_A)).toEqual({ live: false, lastUpdate: null, paused: false });
   });
 });
 
@@ -467,11 +467,11 @@ describe('testnet chain connection, console channel state', () => {
     expect(testnet.chain.snapshot().consoleChannel).toBeNull();
     openConsoleChannel(testnet);
 
-    expect(testnet.chain.snapshot().consoleChannel).toEqual({ live: true, lastUpdate: START_SECONDS });
+    expect(testnet.chain.snapshot().consoleChannel).toEqual({ live: true, lastUpdate: START_SECONDS, paused: false });
 
     lastSocket(testnet, '/console').closeWith(1006, '');
 
-    expect(testnet.chain.snapshot().consoleChannel).toEqual({ live: false, lastUpdate: START_SECONDS });
+    expect(testnet.chain.snapshot().consoleChannel).toEqual({ live: false, lastUpdate: START_SECONDS, paused: false });
   });
 
   test('demo#6 the next console message sets live true', async () => {
@@ -485,7 +485,7 @@ describe('testnet chain connection, console channel state', () => {
     expect(testnet.chain.snapshot().consoleChannel?.live).toBe(false);
     reopened.receive(consoleMessage({ blockTime: START_MS + 10_000 }));
 
-    expect(testnet.chain.snapshot().consoleChannel).toEqual({ live: true, lastUpdate: START_SECONDS + 10 });
+    expect(testnet.chain.snapshot().consoleChannel).toEqual({ live: true, lastUpdate: START_SECONDS + 10, paused: false });
   });
 
   test('demo#6 a close before the first message keeps lastUpdate null', async () => {
@@ -495,6 +495,6 @@ describe('testnet chain connection, console channel state', () => {
     expect(testnet.chain.snapshot().consoleChannel).toBeNull();
     lastSocket(testnet, '/console').closeWith(1006, '');
 
-    expect(testnet.chain.snapshot().consoleChannel).toEqual({ live: false, lastUpdate: null });
+    expect(testnet.chain.snapshot().consoleChannel).toEqual({ live: false, lastUpdate: null, paused: false });
   });
 });

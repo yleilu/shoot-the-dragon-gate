@@ -238,12 +238,13 @@ export class TableObject extends DurableObject<Env> {
   /**
    * The activity report is the only message of a browser (architecture.md, *Idle connections*). The
    * table object keeps its state in the attachment. An active report reads at once when the last read
-   * is 2 s old or older. The table object ignores each other message.
+   * is 2 s old or older. A report of the stored state changes nothing. The table object ignores each
+   * other message.
    */
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const state = activityReportOf(message);
     const activity = activityOf(socket.deserializeAttachment());
-    if (state === null || activity === null) {
+    if (state === null || activity === null || state === activity.state) {
       return;
     }
 

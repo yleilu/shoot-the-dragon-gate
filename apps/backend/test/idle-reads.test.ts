@@ -3,6 +3,15 @@ import '../src/window';
 import { reset, runInDurableObject } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { relayBoc } from '../src/relay';
+import {
+  connectConsole,
+  consoleStub,
+  countOf,
+  READ_INTERVAL_MS as CONSOLE_READ_INTERVAL_MS,
+  reportConsoleActivity,
+  setConsoleChain,
+  WALLETS
+} from './console-fixtures';
 import { advanceBy, advanceTo, FAKE_START_MS, useFakeClock } from './fake-clock';
 import { addTableTransaction, EMPTY_TABLE, setTableGetters } from './fake-table';
 import { useFakeTonApi } from './fake-ton-api';
@@ -23,11 +32,12 @@ import {
   timeoutFixtures
 } from './timeout-fixtures';
 import { until } from './until';
+import type { ConsoleMessage } from '@stdg/backend-api';
 import type { FakeTableState } from './fake-table';
 import type { FakeTonApi } from './fake-ton-api';
 import type { ActivityOption, ClientSocket } from './sockets';
 
-// The reads of a table object with idle connections (architecture.md, *Idle connections* and *Chain
+// The reads of a table object and of the console object with idle connections (architecture.md, *Idle connections* and *Chain
 // reads*). Each test opens its WebSockets with an explicit activity.
 
 const READ_INTERVAL_MS = 2_000;
@@ -260,10 +270,101 @@ describe('idle table connections', () => {
     expect(await alarmOf()).toBe(deadlineAlarmMs);
   });
 
+  test('architecture#13 a repeated active report on an active table socket makes no read and sends no state message', async () => {
+    const socket = await connect('active');
+    // With no alarm, the read is due 2 s later, so an active report that the table object handles reads at once.
+    await runInDurableObject(tableStub(), (_, state) => state.storage.deleteAlarm());
+    await advanceBy(READ_INTERVAL_MS, stubs());
+    const before = readsOf(fake);
+    socket.send({ kind: 'activity', state: 'active' });
+    // The table object handles the messages of one socket in order. So the idle report shows that it handled the repeated report.
+    await reportTableActivity(TABLE, socket, 'idle');
+
+    expect(readsOf(fake)).toBe(before);
+    expect(socket.drain()).toEqual([]);
+    expect(await alarmOf()).toBeNull();
+  });
+
   test('architecture#13 the attachment of an idle table socket holds the open time and the state idle', async () => {
     await connect('idle');
     const attachment = await runInDurableObject(tableStub(), (_, state) => state.getWebSockets()[0]?.deserializeAttachment());
 
     expect(attachment).toEqual({ activity: { openedAt: FAKE_START_MS, state: 'idle' } });
+  });
+});
+
+// Each read of the console object reads the block time one time.
+const consoleReadsOf = (fake: FakeTonApi): number => countOf(fake, '/api/v3/masterchainInfo');
+
+// The attachment of the one console channel.
+const channelAttachment = (): Promise<{ readonly wallets: readonly string[] } | undefined> =>
+  runInDurableObject(consoleStub(), (_, state) => state.getWebSockets().at(0)?.deserializeAttachment() as { readonly wallets: readonly string[] } | undefined);
+
+const consoleAlarmOf = (): Promise<number | null> => runInDurableObject(consoleStub(), (_, state) => state.storage.getAlarm());
+
+describe('idle console channels', () => {
+  let fake: FakeTonApi;
+
+  beforeEach(async () => {
+    await reset();
+    fake = useFakeTonApi();
+    useFakeClock(FAKE_START_MS);
+    setConsoleChain(fake, { nextIndex: 0, open: [] });
+  });
+
+  afterEach(() => {
+    closeSockets();
+    vi.useRealTimers();
+  });
+
+  test('architecture#13 a console channel that reports idle makes no periodic read and sets no alarm, and an active report gives one read and one console message', async () => {
+    const { socket } = await connectConsole(WALLETS, { activity: 'idle' });
+    const before = consoleReadsOf(fake);
+
+    expect(await consoleAlarmOf()).toBeNull();
+
+    for (let step = 0; step < IDLE_CHECK_MS / IDLE_STEP_MS; step += 1) {
+      await advanceBy(IDLE_STEP_MS, [consoleStub()]);
+    }
+
+    expect(consoleReadsOf(fake)).toBe(before);
+    expect(await consoleAlarmOf()).toBeNull();
+
+    await reportConsoleActivity(socket, 'active');
+    const message = (await socket.next()) as ConsoleMessage;
+
+    expect(message.kind).toBe('console');
+    expect(consoleReadsOf(fake)).toBe(before + 1);
+    expect(socket.drain()).toEqual([]);
+
+    // The periodic reads continue.
+    await advanceBy(CONSOLE_READ_INTERVAL_MS, [consoleStub()]);
+
+    expect(consoleReadsOf(fake)).toBe(before + 2);
+  });
+
+  test('architecture#13 a repeated active report on an active console channel makes no read and writes no alarm', async () => {
+    const { socket } = await connectConsole();
+    await runInDurableObject(consoleStub(), (_, state) => state.storage.deleteAlarm());
+    const before = consoleReadsOf(fake);
+    const [wallet] = WALLETS;
+    socket.send({ kind: 'activity', state: 'active' });
+    // The console object handles the messages of one channel in order. A hello inside 5 s after a read
+    // makes no read and sets no alarm, so its wallets show that the console object handled the report.
+    socket.send({ kind: 'wallets', addresses: [wallet?.toString()] });
+    await until(async () => (await channelAttachment())?.wallets.length === 1);
+
+    expect(consoleReadsOf(fake)).toBe(before);
+    expect(await consoleAlarmOf()).toBeNull();
+  });
+
+  test('architecture#13 the attachment of an idle console channel holds its wallets, the open time and the state idle', async () => {
+    await connectConsole(WALLETS, { activity: 'idle' });
+
+    expect(await channelAttachment()).toEqual({
+      wallets: WALLETS.map((wallet) => wallet.toRawString()),
+      sent: true,
+      activity: { openedAt: FAKE_START_MS, state: 'idle' }
+    });
   });
 });

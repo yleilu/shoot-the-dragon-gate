@@ -1,6 +1,7 @@
 import { Address } from '@ton/core';
 import { JettonMinter } from '@stdg/contracts-ts/src/gen/JettonMinter.gen';
 import { DurableObject } from 'cloudflare:workers';
+import { activeSocketsOf, activityOf, activityReportOf, nextGraceEndOf } from './activity';
 import { nowMs } from './clock';
 import { FeePriceCache, feePricesOfMessage } from './fee-prices';
 import { ConsoleLobby } from './console-lobby';
@@ -11,6 +12,7 @@ import { tonApiOf } from './ton-api';
 import { BACKEND_VERSION } from './version';
 import { maintainerWalletOf, WALLET_OBJECT_NAME } from './wallet-object';
 import type { ConsoleMessage, FeePricesMessage, HelloMessage, MaintainerStatusMessage, WalletMessage } from '@stdg/backend-api';
+import type { SocketActivity } from './activity';
 import type { MaintainerState } from './maintainer-state';
 import type { TableObject } from './table-object';
 import type { TonApi } from './ton-api';
@@ -46,7 +48,11 @@ interface ChannelAttachment {
   readonly wallets: readonly string[];
   /** True after the channel got its first console message. */
   readonly sent?: boolean;
+  readonly activity: SocketActivity;
 }
+
+// The activity of a channel with no activity in its attachment. Such a channel counts as idle, as in `activeSocketsOf`.
+const NO_ACTIVITY: SocketActivity = { openedAt: 0, state: 'idle' };
 
 // The close code and reason of a channel whose first read failed (architecture.md, *TON HTTP API*, **Failed reads**).
 const READ_FAILED_CLOSE = { code: 4001, reason: 'readFailed' } as const;
@@ -80,6 +86,13 @@ const hasSent = (socket: WebSocket): boolean => {
   return typeof attachment === 'object' && attachment !== null && 'sent' in attachment && attachment.sent === true;
 };
 
+// The attachment of a channel. A write of a changed attachment keeps the other fields.
+const attachmentOf = (socket: WebSocket): ChannelAttachment => ({
+  wallets: walletsOf(socket),
+  sent: hasSent(socket),
+  activity: activityOf(socket.deserializeAttachment()) ?? NO_ACTIVITY
+});
+
 // The addresses of a console hello (`ConsoleHello`), or null for another message.
 const helloAddressesOf = (message: string | ArrayBuffer): unknown[] | null => {
   if (typeof message !== 'string') {
@@ -101,9 +114,9 @@ const helloAddressesOf = (message: string | ArrayBuffer): unknown[] | null => {
 
 /**
  * The console object of the testnet console (architecture.md, *Console object*). It reads the lobby
- * data, the wallet data and the maintainer status about every 5 s while a console channel is open,
- * and sends one console message to each channel after each read. It keeps the lobby table list, so
- * the relay knows each open table with no request (*Player message relay*).
+ * data, the wallet data and the maintainer status about every 5 s while an active console channel is
+ * open, and sends one console message to each channel, active or idle, after each read. It keeps the
+ * lobby table list, so the relay knows each open table with no request (*Player message relay*).
  */
 export class ConsoleObject extends DurableObject<Env> {
   private readonly api: TonApi;
@@ -137,6 +150,7 @@ export class ConsoleObject extends DurableObject<Env> {
   override async fetch(): Promise<Response> {
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ wallets: [], sent: false, activity: { openedAt: nowMs(), state: null } } satisfies ChannelAttachment);
     const hello: HelloMessage = { kind: 'hello', version: BACKEND_VERSION };
     server.send(JSON.stringify(hello));
     if ((await this.ctx.storage.getAlarm()) === null) {
@@ -159,8 +173,16 @@ export class ConsoleObject extends DurableObject<Env> {
   /**
    * Keeps the wallets of a console hello. A hello with more than 5 wallets closes the channel. When the
    * last read is 5 s old or older, it reads the chain now, so the new wallets get their data at once.
+   * An activity report keeps its state (architecture.md, *Idle connections*): see `report`.
    */
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const state = activityReportOf(message);
+    if (state !== null) {
+      await this.report(socket, state);
+
+      return;
+    }
+
     const addresses = helloAddressesOf(message);
     if (addresses === null) {
       return;
@@ -172,38 +194,72 @@ export class ConsoleObject extends DurableObject<Env> {
     }
 
     const wallets = addresses.map(rawOrNull).filter((wallet) => wallet !== null);
-    socket.serializeAttachment({ wallets, sent: hasSent(socket) } satisfies ChannelAttachment);
-    const readAt = await this.ctx.storage.get<number>(READ_AT_KEY);
-    if (readAt === undefined || nowMs() - readAt >= READ_INTERVAL_MS) {
-      await this.readAndSend();
-    }
+    socket.serializeAttachment({ ...attachmentOf(socket), wallets } satisfies ChannelAttachment);
+    await this.readIfDue();
   }
 
-  /** Stops the reads when the last channel closed. The closed WebSocket is no longer in `getWebSockets()`. */
-  override async webSocketClose(): Promise<void> {
-    if (this.ctx.getWebSockets().length === 0) {
-      await this.ctx.storage.deleteAlarm();
-    }
-  }
-
-  /**
-   * The read of each 5 s while a channel is open, and the read of old fee prices in a later 1 s step.
-   * With no channel, it reads nothing and sets no alarm.
-   */
-  override async alarm(): Promise<void> {
-    if (this.ctx.getWebSockets().length === 0) {
+  // Keeps the reported state of a channel. An active report reads at once when the last read is 5 s
+  // old or older. Then the alarm follows the active channels. A report of the stored state changes nothing.
+  private async report(socket: WebSocket, state: NonNullable<SocketActivity['state']>): Promise<void> {
+    const attachment = attachmentOf(socket);
+    if (attachment.activity.state === state) {
       return;
     }
 
+    socket.serializeAttachment({ ...attachment, activity: { ...attachment.activity, state } } satisfies ChannelAttachment);
+    if (state === 'active') {
+      await this.readIfDue();
+    }
+
+    await this.scheduleAlarm();
+  }
+
+  /** Sets the alarm again for the channels that stay. The closed WebSocket is no longer in `getWebSockets()`. */
+  override async webSocketClose(): Promise<void> {
+    await this.scheduleAlarm();
+  }
+
+  /**
+   * The read of each 5 s while an active channel is open, and the read of old fee prices in a later 1 s
+   * step. With no active channel, it reads nothing and sets no alarm.
+   */
+  override async alarm(): Promise<void> {
+    if (activeSocketsOf(this.ctx.getWebSockets(), nowMs()).length === 0) {
+      return;
+    }
+
+    await this.readIfDue();
+    const nextRead = ((await this.ctx.storage.get<number>(READ_AT_KEY)) ?? nowMs()) + READ_INTERVAL_MS;
+    await this.feePrices.refresh(nextRead).catch((error: unknown) => console.error('The fee price read of the console object failed: %o', error));
+    await this.scheduleAlarm();
+  }
+
+  // The read when the last read is 5 s old or older.
+  private async readIfDue(): Promise<void> {
     const readAt = await this.ctx.storage.get<number>(READ_AT_KEY);
     if (readAt === undefined || nowMs() - readAt >= READ_INTERVAL_MS) {
       await this.readAndSend();
     }
+  }
 
+  // The alarm runs only with an active channel (architecture.md, *Idle connections*): at the next read,
+  // at the next 1 s step for old fee prices, and at the end of a grace time, whichever is first. With no
+  // active channel, it deletes the alarm. The alarm is never in the past.
+  private async scheduleAlarm(): Promise<void> {
     const now = nowMs();
+    const sockets = this.ctx.getWebSockets();
+    if (activeSocketsOf(sockets, now).length === 0) {
+      await this.ctx.storage.deleteAlarm();
+
+      return;
+    }
+
     const nextRead = ((await this.ctx.storage.get<number>(READ_AT_KEY)) ?? now) + READ_INTERVAL_MS;
-    await this.feePrices.refresh(nextRead).catch((error: unknown) => console.error('The fee price read of the console object failed: %o', error));
-    await this.ctx.storage.setAlarm((await this.feePrices.isOld()) ? Math.min(nextStepAt(now), nextRead) : nextRead);
+    const feeAt = (await this.feePrices.isOld()) ? nextStepAt(now) : null;
+    // A channel in its grace time stops to count at the grace end, so the object checks again then.
+    const graceEndAt = nextGraceEndOf(sockets, now);
+    const at = [feeAt, graceEndAt].reduce<number>((earliest, other) => (other === null ? earliest : Math.min(earliest, other)), nextRead);
+    await this.ctx.storage.setAlarm(Math.max(at, now));
   }
 
   // One read, then one console message to each channel. One request reads the accounts of the
@@ -256,7 +312,7 @@ export class ConsoleObject extends DurableObject<Env> {
         // A channel can close during the read. Its failed send does not stop the other channels.
         try {
           socket.send(JSON.stringify(message));
-          socket.serializeAttachment({ wallets: walletsOf(socket), sent: true } satisfies ChannelAttachment);
+          socket.serializeAttachment({ ...attachmentOf(socket), sent: true } satisfies ChannelAttachment);
         } catch (error) {
           console.error('The send of a console message failed: %o', error);
         }

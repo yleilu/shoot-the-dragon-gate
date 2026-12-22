@@ -77,11 +77,9 @@ export const reportActivity = (socket: ClientSocket, state: ActivityState): void
   socket.send({ kind: 'activity', state } satisfies ActivityReport);
 };
 
-// The number of WebSockets of the table object whose attachment holds the reported state `state`.
-const recordedCount = (table: Address, state: ActivityState): Promise<number> =>
-  runInDurableObject(exports.TableObject.getByName(table.toRawString()), (_, ctx) =>
-    ctx.getWebSockets().filter((socket) => activityOf(socket.deserializeAttachment())?.state === state).length
-  );
+// The number of WebSockets of a Durable Object whose attachment holds the reported state `state`.
+const recordedCount = (stub: DurableObjectStub, state: ActivityState): Promise<number> =>
+  runInDurableObject(stub, (_, ctx) => ctx.getWebSockets().filter((socket) => activityOf(socket.deserializeAttachment())?.state === state).length);
 
 // A table that is not ready has no table object. A read of its stub would make one.
 const hasTableObject = async (table: Address): Promise<boolean> => {
@@ -91,10 +89,29 @@ const hasTableObject = async (table: Address): Promise<boolean> => {
 };
 
 /**
- * Sends an activity report on a table WebSocket, and waits until the table object records it in the
- * attachment of a WebSocket, or until the WebSocket closes. So a later advance of the fake clock
- * cannot come before the table object handles the report. The socket must hold a different state.
- * A WebSocket that the server already closed, for example with 4000 or 4001, gets no report and no wait.
+ * Sends an activity report on a WebSocket of a Durable Object, and waits until the object records it
+ * in the attachment of a WebSocket, or until the WebSocket closes. So a later advance of the fake clock
+ * cannot come before the object handles the report. The socket must hold a different state. A
+ * WebSocket that the server already closed gets no report and no wait.
+ *
+ * @param stub - The stub of the Durable Object of the WebSocket.
+ * @param socket - The client side of the WebSocket.
+ * @param state - The state to report.
+ */
+export const reportObjectActivity = async (stub: DurableObjectStub, socket: ClientSocket, state: ActivityState): Promise<void> => {
+  const before = await recordedCount(stub, state);
+  if (!socket.isOpen()) {
+    return;
+  }
+
+  reportActivity(socket, state);
+  await until(async () => !socket.isOpen() || (await recordedCount(stub, state)) > before);
+};
+
+/**
+ * Sends an activity report on a table WebSocket, and waits until the table object records it (see
+ * `reportObjectActivity`). A WebSocket that the server already closed, for example with 4000 or 4001,
+ * gets no report and no wait.
  *
  * @param table - The address of the table.
  * @param socket - The client side of the table WebSocket.
@@ -109,13 +126,7 @@ export const reportTableActivity = async (table: Address, socket: ClientSocket, 
     return;
   }
 
-  const before = await recordedCount(table, state);
-  if (!socket.isOpen()) {
-    return;
-  }
-
-  reportActivity(socket, state);
-  await until(async () => !socket.isOpen() || (await recordedCount(table, state)) > before);
+  await reportObjectActivity(exports.TableObject.getByName(table.toRawString()), socket, state);
 };
 
 /** What a helper does about the activity report: it sends this state, or it sends nothing. */

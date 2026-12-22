@@ -21,7 +21,7 @@ import type { WalletObject } from './wallet-object';
 /** The name of the one console object. Each caller gets it with `getByName(CONSOLE_OBJECT_NAME)`. */
 export const CONSOLE_OBJECT_NAME = 'console';
 
-// The console object reads the chain about every 5 s while a console channel is open (architecture.md, *Console object*).
+// The console object reads the chain about every 5 s while an active console channel is open (architecture.md, *Console object*).
 const READ_INTERVAL_MS = 5_000;
 
 /**

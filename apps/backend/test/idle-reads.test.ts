@@ -346,7 +346,6 @@ describe('idle console channels', () => {
   test('architecture#13 a repeated active report on an active console channel makes no read and writes no alarm', async () => {
     const { socket } = await connectConsole();
     await runInDurableObject(consoleStub(), (_, state) => state.storage.deleteAlarm());
-    const before = consoleReadsOf(fake);
     const [wallet] = WALLETS;
     socket.send({ kind: 'activity', state: 'active' });
     // The console object handles the messages of one channel in order. A hello inside 5 s after a read
@@ -354,8 +353,18 @@ describe('idle console channels', () => {
     socket.send({ kind: 'wallets', addresses: [wallet?.toString()] });
     await until(async () => (await channelAttachment())?.wallets.length === 1);
 
-    expect(consoleReadsOf(fake)).toBe(before);
     expect(await consoleAlarmOf()).toBeNull();
+
+    // With no alarm, the read is due 5 s later, so an active report that the console object handles reads at once.
+    await runInDurableObject(consoleStub(), (_, state) => state.storage.deleteAlarm());
+    await advanceBy(CONSOLE_READ_INTERVAL_MS, [consoleStub()]);
+    const before = consoleReadsOf(fake);
+    socket.send({ kind: 'activity', state: 'active' });
+    // The idle report shows that the console object handled the repeated report.
+    await reportConsoleActivity(socket, 'idle');
+
+    expect(consoleReadsOf(fake)).toBe(before);
+    expect(socket.drain()).toEqual([]);
   });
 
   test('architecture#13 the attachment of an idle console channel holds its wallets, the open time and the state idle', async () => {
